@@ -1,0 +1,12 @@
+{
+  "max_files_per_session": 20,
+  "layers": {
+    "api": ["main.py"],
+    "app": ["sis_adapter.py", "gibbon_bridge.py", "roi_model.py", "audit_log.py"],
+    "domain": ["policy_pack.py"],
+    "infra": ["connectors/", "llm_client.py", "build_knowledge_graph.py"]
+  },
+  "forbidden_imports": {
+    "domain": ["fastapi", "psycopg2", "pymysql", "neo4j"]
+  }
+}

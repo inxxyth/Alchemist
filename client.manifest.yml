@@ -1,0 +1,51 @@
+# MSOE client manifest — local demo profile.
+# Connector schema is validated by connectors/manifest.py; the branding block
+# is the source of truth for web/src/lib/branding.ts defaults. Build-time
+# overrides use the VITE_* names noted beside each value.
+client_id: "msoe-demo"
+dialect: "gibbon"
+school_id_map:
+  "default": "default"
+credential_env_names:
+  - "GIBBON_MYSQL_HOST"
+  - "GIBBON_MYSQL_PORT"
+  - "GIBBON_MYSQL_USER"
+  - "GIBBON_MYSQL_PASSWORD"
+  - "GIBBON_MYSQL_DB"
+sync:
+  mode: "pull"
+  schedule: "0 */4 * * *"
+policy_pack:
+  path: "policy_vault"
+engagement_id: "default"
+currency: "AED"
+org_name: "MSOE Academy Dubai"
+
+branding:
+  product_name: "MSOE Alchemist"        # VITE_PRODUCT_NAME
+  short_name: "Alchemist"               # VITE_PRODUCT_SHORT_NAME
+  tagline: "School operations"          # VITE_PRODUCT_TAGLINE
+  logo_url: ""                          # VITE_LOGO_URL (empty = initials mark)
+  colors:
+    primary: "#2a78d6"                  # VITE_BRAND_PRIMARY
+  locales: ["en", "ar"]
+  default_locale: "en"                  # VITE_LOCALE (en | ar)
+
+# Host integration — the API and SPA read this block; no secret values here.
+host:
+  adapter: "gibbon"
+  display_name: "Gibbon"
+  base_url: "http://127.0.0.1:8080"
+  launch:
+    param: "gibbon"
+    secret_env: "MSOE_GIBBON_SHARED_SECRET"
+    exchange_path: "/api/v1/auth/launch"
+  role_map:
+    "gibbon_admin": "admin"
+    "System Administrator": "admin"
+    "Head Teacher": "principal"
+    "Safeguarding Lead": "compliance"
+  theme:
+    primary: "#2a78d6"
+    mode: "gibbon"
+

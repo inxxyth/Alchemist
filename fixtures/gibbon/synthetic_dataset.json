@@ -1,0 +1,6991 @@
+{
+  "schema_version": 1,
+  "is_synthetic": true,
+  "seed": 20261101,
+  "school_id": "default",
+  "school_name": "MSOE Synthetic Test School",
+  "generated_at": "2026-11-01T00:00:00Z",
+  "counts": {
+    "students": 50,
+    "parents": 50,
+    "staff": 10,
+    "attendance": 500,
+    "fees": 50,
+    "absences": 10,
+    "timetable": 250
+  },
+  "students": [
+    {
+      "source_student_id": "SYN-S-0001",
+      "first_name": "Synthetic",
+      "last_name": "Student 0001",
+      "gender": "M",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 1,
+      "emirates_id": "SYN-EMIRATES-0001",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0001",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0002",
+      "first_name": "Synthetic",
+      "last_name": "Student 0002",
+      "gender": "F",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 2,
+      "emirates_id": "SYN-EMIRATES-0002",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0002",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0003",
+      "first_name": "Synthetic",
+      "last_name": "Student 0003",
+      "gender": "M",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 3,
+      "emirates_id": "SYN-EMIRATES-0003",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0003",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0004",
+      "first_name": "Synthetic",
+      "last_name": "Student 0004",
+      "gender": "F",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 4,
+      "emirates_id": "SYN-EMIRATES-0004",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0004",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0005",
+      "first_name": "Synthetic",
+      "last_name": "Student 0005",
+      "gender": "M",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 5,
+      "emirates_id": "SYN-EMIRATES-0005",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0005",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0006",
+      "first_name": "Synthetic",
+      "last_name": "Student 0006",
+      "gender": "F",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 6,
+      "emirates_id": "SYN-EMIRATES-0006",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0006",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0007",
+      "first_name": "Synthetic",
+      "last_name": "Student 0007",
+      "gender": "M",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 7,
+      "emirates_id": "SYN-EMIRATES-0007",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0007",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0008",
+      "first_name": "Synthetic",
+      "last_name": "Student 0008",
+      "gender": "F",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 8,
+      "emirates_id": "SYN-EMIRATES-0008",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0008",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0009",
+      "first_name": "Synthetic",
+      "last_name": "Student 0009",
+      "gender": "M",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 9,
+      "emirates_id": "SYN-EMIRATES-0009",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0009",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0010",
+      "first_name": "Synthetic",
+      "last_name": "Student 0010",
+      "gender": "F",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 10,
+      "emirates_id": "SYN-EMIRATES-0010",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0010",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0011",
+      "first_name": "Synthetic",
+      "last_name": "Student 0011",
+      "gender": "M",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 11,
+      "emirates_id": "SYN-EMIRATES-0011",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0011",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0012",
+      "first_name": "Synthetic",
+      "last_name": "Student 0012",
+      "gender": "F",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 12,
+      "emirates_id": "SYN-EMIRATES-0012",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0012",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0013",
+      "first_name": "Synthetic",
+      "last_name": "Student 0013",
+      "gender": "M",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 1,
+      "emirates_id": "SYN-EMIRATES-0013",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0013",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0014",
+      "first_name": "Synthetic",
+      "last_name": "Student 0014",
+      "gender": "F",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 2,
+      "emirates_id": "SYN-EMIRATES-0014",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0014",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0015",
+      "first_name": "Synthetic",
+      "last_name": "Student 0015",
+      "gender": "M",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 3,
+      "emirates_id": "SYN-EMIRATES-0015",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0015",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0016",
+      "first_name": "Synthetic",
+      "last_name": "Student 0016",
+      "gender": "F",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 4,
+      "emirates_id": "SYN-EMIRATES-0016",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0016",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0017",
+      "first_name": "Synthetic",
+      "last_name": "Student 0017",
+      "gender": "M",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 5,
+      "emirates_id": "SYN-EMIRATES-0017",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0017",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0018",
+      "first_name": "Synthetic",
+      "last_name": "Student 0018",
+      "gender": "F",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 6,
+      "emirates_id": "SYN-EMIRATES-0018",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0018",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0019",
+      "first_name": "Synthetic",
+      "last_name": "Student 0019",
+      "gender": "M",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 7,
+      "emirates_id": "SYN-EMIRATES-0019",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0019",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0020",
+      "first_name": "Synthetic",
+      "last_name": "Student 0020",
+      "gender": "F",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 8,
+      "emirates_id": "SYN-EMIRATES-0020",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0020",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0021",
+      "first_name": "Synthetic",
+      "last_name": "Student 0021",
+      "gender": "M",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 9,
+      "emirates_id": "SYN-EMIRATES-0021",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0021",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0022",
+      "first_name": "Synthetic",
+      "last_name": "Student 0022",
+      "gender": "F",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 10,
+      "emirates_id": "SYN-EMIRATES-0022",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0022",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0023",
+      "first_name": "Synthetic",
+      "last_name": "Student 0023",
+      "gender": "M",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 11,
+      "emirates_id": "SYN-EMIRATES-0023",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0023",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0024",
+      "first_name": "Synthetic",
+      "last_name": "Student 0024",
+      "gender": "F",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 12,
+      "emirates_id": "SYN-EMIRATES-0024",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0024",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0025",
+      "first_name": "Synthetic",
+      "last_name": "Student 0025",
+      "gender": "M",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 1,
+      "emirates_id": "SYN-EMIRATES-0025",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0025",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0026",
+      "first_name": "Synthetic",
+      "last_name": "Student 0026",
+      "gender": "F",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 2,
+      "emirates_id": "SYN-EMIRATES-0026",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0026",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0027",
+      "first_name": "Synthetic",
+      "last_name": "Student 0027",
+      "gender": "M",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 3,
+      "emirates_id": "SYN-EMIRATES-0027",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0027",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0028",
+      "first_name": "Synthetic",
+      "last_name": "Student 0028",
+      "gender": "F",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 4,
+      "emirates_id": "SYN-EMIRATES-0028",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0028",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0029",
+      "first_name": "Synthetic",
+      "last_name": "Student 0029",
+      "gender": "M",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 5,
+      "emirates_id": "SYN-EMIRATES-0029",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0029",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0030",
+      "first_name": "Synthetic",
+      "last_name": "Student 0030",
+      "gender": "F",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 6,
+      "emirates_id": "SYN-EMIRATES-0030",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0030",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0031",
+      "first_name": "Synthetic",
+      "last_name": "Student 0031",
+      "gender": "M",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 7,
+      "emirates_id": "SYN-EMIRATES-0031",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0031",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0032",
+      "first_name": "Synthetic",
+      "last_name": "Student 0032",
+      "gender": "F",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 8,
+      "emirates_id": "SYN-EMIRATES-0032",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0032",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0033",
+      "first_name": "Synthetic",
+      "last_name": "Student 0033",
+      "gender": "M",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 9,
+      "emirates_id": "SYN-EMIRATES-0033",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0033",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0034",
+      "first_name": "Synthetic",
+      "last_name": "Student 0034",
+      "gender": "F",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 10,
+      "emirates_id": "SYN-EMIRATES-0034",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0034",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0035",
+      "first_name": "Synthetic",
+      "last_name": "Student 0035",
+      "gender": "M",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 11,
+      "emirates_id": "SYN-EMIRATES-0035",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0035",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0036",
+      "first_name": "Synthetic",
+      "last_name": "Student 0036",
+      "gender": "F",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 12,
+      "emirates_id": "SYN-EMIRATES-0036",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0036",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0037",
+      "first_name": "Synthetic",
+      "last_name": "Student 0037",
+      "gender": "M",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 1,
+      "emirates_id": "SYN-EMIRATES-0037",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0037",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0038",
+      "first_name": "Synthetic",
+      "last_name": "Student 0038",
+      "gender": "F",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 2,
+      "emirates_id": "SYN-EMIRATES-0038",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0038",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0039",
+      "first_name": "Synthetic",
+      "last_name": "Student 0039",
+      "gender": "M",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 3,
+      "emirates_id": "SYN-EMIRATES-0039",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0039",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0040",
+      "first_name": "Synthetic",
+      "last_name": "Student 0040",
+      "gender": "F",
+      "date_of_birth": "2015-09-01",
+      "grade_level": 4,
+      "emirates_id": "SYN-EMIRATES-0040",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0040",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0041",
+      "first_name": "Synthetic",
+      "last_name": "Student 0041",
+      "gender": "M",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 5,
+      "emirates_id": "SYN-EMIRATES-0041",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0041",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0042",
+      "first_name": "Synthetic",
+      "last_name": "Student 0042",
+      "gender": "F",
+      "date_of_birth": "2014-09-01",
+      "grade_level": 6,
+      "emirates_id": "SYN-EMIRATES-0042",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0042",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0043",
+      "first_name": "Synthetic",
+      "last_name": "Student 0043",
+      "gender": "M",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 7,
+      "emirates_id": "SYN-EMIRATES-0043",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0043",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0044",
+      "first_name": "Synthetic",
+      "last_name": "Student 0044",
+      "gender": "F",
+      "date_of_birth": "2013-09-01",
+      "grade_level": 8,
+      "emirates_id": "SYN-EMIRATES-0044",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0044",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0045",
+      "first_name": "Synthetic",
+      "last_name": "Student 0045",
+      "gender": "M",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 9,
+      "emirates_id": "SYN-EMIRATES-0045",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0045",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0046",
+      "first_name": "Synthetic",
+      "last_name": "Student 0046",
+      "gender": "F",
+      "date_of_birth": "2012-09-01",
+      "grade_level": 10,
+      "emirates_id": "SYN-EMIRATES-0046",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0046",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0047",
+      "first_name": "Synthetic",
+      "last_name": "Student 0047",
+      "gender": "M",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 11,
+      "emirates_id": "SYN-EMIRATES-0047",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0047",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0048",
+      "first_name": "Synthetic",
+      "last_name": "Student 0048",
+      "gender": "F",
+      "date_of_birth": "2011-09-01",
+      "grade_level": 12,
+      "emirates_id": "SYN-EMIRATES-0048",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0048",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0049",
+      "first_name": "Synthetic",
+      "last_name": "Student 0049",
+      "gender": "M",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 1,
+      "emirates_id": "SYN-EMIRATES-0049",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0049",
+      "is_active": true
+    },
+    {
+      "source_student_id": "SYN-S-0050",
+      "first_name": "Synthetic",
+      "last_name": "Student 0050",
+      "gender": "F",
+      "date_of_birth": "2016-09-01",
+      "grade_level": 2,
+      "emirates_id": "SYN-EMIRATES-0050",
+      "nationality": "Synthetic",
+      "parent_id": "SYN-P-0050",
+      "is_active": true
+    }
+  ],
+  "parents": [
+    {
+      "parent_id": "SYN-P-0001",
+      "full_name": "Synthetic Parent 0001",
+      "email": "parent0001@synthetic.example",
+      "phone": "+971500000001",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0001"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0002",
+      "full_name": "Synthetic Parent 0002",
+      "email": "parent0002@synthetic.example",
+      "phone": "+971500000002",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0002"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0003",
+      "full_name": "Synthetic Parent 0003",
+      "email": "parent0003@synthetic.example",
+      "phone": "+971500000003",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0003"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0004",
+      "full_name": "Synthetic Parent 0004",
+      "email": "parent0004@synthetic.example",
+      "phone": "+971500000004",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0004"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0005",
+      "full_name": "Synthetic Parent 0005",
+      "email": "parent0005@synthetic.example",
+      "phone": "+971500000005",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0005"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0006",
+      "full_name": "Synthetic Parent 0006",
+      "email": "parent0006@synthetic.example",
+      "phone": "+971500000006",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0006"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0007",
+      "full_name": "Synthetic Parent 0007",
+      "email": "parent0007@synthetic.example",
+      "phone": "+971500000007",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0007"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0008",
+      "full_name": "Synthetic Parent 0008",
+      "email": "parent0008@synthetic.example",
+      "phone": "+971500000008",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0008"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0009",
+      "full_name": "Synthetic Parent 0009",
+      "email": "parent0009@synthetic.example",
+      "phone": "+971500000009",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0009"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0010",
+      "full_name": "Synthetic Parent 0010",
+      "email": "parent0010@synthetic.example",
+      "phone": "+971500000010",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0010"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0011",
+      "full_name": "Synthetic Parent 0011",
+      "email": "parent0011@synthetic.example",
+      "phone": "+971500000011",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0011"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0012",
+      "full_name": "Synthetic Parent 0012",
+      "email": "parent0012@synthetic.example",
+      "phone": "+971500000012",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0012"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0013",
+      "full_name": "Synthetic Parent 0013",
+      "email": "parent0013@synthetic.example",
+      "phone": "+971500000013",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0013"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0014",
+      "full_name": "Synthetic Parent 0014",
+      "email": "parent0014@synthetic.example",
+      "phone": "+971500000014",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0014"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0015",
+      "full_name": "Synthetic Parent 0015",
+      "email": "parent0015@synthetic.example",
+      "phone": "+971500000015",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0015"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0016",
+      "full_name": "Synthetic Parent 0016",
+      "email": "parent0016@synthetic.example",
+      "phone": "+971500000016",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0016"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0017",
+      "full_name": "Synthetic Parent 0017",
+      "email": "parent0017@synthetic.example",
+      "phone": "+971500000017",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0017"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0018",
+      "full_name": "Synthetic Parent 0018",
+      "email": "parent0018@synthetic.example",
+      "phone": "+971500000018",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0018"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0019",
+      "full_name": "Synthetic Parent 0019",
+      "email": "parent0019@synthetic.example",
+      "phone": "+971500000019",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0019"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0020",
+      "full_name": "Synthetic Parent 0020",
+      "email": "parent0020@synthetic.example",
+      "phone": "+971500000020",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0020"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0021",
+      "full_name": "Synthetic Parent 0021",
+      "email": "parent0021@synthetic.example",
+      "phone": "+971500000021",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0021"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0022",
+      "full_name": "Synthetic Parent 0022",
+      "email": "parent0022@synthetic.example",
+      "phone": "+971500000022",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0022"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0023",
+      "full_name": "Synthetic Parent 0023",
+      "email": "parent0023@synthetic.example",
+      "phone": "+971500000023",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0023"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0024",
+      "full_name": "Synthetic Parent 0024",
+      "email": "parent0024@synthetic.example",
+      "phone": "+971500000024",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0024"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0025",
+      "full_name": "Synthetic Parent 0025",
+      "email": "parent0025@synthetic.example",
+      "phone": "+971500000025",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0025"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0026",
+      "full_name": "Synthetic Parent 0026",
+      "email": "parent0026@synthetic.example",
+      "phone": "+971500000026",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0026"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0027",
+      "full_name": "Synthetic Parent 0027",
+      "email": "parent0027@synthetic.example",
+      "phone": "+971500000027",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0027"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0028",
+      "full_name": "Synthetic Parent 0028",
+      "email": "parent0028@synthetic.example",
+      "phone": "+971500000028",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0028"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0029",
+      "full_name": "Synthetic Parent 0029",
+      "email": "parent0029@synthetic.example",
+      "phone": "+971500000029",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0029"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0030",
+      "full_name": "Synthetic Parent 0030",
+      "email": "parent0030@synthetic.example",
+      "phone": "+971500000030",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0030"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0031",
+      "full_name": "Synthetic Parent 0031",
+      "email": "parent0031@synthetic.example",
+      "phone": "+971500000031",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0031"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0032",
+      "full_name": "Synthetic Parent 0032",
+      "email": "parent0032@synthetic.example",
+      "phone": "+971500000032",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0032"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0033",
+      "full_name": "Synthetic Parent 0033",
+      "email": "parent0033@synthetic.example",
+      "phone": "+971500000033",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0033"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0034",
+      "full_name": "Synthetic Parent 0034",
+      "email": "parent0034@synthetic.example",
+      "phone": "+971500000034",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0034"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0035",
+      "full_name": "Synthetic Parent 0035",
+      "email": "parent0035@synthetic.example",
+      "phone": "+971500000035",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0035"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0036",
+      "full_name": "Synthetic Parent 0036",
+      "email": "parent0036@synthetic.example",
+      "phone": "+971500000036",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0036"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0037",
+      "full_name": "Synthetic Parent 0037",
+      "email": "parent0037@synthetic.example",
+      "phone": "+971500000037",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0037"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0038",
+      "full_name": "Synthetic Parent 0038",
+      "email": "parent0038@synthetic.example",
+      "phone": "+971500000038",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0038"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0039",
+      "full_name": "Synthetic Parent 0039",
+      "email": "parent0039@synthetic.example",
+      "phone": "+971500000039",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0039"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0040",
+      "full_name": "Synthetic Parent 0040",
+      "email": "parent0040@synthetic.example",
+      "phone": "+971500000040",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0040"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0041",
+      "full_name": "Synthetic Parent 0041",
+      "email": "parent0041@synthetic.example",
+      "phone": "+971500000041",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0041"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0042",
+      "full_name": "Synthetic Parent 0042",
+      "email": "parent0042@synthetic.example",
+      "phone": "+971500000042",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0042"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0043",
+      "full_name": "Synthetic Parent 0043",
+      "email": "parent0043@synthetic.example",
+      "phone": "+971500000043",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0043"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0044",
+      "full_name": "Synthetic Parent 0044",
+      "email": "parent0044@synthetic.example",
+      "phone": "+971500000044",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0044"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0045",
+      "full_name": "Synthetic Parent 0045",
+      "email": "parent0045@synthetic.example",
+      "phone": "+971500000045",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0045"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0046",
+      "full_name": "Synthetic Parent 0046",
+      "email": "parent0046@synthetic.example",
+      "phone": "+971500000046",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0046"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0047",
+      "full_name": "Synthetic Parent 0047",
+      "email": "parent0047@synthetic.example",
+      "phone": "+971500000047",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0047"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0048",
+      "full_name": "Synthetic Parent 0048",
+      "email": "parent0048@synthetic.example",
+      "phone": "+971500000048",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0048"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0049",
+      "full_name": "Synthetic Parent 0049",
+      "email": "parent0049@synthetic.example",
+      "phone": "+971500000049",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0049"
+      ]
+    },
+    {
+      "parent_id": "SYN-P-0050",
+      "full_name": "Synthetic Parent 0050",
+      "email": "parent0050@synthetic.example",
+      "phone": "+971500000050",
+      "relationship": "Parent/Guardian",
+      "student_ids": [
+        "SYN-S-0050"
+      ]
+    }
+  ],
+  "staff": [
+    {
+      "staff_id": "SYN-T-01",
+      "full_name": "Synthetic Teacher 01",
+      "email": "teacher01@synthetic.example",
+      "phone": "+971500000001",
+      "role": "leader",
+      "subjects": [
+        "Mathematics"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-02",
+      "full_name": "Synthetic Teacher 02",
+      "email": "teacher02@synthetic.example",
+      "phone": "+971500000002",
+      "role": "teacher",
+      "subjects": [
+        "English"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-03",
+      "full_name": "Synthetic Teacher 03",
+      "email": "teacher03@synthetic.example",
+      "phone": "+971500000003",
+      "role": "teacher",
+      "subjects": [
+        "Science"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-04",
+      "full_name": "Synthetic Teacher 04",
+      "email": "teacher04@synthetic.example",
+      "phone": "+971500000004",
+      "role": "teacher",
+      "subjects": [
+        "Arabic"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-05",
+      "full_name": "Synthetic Teacher 05",
+      "email": "teacher05@synthetic.example",
+      "phone": "+971500000005",
+      "role": "teacher",
+      "subjects": [
+        "Humanities"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-06",
+      "full_name": "Synthetic Teacher 06",
+      "email": "teacher06@synthetic.example",
+      "phone": "+971500000006",
+      "role": "teacher",
+      "subjects": [
+        "Mathematics"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-07",
+      "full_name": "Synthetic Teacher 07",
+      "email": "teacher07@synthetic.example",
+      "phone": "+971500000007",
+      "role": "teacher",
+      "subjects": [
+        "English"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-08",
+      "full_name": "Synthetic Teacher 08",
+      "email": "teacher08@synthetic.example",
+      "phone": "+971500000008",
+      "role": "teacher",
+      "subjects": [
+        "Science"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-09",
+      "full_name": "Synthetic Teacher 09",
+      "email": "teacher09@synthetic.example",
+      "phone": "+971500000009",
+      "role": "teacher",
+      "subjects": [
+        "Arabic"
+      ]
+    },
+    {
+      "staff_id": "SYN-T-10",
+      "full_name": "Synthetic Teacher 10",
+      "email": "teacher10@synthetic.example",
+      "phone": "+971500000010",
+      "role": "teacher",
+      "subjects": [
+        "Humanities"
+      ]
+    }
+  ],
+  "attendance": [
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-13",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0001",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0002",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-14",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0003",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0004",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0005",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-08",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-15",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0006",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0007",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0008",
+      "date": "2026-10-16",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-08",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-14",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0009",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-09",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0010",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-15",
+      "status": "left",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0011",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-06",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0012",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-06",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0013",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0014",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-14",
+      "status": "absent",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0015",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0016",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-05",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-12",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0017",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-05",
+      "status": "absent",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-15",
+      "status": "absent",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0018",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0019",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-09",
+      "status": "late",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0020",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-09",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-14",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0021",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-08",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0022",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-09",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0023",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-13",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0024",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-09",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-13",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-15",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0025",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0026",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0027",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-12",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0028",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-13",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-14",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0029",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-09",
+      "status": "absent",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-12",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-13",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0030",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-06",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-09",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0031",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-09",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0032",
+      "date": "2026-10-16",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-12",
+      "status": "late",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0033",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0034",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0035",
+      "date": "2026-10-16",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0036",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-06",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-13",
+      "status": "absent",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0037",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-08",
+      "status": "absent",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-15",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0038",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-05",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-06",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-08",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0039",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-07",
+      "status": "absent",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0040",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0041",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-06",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-08",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-13",
+      "status": "absent",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0042",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-08",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-12",
+      "status": "absent",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0043",
+      "date": "2026-10-16",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-09",
+      "status": "late",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-12",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-14",
+      "status": "absent",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0044",
+      "date": "2026-10-16",
+      "status": "absent",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0045",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-06",
+      "status": "left",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-08",
+      "status": "late",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-15",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0046",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0047",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-05",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-07",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-15",
+      "status": "absent",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0048",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-06",
+      "status": "late",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-15",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0049",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-05",
+      "status": "late",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-06",
+      "status": "present",
+      "period": 2
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-07",
+      "status": "present",
+      "period": 5
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-08",
+      "status": "present",
+      "period": 1
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-09",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-12",
+      "status": "present",
+      "period": 4
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-13",
+      "status": "present",
+      "period": 6
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-14",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-15",
+      "status": "present",
+      "period": 3
+    },
+    {
+      "student_id": "SYN-S-0050",
+      "date": "2026-10-16",
+      "status": "present",
+      "period": 5
+    }
+  ],
+  "fees": [
+    {
+      "invoice_id": "SYN-FEE-0001",
+      "student_id": "SYN-S-0001",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0002",
+      "student_id": "SYN-S-0002",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0003",
+      "student_id": "SYN-S-0003",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0004",
+      "student_id": "SYN-S-0004",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0005",
+      "student_id": "SYN-S-0005",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0006",
+      "student_id": "SYN-S-0006",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0007",
+      "student_id": "SYN-S-0007",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0008",
+      "student_id": "SYN-S-0008",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0009",
+      "student_id": "SYN-S-0009",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0010",
+      "student_id": "SYN-S-0010",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0011",
+      "student_id": "SYN-S-0011",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0012",
+      "student_id": "SYN-S-0012",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0013",
+      "student_id": "SYN-S-0013",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0014",
+      "student_id": "SYN-S-0014",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0015",
+      "student_id": "SYN-S-0015",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0016",
+      "student_id": "SYN-S-0016",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0017",
+      "student_id": "SYN-S-0017",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0018",
+      "student_id": "SYN-S-0018",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0019",
+      "student_id": "SYN-S-0019",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0020",
+      "student_id": "SYN-S-0020",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0021",
+      "student_id": "SYN-S-0021",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0022",
+      "student_id": "SYN-S-0022",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0023",
+      "student_id": "SYN-S-0023",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0024",
+      "student_id": "SYN-S-0024",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0025",
+      "student_id": "SYN-S-0025",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0026",
+      "student_id": "SYN-S-0026",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0027",
+      "student_id": "SYN-S-0027",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0028",
+      "student_id": "SYN-S-0028",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0029",
+      "student_id": "SYN-S-0029",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0030",
+      "student_id": "SYN-S-0030",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0031",
+      "student_id": "SYN-S-0031",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0032",
+      "student_id": "SYN-S-0032",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0033",
+      "student_id": "SYN-S-0033",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0034",
+      "student_id": "SYN-S-0034",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0035",
+      "student_id": "SYN-S-0035",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0036",
+      "student_id": "SYN-S-0036",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0037",
+      "student_id": "SYN-S-0037",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0038",
+      "student_id": "SYN-S-0038",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0039",
+      "student_id": "SYN-S-0039",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0040",
+      "student_id": "SYN-S-0040",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0041",
+      "student_id": "SYN-S-0041",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0042",
+      "student_id": "SYN-S-0042",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0043",
+      "student_id": "SYN-S-0043",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0044",
+      "student_id": "SYN-S-0044",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0045",
+      "student_id": "SYN-S-0045",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0046",
+      "student_id": "SYN-S-0046",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0047",
+      "student_id": "SYN-S-0047",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0048",
+      "student_id": "SYN-S-0048",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Overdue",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-09-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0049",
+      "student_id": "SYN-S-0049",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    },
+    {
+      "invoice_id": "SYN-FEE-0050",
+      "student_id": "SYN-S-0050",
+      "amount": 18000.0,
+      "currency": "AED",
+      "status": "Issued",
+      "issue_date": "2026-09-01",
+      "due_date": "2026-11-30"
+    }
+  ],
+  "absences": [
+    {
+      "staff_id": "SYN-T-01",
+      "date": "2026-10-07",
+      "reason": "Synthetic planned leave 01",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-02",
+      "date": "2026-10-09",
+      "reason": "Synthetic planned leave 02",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-03",
+      "date": "2026-10-13",
+      "reason": "Synthetic planned leave 03",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-04",
+      "date": "2026-10-15",
+      "reason": "Synthetic planned leave 04",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-05",
+      "date": "2026-10-05",
+      "reason": "Synthetic planned leave 05",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-06",
+      "date": "2026-10-07",
+      "reason": "Synthetic planned leave 06",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-07",
+      "date": "2026-10-09",
+      "reason": "Synthetic planned leave 07",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-08",
+      "date": "2026-10-13",
+      "reason": "Synthetic planned leave 08",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-09",
+      "date": "2026-10-15",
+      "reason": "Synthetic planned leave 09",
+      "coverage_required": "Y"
+    },
+    {
+      "staff_id": "SYN-T-10",
+      "date": "2026-10-05",
+      "reason": "Synthetic planned leave 10",
+      "coverage_required": "Y"
+    }
+  ],
+  "timetable": [
+    {
+      "slot_id": "SYN-SLOT-0001-1",
+      "student_id": "SYN-S-0001",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0001-2",
+      "student_id": "SYN-S-0001",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0001-3",
+      "student_id": "SYN-S-0001",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0001-4",
+      "student_id": "SYN-S-0001",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0001-5",
+      "student_id": "SYN-S-0001",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0002-1",
+      "student_id": "SYN-S-0002",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0002-2",
+      "student_id": "SYN-S-0002",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0002-3",
+      "student_id": "SYN-S-0002",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0002-4",
+      "student_id": "SYN-S-0002",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0002-5",
+      "student_id": "SYN-S-0002",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0003-1",
+      "student_id": "SYN-S-0003",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0003-2",
+      "student_id": "SYN-S-0003",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0003-3",
+      "student_id": "SYN-S-0003",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0003-4",
+      "student_id": "SYN-S-0003",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0003-5",
+      "student_id": "SYN-S-0003",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0004-1",
+      "student_id": "SYN-S-0004",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0004-2",
+      "student_id": "SYN-S-0004",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0004-3",
+      "student_id": "SYN-S-0004",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0004-4",
+      "student_id": "SYN-S-0004",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0004-5",
+      "student_id": "SYN-S-0004",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0005-1",
+      "student_id": "SYN-S-0005",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0005-2",
+      "student_id": "SYN-S-0005",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0005-3",
+      "student_id": "SYN-S-0005",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0005-4",
+      "student_id": "SYN-S-0005",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0005-5",
+      "student_id": "SYN-S-0005",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0006-1",
+      "student_id": "SYN-S-0006",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0006-2",
+      "student_id": "SYN-S-0006",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0006-3",
+      "student_id": "SYN-S-0006",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0006-4",
+      "student_id": "SYN-S-0006",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0006-5",
+      "student_id": "SYN-S-0006",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0007-1",
+      "student_id": "SYN-S-0007",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0007-2",
+      "student_id": "SYN-S-0007",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0007-3",
+      "student_id": "SYN-S-0007",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0007-4",
+      "student_id": "SYN-S-0007",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0007-5",
+      "student_id": "SYN-S-0007",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0008-1",
+      "student_id": "SYN-S-0008",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0008-2",
+      "student_id": "SYN-S-0008",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0008-3",
+      "student_id": "SYN-S-0008",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0008-4",
+      "student_id": "SYN-S-0008",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0008-5",
+      "student_id": "SYN-S-0008",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0009-1",
+      "student_id": "SYN-S-0009",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0009-2",
+      "student_id": "SYN-S-0009",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0009-3",
+      "student_id": "SYN-S-0009",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0009-4",
+      "student_id": "SYN-S-0009",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0009-5",
+      "student_id": "SYN-S-0009",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0010-1",
+      "student_id": "SYN-S-0010",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0010-2",
+      "student_id": "SYN-S-0010",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0010-3",
+      "student_id": "SYN-S-0010",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0010-4",
+      "student_id": "SYN-S-0010",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0010-5",
+      "student_id": "SYN-S-0010",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0011-1",
+      "student_id": "SYN-S-0011",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0011-2",
+      "student_id": "SYN-S-0011",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0011-3",
+      "student_id": "SYN-S-0011",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0011-4",
+      "student_id": "SYN-S-0011",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0011-5",
+      "student_id": "SYN-S-0011",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0012-1",
+      "student_id": "SYN-S-0012",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0012-2",
+      "student_id": "SYN-S-0012",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0012-3",
+      "student_id": "SYN-S-0012",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0012-4",
+      "student_id": "SYN-S-0012",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0012-5",
+      "student_id": "SYN-S-0012",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0013-1",
+      "student_id": "SYN-S-0013",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0013-2",
+      "student_id": "SYN-S-0013",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0013-3",
+      "student_id": "SYN-S-0013",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0013-4",
+      "student_id": "SYN-S-0013",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0013-5",
+      "student_id": "SYN-S-0013",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0014-1",
+      "student_id": "SYN-S-0014",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0014-2",
+      "student_id": "SYN-S-0014",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0014-3",
+      "student_id": "SYN-S-0014",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0014-4",
+      "student_id": "SYN-S-0014",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0014-5",
+      "student_id": "SYN-S-0014",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0015-1",
+      "student_id": "SYN-S-0015",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0015-2",
+      "student_id": "SYN-S-0015",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0015-3",
+      "student_id": "SYN-S-0015",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0015-4",
+      "student_id": "SYN-S-0015",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0015-5",
+      "student_id": "SYN-S-0015",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0016-1",
+      "student_id": "SYN-S-0016",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0016-2",
+      "student_id": "SYN-S-0016",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0016-3",
+      "student_id": "SYN-S-0016",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0016-4",
+      "student_id": "SYN-S-0016",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0016-5",
+      "student_id": "SYN-S-0016",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0017-1",
+      "student_id": "SYN-S-0017",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0017-2",
+      "student_id": "SYN-S-0017",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0017-3",
+      "student_id": "SYN-S-0017",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0017-4",
+      "student_id": "SYN-S-0017",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0017-5",
+      "student_id": "SYN-S-0017",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0018-1",
+      "student_id": "SYN-S-0018",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0018-2",
+      "student_id": "SYN-S-0018",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0018-3",
+      "student_id": "SYN-S-0018",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0018-4",
+      "student_id": "SYN-S-0018",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0018-5",
+      "student_id": "SYN-S-0018",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0019-1",
+      "student_id": "SYN-S-0019",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0019-2",
+      "student_id": "SYN-S-0019",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0019-3",
+      "student_id": "SYN-S-0019",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0019-4",
+      "student_id": "SYN-S-0019",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0019-5",
+      "student_id": "SYN-S-0019",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0020-1",
+      "student_id": "SYN-S-0020",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0020-2",
+      "student_id": "SYN-S-0020",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0020-3",
+      "student_id": "SYN-S-0020",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0020-4",
+      "student_id": "SYN-S-0020",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0020-5",
+      "student_id": "SYN-S-0020",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0021-1",
+      "student_id": "SYN-S-0021",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0021-2",
+      "student_id": "SYN-S-0021",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0021-3",
+      "student_id": "SYN-S-0021",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0021-4",
+      "student_id": "SYN-S-0021",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0021-5",
+      "student_id": "SYN-S-0021",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0022-1",
+      "student_id": "SYN-S-0022",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0022-2",
+      "student_id": "SYN-S-0022",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0022-3",
+      "student_id": "SYN-S-0022",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0022-4",
+      "student_id": "SYN-S-0022",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0022-5",
+      "student_id": "SYN-S-0022",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0023-1",
+      "student_id": "SYN-S-0023",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0023-2",
+      "student_id": "SYN-S-0023",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0023-3",
+      "student_id": "SYN-S-0023",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0023-4",
+      "student_id": "SYN-S-0023",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0023-5",
+      "student_id": "SYN-S-0023",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0024-1",
+      "student_id": "SYN-S-0024",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0024-2",
+      "student_id": "SYN-S-0024",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0024-3",
+      "student_id": "SYN-S-0024",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0024-4",
+      "student_id": "SYN-S-0024",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0024-5",
+      "student_id": "SYN-S-0024",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0025-1",
+      "student_id": "SYN-S-0025",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0025-2",
+      "student_id": "SYN-S-0025",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0025-3",
+      "student_id": "SYN-S-0025",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0025-4",
+      "student_id": "SYN-S-0025",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0025-5",
+      "student_id": "SYN-S-0025",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0026-1",
+      "student_id": "SYN-S-0026",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0026-2",
+      "student_id": "SYN-S-0026",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0026-3",
+      "student_id": "SYN-S-0026",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0026-4",
+      "student_id": "SYN-S-0026",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0026-5",
+      "student_id": "SYN-S-0026",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0027-1",
+      "student_id": "SYN-S-0027",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0027-2",
+      "student_id": "SYN-S-0027",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0027-3",
+      "student_id": "SYN-S-0027",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0027-4",
+      "student_id": "SYN-S-0027",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0027-5",
+      "student_id": "SYN-S-0027",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0028-1",
+      "student_id": "SYN-S-0028",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0028-2",
+      "student_id": "SYN-S-0028",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0028-3",
+      "student_id": "SYN-S-0028",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0028-4",
+      "student_id": "SYN-S-0028",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0028-5",
+      "student_id": "SYN-S-0028",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0029-1",
+      "student_id": "SYN-S-0029",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0029-2",
+      "student_id": "SYN-S-0029",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0029-3",
+      "student_id": "SYN-S-0029",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0029-4",
+      "student_id": "SYN-S-0029",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0029-5",
+      "student_id": "SYN-S-0029",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0030-1",
+      "student_id": "SYN-S-0030",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0030-2",
+      "student_id": "SYN-S-0030",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0030-3",
+      "student_id": "SYN-S-0030",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0030-4",
+      "student_id": "SYN-S-0030",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0030-5",
+      "student_id": "SYN-S-0030",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0031-1",
+      "student_id": "SYN-S-0031",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0031-2",
+      "student_id": "SYN-S-0031",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0031-3",
+      "student_id": "SYN-S-0031",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0031-4",
+      "student_id": "SYN-S-0031",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0031-5",
+      "student_id": "SYN-S-0031",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0032-1",
+      "student_id": "SYN-S-0032",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0032-2",
+      "student_id": "SYN-S-0032",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0032-3",
+      "student_id": "SYN-S-0032",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0032-4",
+      "student_id": "SYN-S-0032",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0032-5",
+      "student_id": "SYN-S-0032",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0033-1",
+      "student_id": "SYN-S-0033",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0033-2",
+      "student_id": "SYN-S-0033",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0033-3",
+      "student_id": "SYN-S-0033",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0033-4",
+      "student_id": "SYN-S-0033",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0033-5",
+      "student_id": "SYN-S-0033",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0034-1",
+      "student_id": "SYN-S-0034",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0034-2",
+      "student_id": "SYN-S-0034",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0034-3",
+      "student_id": "SYN-S-0034",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0034-4",
+      "student_id": "SYN-S-0034",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0034-5",
+      "student_id": "SYN-S-0034",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0035-1",
+      "student_id": "SYN-S-0035",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0035-2",
+      "student_id": "SYN-S-0035",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0035-3",
+      "student_id": "SYN-S-0035",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0035-4",
+      "student_id": "SYN-S-0035",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0035-5",
+      "student_id": "SYN-S-0035",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0036-1",
+      "student_id": "SYN-S-0036",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0036-2",
+      "student_id": "SYN-S-0036",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0036-3",
+      "student_id": "SYN-S-0036",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0036-4",
+      "student_id": "SYN-S-0036",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0036-5",
+      "student_id": "SYN-S-0036",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0037-1",
+      "student_id": "SYN-S-0037",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0037-2",
+      "student_id": "SYN-S-0037",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0037-3",
+      "student_id": "SYN-S-0037",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0037-4",
+      "student_id": "SYN-S-0037",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0037-5",
+      "student_id": "SYN-S-0037",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0038-1",
+      "student_id": "SYN-S-0038",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0038-2",
+      "student_id": "SYN-S-0038",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0038-3",
+      "student_id": "SYN-S-0038",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0038-4",
+      "student_id": "SYN-S-0038",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0038-5",
+      "student_id": "SYN-S-0038",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0039-1",
+      "student_id": "SYN-S-0039",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0039-2",
+      "student_id": "SYN-S-0039",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0039-3",
+      "student_id": "SYN-S-0039",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0039-4",
+      "student_id": "SYN-S-0039",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0039-5",
+      "student_id": "SYN-S-0039",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0040-1",
+      "student_id": "SYN-S-0040",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0040-2",
+      "student_id": "SYN-S-0040",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0040-3",
+      "student_id": "SYN-S-0040",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0040-4",
+      "student_id": "SYN-S-0040",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0040-5",
+      "student_id": "SYN-S-0040",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0041-1",
+      "student_id": "SYN-S-0041",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0041-2",
+      "student_id": "SYN-S-0041",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0041-3",
+      "student_id": "SYN-S-0041",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0041-4",
+      "student_id": "SYN-S-0041",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0041-5",
+      "student_id": "SYN-S-0041",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0042-1",
+      "student_id": "SYN-S-0042",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0042-2",
+      "student_id": "SYN-S-0042",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0042-3",
+      "student_id": "SYN-S-0042",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0042-4",
+      "student_id": "SYN-S-0042",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0042-5",
+      "student_id": "SYN-S-0042",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0043-1",
+      "student_id": "SYN-S-0043",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0043-2",
+      "student_id": "SYN-S-0043",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0043-3",
+      "student_id": "SYN-S-0043",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0043-4",
+      "student_id": "SYN-S-0043",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0043-5",
+      "student_id": "SYN-S-0043",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0044-1",
+      "student_id": "SYN-S-0044",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0044-2",
+      "student_id": "SYN-S-0044",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0044-3",
+      "student_id": "SYN-S-0044",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0044-4",
+      "student_id": "SYN-S-0044",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0044-5",
+      "student_id": "SYN-S-0044",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0045-1",
+      "student_id": "SYN-S-0045",
+      "teacher_id": "SYN-T-06",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0045-2",
+      "student_id": "SYN-S-0045",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0045-3",
+      "student_id": "SYN-S-0045",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0045-4",
+      "student_id": "SYN-S-0045",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0045-5",
+      "student_id": "SYN-S-0045",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0046-1",
+      "student_id": "SYN-S-0046",
+      "teacher_id": "SYN-T-07",
+      "subject": "English",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0046-2",
+      "student_id": "SYN-S-0046",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0046-3",
+      "student_id": "SYN-S-0046",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0046-4",
+      "student_id": "SYN-S-0046",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0046-5",
+      "student_id": "SYN-S-0046",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0047-1",
+      "student_id": "SYN-S-0047",
+      "teacher_id": "SYN-T-08",
+      "subject": "Science",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0047-2",
+      "student_id": "SYN-S-0047",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0047-3",
+      "student_id": "SYN-S-0047",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0047-4",
+      "student_id": "SYN-S-0047",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0047-5",
+      "student_id": "SYN-S-0047",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0048-1",
+      "student_id": "SYN-S-0048",
+      "teacher_id": "SYN-T-09",
+      "subject": "Arabic",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0048-2",
+      "student_id": "SYN-S-0048",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0048-3",
+      "student_id": "SYN-S-0048",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0048-4",
+      "student_id": "SYN-S-0048",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0048-5",
+      "student_id": "SYN-S-0048",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0049-1",
+      "student_id": "SYN-S-0049",
+      "teacher_id": "SYN-T-10",
+      "subject": "Humanities",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0049-2",
+      "student_id": "SYN-S-0049",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0049-3",
+      "student_id": "SYN-S-0049",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0049-4",
+      "student_id": "SYN-S-0049",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0049-5",
+      "student_id": "SYN-S-0049",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    },
+    {
+      "slot_id": "SYN-SLOT-0050-1",
+      "student_id": "SYN-S-0050",
+      "teacher_id": "SYN-T-01",
+      "subject": "Mathematics",
+      "day": "Monday",
+      "period": 2,
+      "room": "SYN-ROOM-100"
+    },
+    {
+      "slot_id": "SYN-SLOT-0050-2",
+      "student_id": "SYN-S-0050",
+      "teacher_id": "SYN-T-02",
+      "subject": "English",
+      "day": "Tuesday",
+      "period": 3,
+      "room": "SYN-ROOM-101"
+    },
+    {
+      "slot_id": "SYN-SLOT-0050-3",
+      "student_id": "SYN-S-0050",
+      "teacher_id": "SYN-T-03",
+      "subject": "Science",
+      "day": "Wednesday",
+      "period": 4,
+      "room": "SYN-ROOM-102"
+    },
+    {
+      "slot_id": "SYN-SLOT-0050-4",
+      "student_id": "SYN-S-0050",
+      "teacher_id": "SYN-T-04",
+      "subject": "Arabic",
+      "day": "Thursday",
+      "period": 5,
+      "room": "SYN-ROOM-103"
+    },
+    {
+      "slot_id": "SYN-SLOT-0050-5",
+      "student_id": "SYN-S-0050",
+      "teacher_id": "SYN-T-05",
+      "subject": "Humanities",
+      "day": "Friday",
+      "period": 6,
+      "room": "SYN-ROOM-104"
+    }
+  ]
+}

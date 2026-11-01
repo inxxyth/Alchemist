@@ -54,8 +54,8 @@ CANONICAL_STAFF_FIELDS = (
 )
 
 CANONICAL_LEAVE_FIELDS = (
-    "source_staff_id", "staff_id", "leave_date", "periods", "reason",
-    "subject_needed", "school_id",
+    "source_leave_id", "source_staff_id", "staff_id", "leave_date", "periods",
+    "reason", "subject_needed", "status", "school_id",
 )
 
 

@@ -61,15 +61,12 @@ def ensure_settings(cur) -> dict[str, str]:
     applied = {}
     for name, value in ORG_SETTINGS.items():
         cur.execute(
-            "UPDATE gibbonSetting SET value=%s WHERE name=%s",
-            (value, name),
+            "INSERT INTO gibbonSetting (scope, name, value, nameDisplay, description) "
+            "VALUES ('System', %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE value=VALUES(value), "
+            "nameDisplay=VALUES(nameDisplay), description=VALUES(description)",
+            (name, value, name, "Set by gibbon_bootstrap_settings.py"),
         )
-        if cur.rowcount == 0:
-            cur.execute(
-                "INSERT INTO gibbonSetting (scope, name, value, nameDisplay, description) "
-                "VALUES ('System', %s, %s, %s, %s)",
-                (name, value, name, f"Set by gibbon_bootstrap_settings.py"),
-            )
         applied[name] = value
     return applied
 

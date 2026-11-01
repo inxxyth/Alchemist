@@ -40,12 +40,25 @@ FEE_FIELD_MAP = {
 
 STAFF_FIELD_MAP = {
     "gibbonStaffID": "source_staff_id",
+    "source_staff_id": "source_staff_id",
     "fullName": "full_name",
     "email": "email",
     "subjects": "subjects",
     "is_available": "is_available",
     "max_periods": "max_periods",
     "assigned": "assigned",
+}
+
+LEAVE_FIELD_MAP = {
+    "source_leave_id": "source_leave_id",
+    "gibbonPersonID": "source_staff_id",
+    "source_staff_id": "source_staff_id",
+    "leave_date": "leave_date",
+    "date": "leave_date",
+    "periods": "periods",
+    "reason": "reason",
+    "subject_needed": "subject_needed",
+    "status": "status",
 }
 
 # Distinctive keys used for payload auto-detection.

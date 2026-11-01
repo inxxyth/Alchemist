@@ -68,6 +68,102 @@ def external_inference_allowed() -> bool:
 # Deterministic engine (always available, zero network)
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Grade-scope parsing (shared by the classifier and roster SQL fallback)
+# ---------------------------------------------------------------------------
+
+_GRADE_BANDS = (
+    (re.compile(r"\b(?:high\s*schoolers?|highschoolers?|high\s*school"
+                r"(?:\s+students?)?|secondary\s+students?)\b"), tuple(range(9, 13))),
+    (re.compile(r"\b(?:middle\s*schoolers?|middle\s*school"
+                r"(?:\s+students?)?)\b"), tuple(range(6, 9))),
+    (re.compile(r"\b(?:elementary|primary)\s*(?:school(?:ers?)?|students?)?\b"),
+     tuple(range(1, 6))),
+)
+
+
+def _grade_list(values: list[int]) -> list[int]:
+    return sorted({value for value in values if 1 <= value <= 12})
+
+
+def parse_grade_scope(query: str) -> dict[str, Any]:
+    """Extract numeric grades, bands, and roster-question flags from English.
+
+    Handles ``grades 9-12``, ``from 9th to 12th``, ``7th Grade``,
+    ``Do we have Grade 7?``, and high/middle/elementary school bands.
+    """
+    q = str(query or "").lower().replace("–", "-").replace("—", "-")
+    explicit: list[int] = []
+    bands: list[str] = []
+
+    for pattern, values in _GRADE_BANDS:
+        if pattern.search(q):
+            bands.append(f"{values[0]}-{values[-1]}")
+
+    for match in re.finditer(
+        r"\b(\d{1,2})(?:st|nd|rd|th)\s*(?:grade\s*)?"
+        r"(?:-|to|through|until)\s*(\d{1,2})(?:st|nd|rd|th)\b",
+        q,
+    ):
+        start, end = int(match.group(1)), int(match.group(2))
+        if start <= end:
+            explicit.extend(range(start, end + 1))
+        else:
+            explicit.extend(range(end, start + 1))
+
+    for match in re.finditer(
+        r"\bgrades?\s+(\d{1,2})\s*(?:-|to|through|until)\s*"
+        r"(?:grade\s*)?(\d{1,2})\b",
+        q,
+    ):
+        start, end = int(match.group(1)), int(match.group(2))
+        if start <= end:
+            explicit.extend(range(start, end + 1))
+        else:
+            explicit.extend(range(end, start + 1))
+
+    for match in re.finditer(
+        r"\bgrades?\s+((?:\d{1,2}\s*(?:,|and|or|&|/)\s*)+\d{1,2})\b",
+        q,
+    ):
+        explicit.extend(int(n) for n in re.findall(r"\d{1,2}", match.group(1)))
+
+    for match in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)\s+grade\b", q):
+        explicit.append(int(match.group(1)))
+    for match in re.finditer(r"\bgrade\s+(\d{1,2})\b", q):
+        explicit.append(int(match.group(1)))
+
+    explicit = _grade_list(explicit)
+    if explicit:
+        grades = explicit
+    elif bands:
+        grades = []
+        for band in bands:
+            start, end = (int(part) for part in band.split("-", 1))
+            grades.extend(range(start, end + 1))
+        grades = _grade_list(grades)
+    else:
+        grades = []
+
+    count_question = bool(re.search(
+        r"\b(?:how\s+many|number\s+of|count|enrol(?:led|ment)?)\b", q
+    ))
+    grade_exists = (
+        not count_question
+        and bool(re.search(r"\bgrade\b|\b\d{1,2}(?:st|nd|rd|th)\s+grade\b", q))
+        and bool(re.search(
+            r"\b(?:is|are|does|do|has|have|any|exists?|there)\b", q
+        ))
+    )
+    return {
+        "grades": grades,
+        "bands": bands,
+        "count_question": count_question,
+        "grade_exists": grade_exists,
+        "grade_breakdown": bool(grades),
+    }
+
+
 class DeterministicLLM:
     """Rule-based language engine — offline, reproducible, citation-safe.
 
@@ -178,14 +274,20 @@ class DeterministicLLM:
             intents.append("fees")
         if has("vaccination", "immunisation", "immunization", "immun", "health", "medical"):
             intents.append("vaccination")
-        if has("grade", "classroom", "year", "classes"):
+        if has("grade", "grades", "classroom", "year", "classes", "schoolers",
+               "highschool", "middle school", "elementary"):
             intents.append("grade_breakdown")
         if has("policy", "clause", "compliance", "regulation", "khda", "adek"):
             intents.append("policy")
         if has("curriculum", "lesson", "ai", "competency", "syllabus"):
             intents.append("curriculum")
-        grades = [int(n) for n in re.findall(r"grade\s+(\d{1,2})", q)]
-        return {"intents": intents or ["general"], "grades": grades}
+        scope = parse_grade_scope(query)
+        if scope["count_question"] and scope["grade_breakdown"]:
+            intents.append("roster_count")
+        if scope["grade_exists"]:
+            intents.append("grade_exists")
+        return {"intents": list(dict.fromkeys(intents)) or ["general"],
+                "grades": scope["grades"]}
 
     @staticmethod
     def answer_grounded(query: str, evidence: list[dict[str, Any]],
@@ -487,7 +589,8 @@ class LLMClient:
         user = (
             "Classify this executive query. Return STRICT JSON only, schema:\n"
             '{"intents": ["attendance"|"fees"|"vaccination"|"grade_breakdown"|'
-            '"policy"|"curriculum"|"general", ...], "grades": [int, ...]}\n\n'
+            '"roster_count"|"grade_exists"|"policy"|"curriculum"|"general", ...], '
+            '"grades": [int, ...]}\n\n'
             f"QUERY: {query}"
         )
         text = self._chat_or_none(system, user)
@@ -510,7 +613,12 @@ class LLMClient:
                     clean_grades.append(gi)
             except Exception:
                 continue
-        return {"intents": [str(i) for i in intents], "grades": clean_grades}
+        return {
+            "intents": list(dict.fromkeys(
+                [str(i) for i in intents] + list(det.get("intents") or [])
+            )),
+            "grades": sorted(set(clean_grades + list(det.get("grades") or []))),
+        }
 
     def answer_grounded(self, query: str, evidence: list[dict[str, Any]],
                         correlation_note: str = "",

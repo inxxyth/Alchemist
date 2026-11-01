@@ -43,6 +43,9 @@ services:
       - msoe-net
 
   api:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: msoe-api:latest
     container_name: msoe_api
     restart: unless-stopped
@@ -58,8 +61,11 @@ services:
       # Secret passthrough from the host env — never hardcode a key here.
       # Unset/empty keeps llm_client on its deterministic fallback.
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: nvidia/nemotron-3.5-lightning
-      OPENROUTER_FALLBACK_MODEL: nvidia/nemotron-3.5-super-vl
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3.5-lightning:free}
+      OPENROUTER_FALLBACK_MODEL: ${OPENROUTER_FALLBACK_MODEL:-nvidia/nemotron-3.5-super-vl:free}
+      # Free reasoning models need headroom for hidden reasoning + answer.
+      OPENROUTER_MAX_TOKENS: ${OPENROUTER_MAX_TOKENS:-4096}
+      OPENROUTER_TIMEOUT_S: ${OPENROUTER_TIMEOUT_S:-60}
       # Per-client API keys (F.6). Format: "school_id:secret,school_id2:secret2".
       # Demo default for local dev — override via host env in production.
       MSOE_API_KEYS: ${MSOE_API_KEYS:-default:demo-api-key-2026}
@@ -68,6 +74,15 @@ services:
       GIBBON_MYSQL_DB: gibbon
       GIBBON_MYSQL_USER: gibbon
       GIBBON_MYSQL_PASSWORD: msoe_gibbon_2026
+      # G4 write-back uses a separate least-privilege MySQL account
+      # (scripts/gibbon/writeback-grants.sql): no DELETE, no DDL.
+      GIBBON_WRITE_MYSQL_USER: ${GIBBON_WRITE_MYSQL_USER:-msoe_write}
+      GIBBON_WRITE_MYSQL_PASSWORD: ${GIBBON_WRITE_MYSQL_PASSWORD:-msoe_gibbon_write_2026}
+      # Approved notifications are delivered to the demo MailHog sink.
+      MSOE_SMTP_HOST: ${MSOE_SMTP_HOST:-mailhog}
+      MSOE_SMTP_PORT: ${MSOE_SMTP_PORT:-1025}
+      MSOE_SMTP_FROM: ${MSOE_SMTP_FROM:-alchemist@msoe.localhost}
+      MSOE_MAILHOG_API: ${MSOE_MAILHOG_API:-http://mailhog:8025}
       # Policy-pack library (Phase 5) — see policy_vault/FORMAT.md.
       # MSOE_POLICY_PACK is the pack governing school_id "default".
       # MSOE_POLICY_PACK_MAP is a JSON object {"school_id": "/path/to/pack"}
@@ -86,12 +101,70 @@ services:
       # MSOE_RETENTION_DAYS: horizon for retention_sweep.py on
       #   attendance_logs / audit_log.  Students are never swept (K.6).
       MSOE_RETENTION_DAYS: ${MSOE_RETENTION_DAYS:-365}
+      # G3 Gibbon SSO. The shared secret lives only in process env on both
+      # containers; the browser receives a short-lived HMAC assertion.
+      MSOE_GIBBON_SHARED_SECRET: ${MSOE_GIBBON_SHARED_SECRET:-msoe-gibbon-hmac-2026-dev}
+      MSOE_SESSION_TTL_S: ${MSOE_SESSION_TTL_S:-1800}
+      MSOE_ALLOWED_ORIGINS: ${MSOE_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+      MSOE_FRAME_ANCESTORS: ${MSOE_FRAME_ANCESTORS:-http://127.0.0.1:8080 http://localhost:8080}
+      MSOE_COOKIE_SECURE: ${MSOE_COOKIE_SECURE:-0}
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
       neo4j:
+        condition: service_healthy
+      mailhog:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+    volumes:
+      - ./web/dist:/app/web/dist:ro,z
+    networks:
+      - msoe-net
+
+  # Unattended Gibbon → MSOE sync (G5).  Same image as the API, no port.
+  # Writes connector_state so /api/v1/sis/status and the dashboard can show
+  # last success, last error, counts, watermark and dead letters.
+  msoe_sync:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: msoe-api:latest
+    container_name: msoe_sync
+    restart: unless-stopped
+    command: ["python", "scripts/gibbon/sync_loop.py", "--interval", "300"]
+    environment:
+      PGHOST: msoe_postgres
+      PGPORT: "5432"
+      PGDATABASE: msoe_db
+      PGUSER: msoe_admin
+      PGPASSWORD: msoe_secure_2026
+      NEO4J_URI: bolt://msoe_neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: msoe_graph_2026
+      GIBBON_MYSQL_HOST: gibbon_db
+      GIBBON_MYSQL_PORT: "3306"
+      GIBBON_MYSQL_DB: gibbon
+      GIBBON_MYSQL_USER: gibbon
+      GIBBON_MYSQL_PASSWORD: msoe_gibbon_2026
+      MSOE_POLICY_PACK: ${MSOE_POLICY_PACK:-policy_vault}
+      MSOE_POLICY_PACK_MAP: ${MSOE_POLICY_PACK_MAP:-}
+      MSOE_SYNC_INTERVAL_S: ${MSOE_SYNC_INTERVAL_S:-300}
+      MSOE_SYNC_MAX_FAILURES: ${MSOE_SYNC_MAX_FAILURES:-6}
+      MSOE_SYNC_BASE_DELAY_S: ${MSOE_SYNC_BASE_DELAY_S:-15}
+      MSOE_SYNC_MAX_DELAY_S: ${MSOE_SYNC_MAX_DELAY_S:-300}
+    depends_on:
+      # Only gibbon_db declares a healthcheck; podman-compose's wait call
+      # loops forever if asked to wait on a mix of healthy and unchecked
+      # containers.  Postgres/Neo4j are already started by the API service,
+      # and a slow backend is handled by the loop's retry/backoff.
+      gibbon_db:
         condition: service_healthy
     networks:
       - msoe-net
@@ -121,14 +194,17 @@ services:
       - msoe-net
 
   gibbon_app:
+    build:
+      context: ./gibbon_build
+      dockerfile: Dockerfile
     image: gibbon-app:latest
     container_name: gibbon_app
     restart: unless-stopped
     ports:
       - "8080:80"
     volumes:
-      - ./gibbon:/var/www/html
-      - ./gibbon/resources/ops/configuration/php/gibbon.ini:/usr/local/etc/php/conf.d/gibbon.ini:ro
+      - ./gibbon:/var/www/html:z
+      - ./gibbon/resources/ops/configuration/php/gibbon.ini:/usr/local/etc/php/conf.d/gibbon.ini:ro,z
     environment:
       ABSOLUTE_URL: http://localhost:8080
       DB_HOST: gibbon_db
@@ -137,6 +213,11 @@ services:
       DB_PASSWORD: msoe_gibbon_2026
       # Browser-facing base URL for the MSOE Dashboard module iframes.
       MSOE_API_URL: ${MSOE_API_URL:-http://127.0.0.1:8000}
+      # G3 SSO: must match the API container's secret. The default SPA URL is
+      # the same-origin Apache proxy; set an absolute URL to use the fallback.
+      MSOE_GIBBON_SHARED_SECRET: ${MSOE_GIBBON_SHARED_SECRET:-msoe-gibbon-hmac-2026-dev}
+      MSOE_WEB_URL: ${MSOE_WEB_URL:-/alchemist/app/}
+      MSOE_SCHOOL_ID: ${MSOE_SCHOOL_ID:-default}
     depends_on:
       gibbon_db:
         condition: service_healthy
@@ -149,11 +230,28 @@ services:
     networks:
       - msoe-net
 
+  mailhog:
+    image: docker.io/mailhog/mailhog:v1.0.1
+    container_name: mailhog
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    networks:
+      - msoe-net
+
 volumes:
+  # Pin the real volume names.  Without ``name:`` podman-compose prefixes the
+  # project ("msoe_"), which silently mounts an empty volume and both breaks
+  # the restored data and hides it from containers created earlier.
   msoe_pgdata:
+    name: msoe_pgdata
   msoe_neo4j_data:
+    name: msoe_neo4j_data
   msoe_neo4j_logs:
+    name: msoe_neo4j_logs
   gibbon_db_data:
+    name: msoe_gibbon_db_data
 
 networks:
   msoe-net:

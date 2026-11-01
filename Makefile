@@ -1,0 +1,68 @@
+.PHONY: build up down bootstrap restore-db writeback-grants bridge probe sync demo test web e2e evidence first-run
+
+COMPOSE ?= podman compose
+
+build:
+	podman build -t msoe-api:latest .
+	podman build -t gibbon-app:latest -f gibbon_build/Dockerfile gibbon_build
+
+up:
+	$(COMPOSE) up -d
+
+down:
+	$(COMPOSE) down
+
+bootstrap:
+	bash scripts/gibbon/bootstrap.sh
+
+restore-db:
+	bash scripts/gibbon/restore-db.sh
+
+writeback-grants:
+	bash scripts/gibbon/apply-writeback-grants.sh
+
+bridge:
+	podman exec msoe_api python gibbon_bridge.py --full
+
+# One operational sync cycle (also retries due outbox failures).
+sync:
+	podman exec msoe_sync python scripts/gibbon/sync_loop.py --once
+
+# Bring the stack up without recreating already-running containers (a demo
+# must not depend on the image being rebuilt), wait for the API, and run one
+# sync cycle so no manual bridge command is needed.
+demo:
+	$(COMPOSE) up -d --no-recreate
+	timeout 180 podman wait --condition=healthy msoe_api
+	podman exec msoe_sync python scripts/gibbon/sync_loop.py --once
+
+probe:
+	timeout 120 python3 probe_dashboard.py
+
+test:
+	python3 -u test_synthetic_dataset.py
+	python3 -u test_gibbon_mapping.py
+	python3 -u test_gibbon_sso.py
+	python3 -u test_host_adapter.py
+	python3 -u test_approval_preflight.py
+	python3 -u test_query_scope.py
+	python3 -u test_security.py
+	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
+	podman exec msoe_api python -u test_gibbon_writeback.py
+	podman exec msoe_api python -u test_sync_operational.py
+
+# Browser E2E against the running stack (requires `npx playwright install chromium`).
+e2e:
+	mkdir -p evidence/g6
+	bash -c 'set -Eeuo pipefail; timeout 600 npm --prefix web run e2e 2>&1 | tee evidence/g6/playwright.log'
+
+# Regenerate the committed G6 proof bundle: screenshots, JSON counts, logs.
+evidence: e2e
+	bash -c 'set -Eeuo pipefail; timeout 120 python3 probe_dashboard.py 2>&1 | tee evidence/g6/probe.log'
+
+web:
+	npm --prefix web install --no-audit --no-fund
+	npm --prefix web run build
+	npm --prefix web test
+
+first-run: web build up restore-db writeback-grants bootstrap bridge probe test

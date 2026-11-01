@@ -1,0 +1,79 @@
+"""Unit tests for approval readiness composition (no database, no host)."""
+
+from __future__ import annotations
+
+import unittest
+
+from approval_preflight import build_readiness
+
+
+class FakeAdapter:
+    def __init__(self, target="gibbonMessenger", result=None):
+        self._target = target
+        self._result = result or {"checks": [], "context": {}}
+
+    def target(self, action):
+        return self._target
+
+    def preflight(self, action, payload):
+        return self._result
+
+
+class FakeOutbox:
+    def __init__(self, row=None):
+        self.row = row
+
+    def get_by_key(self, key):
+        return self.row
+
+
+class ApprovalReadinessTest(unittest.TestCase):
+    def test_ready_when_host_checks_pass(self):
+        adapter = FakeAdapter(result={
+            "checks": [{"code": "RECIPIENT_RESOLVED", "ok": True,
+                        "severity": "blocker", "detail": "1 parent", "source": "host"}],
+            "context": {"recipient": {"email": "parent@example.test"}},
+        })
+        result = build_readiness({"action_id": "ACT-1", "action": "SEND_PARENT_NOTIFICATION",
+                                  "payload": {}}, adapter, FakeOutbox())
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["blockers"], [])
+        self.assertEqual(result["context"]["recipient"]["email"], "parent@example.test")
+        self.assertEqual(result["write_target"], "gibbonMessenger")
+
+    def test_host_blocker_makes_approval_not_ready(self):
+        adapter = FakeAdapter(result={
+            "checks": [{"code": "RECIPIENT_NOT_IN_HOST", "ok": False,
+                        "severity": "blocker", "detail": "no person", "source": "host"}],
+            "context": {},
+        })
+        result = build_readiness({"action_id": "ACT-2", "action": "SEND_PARENT_NOTIFICATION",
+                                  "payload": {"to": "missing@example.test"}},
+                                 adapter, FakeOutbox())
+        self.assertFalse(result["ready"])
+        self.assertEqual([c["code"] for c in result["blockers"]],
+                         ["RECIPIENT_NOT_IN_HOST"])
+
+    def test_simulated_action_is_allowed_with_a_warning(self):
+        adapter = FakeAdapter(target=None)
+        result = build_readiness({"action_id": "ACT-3", "action": "SEND_MESSAGE",
+                                  "payload": {}}, adapter, FakeOutbox())
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["warnings"][0]["code"], "SIMULATED_WRITE")
+
+    def test_previous_failed_outbox_blocks_retry(self):
+        adapter = FakeAdapter()
+        outbox = FakeOutbox({
+            "id": 111, "status": "FAILED", "attempts": 3,
+            "last_error": "no Gibbon person matches recipient email(s)",
+            "dead_letter": True,
+        })
+        result = build_readiness({"action_id": "ACT-6", "action": "SEND_PARENT_NOTIFICATION",
+                                  "payload": {}}, adapter, outbox)
+        self.assertFalse(result["ready"])
+        self.assertIn("PRIOR_OUTBOX_FAILED", [c["code"] for c in result["blockers"]])
+        self.assertEqual(result["outbox"]["id"], 111)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

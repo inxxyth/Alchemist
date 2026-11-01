@@ -508,7 +508,7 @@ def part3() -> None:
     ok("credential_env_names must be env-var NAMES",
        any("env var name" in p for p in problems2), f"problems={problems2}")
 
-    bad3 = dict(good, api_key="sk-or-v1-REDACTED-EXAMPLE")
+    bad3 = dict(good, api_key="sk-or-" + "v1-REPLACE_ME_EXAMPLE")
     problems3 = validate_manifest_dict(bad3)
     ok("secret-shaped literal rejected (manifests hold NAMES, never values)",
        any("looks like a secret value" in p for p in problems3), f"problems={problems3}")

@@ -142,12 +142,20 @@ CREATE TABLE IF NOT EXISTS leave_requests (
     school_id  VARCHAR(64)  NOT NULL DEFAULT 'default',
     staff_id   INTEGER      NOT NULL REFERENCES staff(staff_id),
     leave_date DATE         NOT NULL,
+    periods    NUMERIC(4,2) NOT NULL DEFAULT 1.00,
     reason     VARCHAR(255),
+    subject_needed VARCHAR(64),
+    source_leave_id VARCHAR(64),
     status     VARCHAR(32)  NOT NULL DEFAULT 'PENDING_HUMAN_APPROVAL',
     created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS school_id VARCHAR(64) NOT NULL DEFAULT 'default';
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS periods NUMERIC(4,2) NOT NULL DEFAULT 1.00;
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS subject_needed VARCHAR(64);
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS source_leave_id VARCHAR(64);
+CREATE UNIQUE INDEX IF NOT EXISTS leave_requests_school_source_uidx
+    ON leave_requests (school_id, source_leave_id);
 
 -- ---------------------------------------------------------------------------
 -- roi_events
@@ -192,6 +200,29 @@ ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS school_id VARCHAR(64) NOT 
 CREATE SEQUENCE IF NOT EXISTS approval_actions_seq START 1;
 CREATE INDEX IF NOT EXISTS idx_approval_actions_status ON approval_actions (status);
 CREATE INDEX IF NOT EXISTS idx_approval_actions_school  ON approval_actions (school_id);
+
+-- ---------------------------------------------------------------------------
+-- action_outbox  (Phase G4: idempotent approved side effects)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS action_outbox (
+    id              BIGSERIAL    PRIMARY KEY,
+    idempotency_key TEXT         NOT NULL UNIQUE,
+    action_id       VARCHAR(16)  NOT NULL,
+    target          VARCHAR(64)  NOT NULL,
+    payload         JSONB        NOT NULL DEFAULT '{}',
+    status          VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
+    attempts        INTEGER      NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    result          JSONB,
+    next_attempt_at TIMESTAMPTZ,
+    dead_letter     BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_action_outbox_status ON action_outbox (status);
+CREATE INDEX IF NOT EXISTS idx_action_outbox_action ON action_outbox (action_id);
+CREATE INDEX IF NOT EXISTS idx_action_outbox_due
+    ON action_outbox (next_attempt_at) WHERE status = 'FAILED' AND dead_letter = FALSE;
 
 -- ---------------------------------------------------------------------------
 -- connector_state  (delta tokens / watermarks per connector + school_id)

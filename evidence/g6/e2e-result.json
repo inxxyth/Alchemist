@@ -1,0 +1,19 @@
+{
+  "verified_at": "2026-11-01T10:13:44.150Z",
+  "action_id": "ACT-04757",
+  "outbox_id": 129,
+  "messenger_id": 65,
+  "mailhog_message_id": "<179352802308.1.18073775216086186342@msoe.localhost>",
+  "recipient_emails": [
+    "1164@gibbon.localhost"
+  ],
+  "gibbon_rows": {
+    "messenger": 1,
+    "target": 1,
+    "receipt": 1
+  },
+  "audit": {
+    "approval_entry_id": 427,
+    "side_effect_entry_id": 428
+  }
+}

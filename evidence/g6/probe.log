@@ -1,0 +1,36 @@
+LOGIN 200 title: MSOE - MSOE SIS
+AFTER LOGIN HTTP 200 URL http://127.0.0.1:8080/index.php
+LOGIN FAILED? False
+HOME TITLE: MSOE - MSOE SIS
+HOME has MSOE Dashboard menu? True
+PASS  Gibbon login [http://127.0.0.1:8080/index.php]
+PASS  Gibbon home shows MSOE Dashboard
+
+DASHBOARD HTTP 200 title: MSOE - MSOE SIS - MSOE Dashboard
+  access denied? False
+PASS  Dashboard page HTTP 200 [200]
+PASS  Dashboard access granted
+PASS  SPA iframe present [/alchemist/app/#gibbon=eyJwZXJzb25faWQiOiIwMDAwMDAyNzczIiwicm9sZSI6ImFkbWluIiwic2Nob29sX2l]
+PASS  SPA iframe targets /alchemist/app/
+PASS  SPA iframe carries SSO assertion
+PASS  Module HTML contains no demo API key
+PASS  Module HTML contains no X-API-Key header
+PASS  SSO assertion extracted
+PASS  Assertion exchange OK
+PASS  Session cookie is HttpOnly
+PASS  Session role is admin [admin]
+PASS  /me HTTP 200 with session [session]
+PASS  /me returns the Gibbon person
+PASS  /sis/status HTTP 200
+PASS  /sis/status reports OK [OK]
+PASS  /sis/status tables ready
+PASS  /sis/status includes sync health
+PASS  SPA shell HTTP 200 [200]
+PASS  SPA shell has React root
+PASS  SPA shell has no API key
+PASS  SPA shell references a bundled asset [http://127.0.0.1:8080/alchemist/app/assets/index-CEVyzCnY.js]
+PASS  SPA asset serves JavaScript [301555 bytes, text/javascript; charset=utf-8]
+PASS  SPA sets CSP frame-ancestors [frame-ancestors http://127.0.0.1:8080 http://localhost:8080]
+PASS  SPA omits X-Frame-Options
+
+RESULT: PASS

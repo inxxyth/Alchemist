@@ -27,18 +27,29 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 import psycopg2
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from neo4j import GraphDatabase
 from pydantic import BaseModel, Field
 
-from llm_client import DeterministicLLM, get_llm
+from llm_client import DeterministicLLM, get_llm, parse_grade_scope
 import audit_log
 import roi_model
+import security
+from action_outbox import ActionOutbox
+from approval_preflight import build_readiness
+from integrations.host import (
+    ALL_PERMISSIONS,
+    HostAdapterError,
+    create_adapter,
+    load_host_config,
+)
 from residency_check import check_region as residency_check_region
 
 # ---------------------------------------------------------------------------
@@ -74,19 +85,71 @@ app = FastAPI(
     description="Mock School Operating Environment — agentic institutional services",
 )
 
+_DEFAULT_GIBBON_ORIGINS = "http://127.0.0.1:8080,http://localhost:8080"
+ALLOWED_ORIGINS = tuple(
+    origin.strip()
+    for origin in os.environ.get("MSOE_ALLOWED_ORIGINS", _DEFAULT_GIBBON_ORIGINS).split(",")
+    if origin.strip()
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=list(ALLOWED_ORIGINS),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key",
+                   "X-MSOE-Signature", "X-MSOE-CSRF"],
 )
+
+# Host configuration is manifest-driven; the adapter is the only path to
+# Gibbon-specific signing, roster reads, write tables, and theme values.
+HOST_CONFIG = load_host_config(os.environ.get("MSOE_HOST_MANIFEST") or None)
+HOST_ADAPTER = create_adapter(HOST_CONFIG)
+
+API_RATE_LIMIT_PER_MINUTE = int(os.environ.get("MSOE_RATE_LIMIT_PER_MINUTE", "240"))
+AUTH_RATE_LIMIT_PER_MINUTE = int(os.environ.get("MSOE_AUTH_RATE_LIMIT_PER_MINUTE", "20"))
+
 
 # ---------------------------------------------------------------------------
 # Per-client API auth (F.6) — X-API-Key on every /api/v1/* except /health, /docs
 # ---------------------------------------------------------------------------
 
-_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/redoc", "/openapi.json", "/favicon.ico"})
+_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/redoc", "/openapi.json",
+                          "/favicon.ico", "/api/v1/host"})
+_AUTH_EXCHANGE_PATH = HOST_CONFIG.exchange_path
+_AUTH_EXCHANGE_PATHS = frozenset({
+    _AUTH_EXCHANGE_PATH,
+    "/api/v1/auth/launch",
+    "/api/v1/auth/gibbon",
+})
+_SERVICE_SESSION_PATH = "/api/v1/auth/session"
+SESSION_COOKIE = "msoe_session"
+
+# Path -> required permission for browser sessions.  Service API keys are
+# trusted integrations and bypass the role matrix; browser sessions never do.
+_PERMISSION_RULES: tuple[tuple[str, str], ...] = (
+    ("/api/v1/audit/compliance", "compliance"),
+    ("/api/v1/audit/log", "audit"),
+    ("/api/v1/curriculum/", "curriculum"),
+    ("/api/v1/operations/substitute-dispatch", "substitutes"),
+    ("/api/v1/executive/", "executive"),
+    ("/api/v1/approvals", "approvals"),
+    ("/api/v1/outbox", "approvals"),
+    ("/api/v1/graph/", "graph"),
+    ("/api/v1/roi/", "dashboard"),
+    ("/api/v1/sis/status", "dashboard"),
+    ("/api/v1/sis/sync", "approvals"),
+)
+# Browser-session routes that need authentication but no extra permission.
+_SESSION_EXEMPT_PATHS = frozenset({"/api/v1/me", "/api/v1/auth/logout"})
+
+
+def _required_permission(path: str) -> Optional[str]:
+    for prefix, permission in _PERMISSION_RULES:
+        if path.startswith(prefix):
+            return permission
+    # Unmapped browser routes are conservative: principals/admins only.
+    return None if path in _SESSION_EXEMPT_PATHS else "approvals"
 
 
 def _parse_api_keys() -> dict[str, str]:
@@ -117,83 +180,206 @@ def _resolve_school_from_key(provided_key: str) -> Optional[str]:
     return None
 
 
+def _auth_rejection(
+    request: Request,
+    status_code: int,
+    detail: str,
+    outcome: str,
+    school_id: str = audit_log.UNAUTHENTICATED,
+    actor: str = "anonymous",
+) -> JSONResponse:
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=f"{request.method} {request.url.path}",
+        outcome=outcome,
+        actor=actor,
+        school_id=school_id,
+        detail={"path": request.url.path, "method": request.method},
+    )
+    return JSONResponse(
+        status_code=status_code,
+        content={"status": "ERROR", "detail": detail, "path": request.url.path},
+    )
+
+
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
-    """X-API-Key auth on every /api/v1/* route. /health, /docs, / are public.
+    """Authenticate every /api/v1/* route with an API key or browser session.
 
-    For POST /api/v1/sis/webhook, additionally verifies the HMAC-SHA256
-    signature header X-MSOE-Signature (sha256 of raw body with school's secret).
+    * ``X-API-Key`` — trusted service/integration identity, all permissions.
+    * ``Authorization: Bearer <session>`` — browser session from Gibbon SSO.
+    * ``msoe_session`` HttpOnly cookie — same-origin reverse-proxy deployment.
+
+    ``/api/v1/auth/gibbon`` is the only unauthenticated API route: it exchanges
+    a single-use signed Gibbon assertion for a short-lived session.  ``/health``
+    and the SPA shell stay public; the SPA itself then calls ``/me``.
     """
     path = request.url.path
+    if request.method != "OPTIONS" and path.startswith("/api/v1/"):
+        key = request.client.host if request.client else "unknown"
+        limit = (AUTH_RATE_LIMIT_PER_MINUTE
+                 if path in _AUTH_EXCHANGE_PATHS
+                 else API_RATE_LIMIT_PER_MINUTE)
+        if not security.rate_limiter.allow(key, limit=limit, window_s=60):
+            return JSONResponse(
+                status_code=429,
+                headers={"Retry-After": "60"},
+                content={"status": "ERROR", "detail": "Rate limit exceeded",
+                         "path": path},
+            )
     if path in _PUBLIC_PATHS or not path.startswith("/api/v1/"):
         return await call_next(request)
 
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    if path in _AUTH_EXCHANGE_PATHS:
+        return await call_next(request)
+
     provided = request.headers.get("x-api-key")
-    if not provided:
-        audit_log.record(
-            audit_log.EVENT_AUTH,
-            action=f"{request.method} {path}",
-            outcome="missing_api_key",
-            actor="anonymous",
-            school_id=audit_log.UNAUTHENTICATED,
-            detail={"path": path, "method": request.method},
-        )
-        return JSONResponse(
-            status_code=401,
-            content={"status": "ERROR", "detail": "Missing X-API-Key header", "path": path},
-        )
 
-    school = _resolve_school_from_key(provided)
-    if school is None:
-        # Record the rejection with a fingerprint — never the key itself.
-        audit_log.record(
-            audit_log.EVENT_AUTH,
-            action=f"{request.method} {path}",
-            outcome="invalid_api_key",
-            actor=audit_log.key_fingerprint(provided),
-            school_id=audit_log.UNAUTHENTICATED,
-            detail={"path": path, "method": request.method},
-        )
-        return JSONResponse(
-            status_code=401,
-            content={"status": "ERROR", "detail": "Invalid API key", "path": path},
-        )
-
-    # HMAC verification for the webhook endpoint
-    if path == "/api/v1/sis/webhook" and request.method == "POST":
-        signature = request.headers.get("x-msoe-signature")
-        if not signature:
-            audit_log.record(
-                audit_log.EVENT_AUTH,
-                action=f"{request.method} {path}",
-                outcome="missing_webhook_signature",
+    if path == _SERVICE_SESSION_PATH:
+        if not provided:
+            return _auth_rejection(
+                request, 401, "Missing X-API-Key header", "missing_api_key"
+            )
+        school = _resolve_school_from_key(provided)
+        if school is None:
+            return _auth_rejection(
+                request, 401, "Invalid API key", "invalid_api_key",
                 actor=audit_log.key_fingerprint(provided),
-                school_id=school,
-                detail={"path": path, "method": request.method},
             )
-            return JSONResponse(
-                status_code=401,
-                content={"status": "ERROR", "detail": "Missing X-MSOE-Signature header", "path": path},
-            )
-        body = await request.body()
-        secret = API_KEYS.get(school, "")
-        expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(signature, expected):
-            audit_log.record(
-                audit_log.EVENT_AUTH,
-                action=f"{request.method} {path}",
-                outcome="bad_webhook_signature",
+        request.state.auth_kind = "api_key"
+        request.state.school_id = school
+        request.state.role = "service"
+        request.state.permissions = list(ALL_PERMISSIONS)
+        request.state.person_id = "service"
+        return await call_next(request)
+
+    if provided:
+        school = _resolve_school_from_key(provided)
+        if school is None:
+            return _auth_rejection(
+                request, 401, "Invalid API key", "invalid_api_key",
                 actor=audit_log.key_fingerprint(provided),
-                school_id=school,
-                detail={"path": path, "method": request.method},
             )
-            return JSONResponse(
-                status_code=401,
-                content={"status": "ERROR", "detail": "Webhook signature verification failed", "path": path},
+        request.state.auth_kind = "api_key"
+        request.state.school_id = school
+        request.state.role = "service"
+        request.state.permissions = list(ALL_PERMISSIONS)
+        request.state.person_id = "service"
+        request.state.session = None
+
+        # HMAC verification for the webhook endpoint
+        if path == "/api/v1/sis/webhook" and request.method == "POST":
+            signature = request.headers.get("x-msoe-signature")
+            if not signature:
+                return _auth_rejection(
+                    request, 401, "Missing X-MSOE-Signature header",
+                    "missing_webhook_signature", school_id=school,
+                    actor=audit_log.key_fingerprint(provided),
+                )
+            body = await request.body()
+            secret = API_KEYS.get(school, "")
+            expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(signature, expected):
+                return _auth_rejection(
+                    request, 401, "Webhook signature verification failed",
+                    "bad_webhook_signature", school_id=school,
+                    actor=audit_log.key_fingerprint(provided),
+                )
+        return await call_next(request)
+
+    auth_header = request.headers.get("authorization", "")
+    token = ""
+    bearer = False
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        bearer = bool(token)
+    if not token:
+        token = request.cookies.get(SESSION_COOKIE, "")
+
+    if not token:
+        return _auth_rejection(
+            request, 401, "Missing X-API-Key or session token", "missing_session"
+        )
+
+    try:
+        host_secret = HOST_ADAPTER.signing_secret()
+    except HostAdapterError as exc:
+        return _auth_rejection(
+            request, 503, f"Host SSO is not configured: {exc}",
+            "host_not_configured",
+        )
+
+    try:
+        session = HOST_ADAPTER.verify_session(token)
+    except HostAdapterError as exc:
+        return _auth_rejection(
+            request, 401, f"Invalid session: {exc}", "invalid_session"
+        )
+
+    if path == "/api/v1/sis/webhook":
+        return _auth_rejection(
+            request, 403, "The SIS webhook requires an X-API-Key",
+            "webhook_requires_service_key",
+            school_id=session.get("school_id", "default"),
+            actor=str(session.get("person_id", "unknown")),
+        )
+
+    request.state.auth_kind = "session"
+    request.state.auth_source = "bearer" if bearer else "cookie"
+    request.state.session_token = token
+    request.state.school_id = session["school_id"]
+    request.state.role = session["role"]
+    request.state.permissions = list(session.get("permissions", []))
+    request.state.person_id = session.get("person_id", "unknown")
+    request.state.session = session
+
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and not bearer:
+        provided_csrf = request.headers.get("x-msoe-csrf", "")
+        if not security.verify_csrf(host_secret, token, provided_csrf):
+            return _auth_rejection(
+                request, 403, "Missing or invalid CSRF token", "invalid_csrf",
+                school_id=session["school_id"],
+                actor=str(session.get("person_id", "unknown")),
             )
 
-    request.state.school_id = school
+    required = _required_permission(path)
+    if required and required not in request.state.permissions:
+        return _auth_rejection(
+            request, 403,
+            f"Role '{session['role']}' lacks permission '{required}'",
+            "forbidden_permission",
+            school_id=session["school_id"],
+            actor=str(session.get("person_id", "unknown")),
+        )
+
     return await call_next(request)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Allow framing only by the configured Gibbon origins.
+
+    Gibbon itself sends ``X-Frame-Options: SAMEORIGIN`` on its pages; that does
+    not apply here.  This response is the framed app, so it sets the CSP
+    allow-list and never sends its own ``X-Frame-Options``.
+    """
+    response = await call_next(request)
+    origins = []
+    for candidate in os.environ.get(
+        "MSOE_FRAME_ANCESTORS", "http://127.0.0.1:8080 http://localhost:8080"
+    ).split():
+        if re.fullmatch(r"https?://[A-Za-z0-9.:-]+", candidate):
+            origins.append(candidate)
+    if origins:
+        response.headers["Content-Security-Policy"] = (
+            "frame-ancestors " + " ".join(origins)
+        )
+    if "x-frame-options" in response.headers:
+        del response.headers["x-frame-options"]
+    return response
 
 # ---------------------------------------------------------------------------
 # Connection management (per-call connections; no pool starvation at mock scale)
@@ -385,7 +571,7 @@ class ApprovalStore:
                     "SELECT action_id, school_id, action, category, reason, payload, "
                     "status, created_at, resolved_at, resolution, executed_result "
                     "FROM approval_actions WHERE status = 'PENDING_HUMAN_APPROVAL' "
-                    "ORDER BY created_at, action_id"
+                    "ORDER BY created_at DESC, action_id DESC"
                 )
                 return [self._row_to_dict(r, cur) for r in cur.fetchall()]
         finally:
@@ -445,6 +631,7 @@ class ApprovalStore:
 
 
 approval_store = ApprovalStore()
+action_outbox_store = ActionOutbox()
 
 
 class GuardrailEngine:
@@ -511,7 +698,8 @@ def pg_risk_students(school_id: str = "default", limit: int = 500) -> list[dict[
             WHERE status = 'overdue' AND school_id = %s
             GROUP BY student_id
         )
-        SELECT s.student_id, s.emirates_id, s.first_name, s.last_name,
+        SELECT s.student_id, s.source_student_id,
+               s.emirates_id, s.first_name, s.last_name,
                s.grade_level, s.curriculum_track, s.school_name, s.emirate,
                s.parent_full_name, s.parent_email,
                s.vaccination_status, s.vaccination_expiry,
@@ -724,6 +912,7 @@ class SubstituteResponse(BaseModel):
     recommended_substitute: Optional[dict[str, Any]]
     schedule_update: dict[str, Any]
     notification_draft: dict[str, Any]
+    substitute_assignment: Optional[dict[str, Any]] = None
     roi: dict[str, Any] = {}
 
 
@@ -743,6 +932,8 @@ class ExecutiveQueryResponse(BaseModel):
     citations: list[dict[str, Any]]
     data_sufficiency: str
     refusal_reason: Optional[str] = None
+    sql_evidence: list[dict[str, Any]] = []
+    evidence_sources: list[str] = []
     roi: dict[str, Any] = {}
 
 
@@ -751,6 +942,7 @@ class ApprovalDecision(BaseModel):
                           description="approve or reject")
     reviewer: Optional[str] = Field("principal", description="Approving role")
     note: Optional[str] = None
+    force: bool = Field(False, description="Execute despite preflight blockers")
 
 
 class ApprovalExecuteResponse(BaseModel):
@@ -818,66 +1010,287 @@ async def generic_exception_handler(request: Request, exc: Exception):
 
 
 # ---------------------------------------------------------------------------
+# Gibbon SSO — exchange a signed assertion for a short-lived session (G3)
+# ---------------------------------------------------------------------------
+
+class LaunchRequest(BaseModel):
+    assertion: str = Field(..., min_length=16, max_length=8192,
+                           description="base64url(payload).base64url(HMAC-SHA256)")
+
+
+def _cookie_secure() -> bool:
+    return os.environ.get("MSOE_COOKIE_SECURE", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _session_payload(claims: dict[str, Any], response: Response) -> dict[str, Any]:
+    secret = HOST_ADAPTER.signing_secret()
+    token = HOST_ADAPTER.issue_session(claims)
+    session = HOST_ADAPTER.verify_session(token)
+    ttl = max(0, int(session["exp"]) - int(time.time()))
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=ttl,
+        httponly=True,
+        samesite="lax",
+        secure=_cookie_secure(),
+        path="/",
+    )
+    return {
+        "status": "OK",
+        "token": token,
+        "token_type": "Bearer",
+        "expires_in": ttl,
+        "expires_at": session["exp"],
+        "csrf_token": security.csrf_token(secret, token),
+        "user": {
+            "person_id": session["person_id"],
+            "name": session.get("name") or session["person_id"],
+            "email": session.get("email"),
+            "role": session["role"],
+            "school_id": session["school_id"],
+        },
+        "permissions": session["permissions"],
+    }
+
+
+@app.get("/api/v1/host")
+def host_config() -> dict[str, Any]:
+    """Public host identity + SPA theme; never contains a secret name/value."""
+    return {"status": "OK", **HOST_CONFIG.public_payload()}
+
+
+@app.post(_AUTH_EXCHANGE_PATH)
+@app.post("/api/v1/auth/gibbon")
+def auth_launch_exchange(body: LaunchRequest, response: Response,
+                         request: Request) -> dict[str, Any]:
+    """Verify a single-use host assertion and issue a browser session."""
+    try:
+        claims = HOST_ADAPTER.verify_launch_token(body.assertion)
+    except HostAdapterError as exc:
+        audit_log.record(
+            audit_log.EVENT_AUTH,
+            action=f"{request.method} {request.url.path}",
+            outcome="invalid_launch_assertion",
+            actor="unknown",
+            school_id=audit_log.UNAUTHENTICATED,
+            detail={"path": request.url.path, "reason": str(exc)},
+        )
+        raise HTTPException(status_code=401,
+                            detail=f"Invalid launch assertion: {exc}") from exc
+    return _session_payload(claims, response)
+
+
+@app.post("/api/v1/auth/session")
+def auth_service_session(request: Request, response: Response) -> dict[str, Any]:
+    """Exchange a service API key for a short-lived bearer session.
+
+    The middleware has already validated ``X-API-Key`` and set ``person_id``.
+    This is for local/dev tools and same-origin deployments; it never accepts
+    an existing browser session as authority.
+    """
+    claims = {
+        "person_id": "service",
+        "name": "Service integration",
+        "role": "service",
+        "school_id": request.state.school_id,
+    }
+    return _session_payload(claims, response)
+
+
+@app.post("/api/v1/auth/logout")
+def auth_logout(response: Response) -> dict[str, Any]:
+    """Clear the browser session cookie.  Stateless bearer tokens expire by TTL."""
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"status": "OK"}
+
+
+@app.get("/api/v1/me")
+def whoami(request: Request) -> dict[str, Any]:
+    kind = getattr(request.state, "auth_kind", "")
+    csrf = None
+    if kind == "api_key":
+        session = None
+        user = {
+            "person_id": "service",
+            "name": "Service integration",
+            "email": None,
+            "role": "service",
+            "school_id": request.state.school_id,
+        }
+        permissions = list(request.state.permissions)
+        expires_at = None
+    else:
+        session = getattr(request.state, "session", None) or {}
+        user = {
+            "person_id": session.get("person_id", ""),
+            "name": session.get("name") or session.get("person_id", ""),
+            "email": session.get("email"),
+            "role": session.get("role", ""),
+            "school_id": session.get("school_id", ""),
+        }
+        permissions = list(getattr(request.state, "permissions", []))
+        expires_at = session.get("exp")
+        token = getattr(request.state, "session_token", "")
+        if token:
+            csrf = security.csrf_token(HOST_ADAPTER.signing_secret(), token)
+    return {
+        "status": "OK",
+        "authenticated": True,
+        "auth_kind": kind,
+        "user": user,
+        "permissions": permissions,
+        "expires_at": expires_at,
+        "csrf_token": csrf,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Service 5 — Human Approval Workflow
 # ---------------------------------------------------------------------------
 
 @app.get("/api/v1/approvals/pending")
-def list_pending_approvals() -> dict[str, Any]:
+def list_pending_approvals(action: Optional[str] = None,
+                           limit: Optional[int] = None,
+                           offset: int = 0) -> dict[str, Any]:
     guardrail.assert_no_write("list_pending_approvals")
     items = approval_store.list_pending()
+    if action:
+        items = [item for item in items if item.get("action") == action]
+    total = len(items)
+    start = max(0, int(offset))
+    if limit is None:
+        page = items[start:]
+    else:
+        page = items[start:start + max(1, min(int(limit), 2000))]
     return {
         "status": "OK",
-        "count": len(items),
-        "pending_actions": items,
+        "count": total,
+        "returned": len(page),
+        "offset": start,
+        "pending_actions": page,
     }
 
 
-def _simulate_execution(record: dict[str, Any]) -> dict[str, Any]:
-    """Simulate the deferred database write / side-effect for an approved action."""
+def _approval_basis(record: dict[str, Any]) -> dict[str, Any]:
+    """Explain why an action was drafted and what evidence it rests on."""
+    payload = record.get("payload") or {}
+    staged = payload.get("basis")
+    if isinstance(staged, dict) and staged:
+        return dict(staged)
+    basis: dict[str, Any] = {}
+    if payload.get("risk_type"):
+        basis = {
+            "source": "Compliance audit — student risk detection",
+            "risk_type": payload.get("risk_type"),
+            "student_id": payload.get("student_id"),
+            "student_name": payload.get("student_name"),
+            "grade_level": payload.get("grade_level"),
+        }
+    elif payload.get("teacher_name"):
+        basis = {
+            "source": "Operations — substitute dispatch",
+            "teacher_name": payload.get("teacher_name"),
+            "leave_date": payload.get("leave_date"),
+            "subject_needed": payload.get("subject_needed"),
+            "periods": payload.get("periods"),
+        }
+    return basis
+
+
+@app.get("/api/v1/approvals/{action_id}")
+def approval_detail(action_id: str) -> dict[str, Any]:
+    """Full approval context plus read-only host readiness checks."""
+    record = approval_store.get(action_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
+    readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
+    payload = record.get("payload") or {}
+    recipient = readiness.get("context", {}).get("recipient")
+    if not recipient and (payload.get("to") or payload.get("recipient")):
+        recipient = {
+            "name": payload.get("parent_full_name") or payload.get("recipient_name"),
+            "emails": [payload.get("to")] if payload.get("to") else [],
+        }
+    return {
+        **record,
+        "basis": _approval_basis(record),
+        "readiness": readiness,
+        "write_target": readiness.get("write_target"),
+        "recipient": recipient,
+    }
+
+
+def _enrich_notification_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Backfill the Gibbon person id for pending actions staged before G4."""
+    enriched = dict(payload)
+    if not enriched.get("student_person_id") and enriched.get("student_id"):
+        with get_pg_cursor() as (cur, _conn):
+            cur.execute(
+                "SELECT source_student_id FROM students WHERE student_id=%s",
+                (enriched["student_id"],),
+            )
+            row = cur.fetchone()
+        if row and row[0]:
+            source = str(row[0]).strip()
+            if source.isdigit():
+                enriched["student_person_id"] = source
+    return enriched
+
+
+def _dispatch_side_effect(record: dict[str, Any],
+                          action_id: str) -> dict[str, Any]:
+    """Execute the approved side effect through the configured host adapter.
+
+    A SUCCEEDED outbox row is replay-safe: its stored result is returned and
+    no adapter call is made.  Adapter failures mark the row FAILED and are
+    returned to the caller rather than swallowed.
+    """
     action = record["action"]
-    payload = record["payload"]
+    payload = record.get("payload") or {}
+    target = HOST_ADAPTER.target(action)
+    if target is None:
+        return {"simulated": True,
+                "note": f"No external writeback registered for {action}; logged only."}
 
-    if action == "CREATE_LEAVE_REQUEST":
-        try:
-            with get_pg_cursor() as (cur, _conn):
-                cur.execute(
-                    "INSERT INTO leave_requests (school_id, staff_id, leave_date, reason, status) "
-                    "VALUES (%s, %s, %s, %s, %s) RETURNING leave_id",
-                    (
-                        payload.get("school_id") or "default",
-                        payload.get("staff_id"),
-                        payload.get("leave_date"),
-                        payload.get("reason"),
-                        "APPROVED",
-                    ),
-                )
-                leave_id = cur.fetchone()[0]
-            return {
-                "simulated": False,
-                "table": "leave_requests",
-                "leave_id": leave_id,
-                "note": "Leave request committed to PostgreSQL.",
-            }
-        except Exception as exc:
-            return {"simulated": True, "note": f"DB write skipped: {exc}"}
+    outbox_row = action_outbox_store.start(action_id, target, payload)
+    if outbox_row["status"] == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "simulated": False, "idempotent": True,
+                "outbox_id": outbox_row["id"]}
 
-    if action == "SEND_PARENT_NOTIFICATION":
+    try:
+        if action == "CREATE_LEAVE_REQUEST":
+            result = HOST_ADAPTER.write_leave(
+                payload, idempotency_key=action_id
+            )
+        elif action == "ASSIGN_SUBSTITUTE":
+            result = HOST_ADAPTER.write_coverage(
+                payload, idempotency_key=action_id
+            )
+        elif action == "SEND_PARENT_NOTIFICATION":
+            result = HOST_ADAPTER.write_message(
+                _enrich_notification_payload(payload), idempotency_key=action_id
+            )
+        else:  # pragma: no cover - target map and branches stay in lockstep
+            raise RuntimeError(f"unhandled writeback action {action}")
+    except Exception as exc:
+        outbox_row = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}"
+        )
         return {
-            "simulated": True,
-            "channel": payload.get("channel", "email"),
-            "to": payload.get("to"),
-            "subject": payload.get("subject"),
-            "note": "Parent notification dispatched (simulated SMTP relay).",
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": target,
+            "outbox_id": outbox_row["id"],
+            "error": str(exc),
+            "attempts": outbox_row["attempts"],
         }
 
-    if action == "UPDATE_SCHEDULE":
-        return {
-            "simulated": True,
-            "note": "Schedule mutation applied (simulated timetable service).",
-            "detail": payload,
-        }
-
-    return {"simulated": True, "note": f"No executor registered for {action}; logged only."}
+    outbox_row = action_outbox_store.succeed(outbox_row["id"], result)
+    return {**result, "failed": False, "simulated": False,
+            "outbox_id": outbox_row["id"]}
 
 
 @app.post("/api/v1/approvals/{action_id}/execute",
@@ -888,6 +1301,17 @@ def execute_approval(action_id: str, body: ApprovalDecision,
     if record is None:
         raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
     if record["status"] != "PENDING_HUMAN_APPROVAL":
+        if record["status"] == "EXECUTED" and body.decision == "approve":
+            stored = record.get("executed_result") or {}
+            return ApprovalExecuteResponse(
+                status="EXECUTED",
+                action_id=action_id,
+                action=record["action"],
+                resolution="APPROVED",
+                executed_result={**stored, "idempotent": True},
+                message=(f"Action {action_id} was already executed; "
+                         "stored outbox result returned."),
+            )
         raise HTTPException(
             status_code=409,
             detail=f"Action '{action_id}' already resolved as {record['status']}",
@@ -919,8 +1343,39 @@ def execute_approval(action_id: str, body: ApprovalDecision,
             message=f"Action {action_id} rejected and logged. No write performed.",
         )
 
-    result = _simulate_execution(record)
+    readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
+    if not readiness["ready"] and not body.force:
+        blocker_codes = [c["code"] for c in readiness["blockers"]]
+        audit_log.record(
+            audit_log.EVENT_APPROVAL,
+            action=record["action"],
+            outcome="BLOCKED",
+            actor=actor,
+            school_id=action_school,
+            detail={"action_id": action_id, "decision": "approve",
+                    "reviewer": body.reviewer, "api_school_id": caller_school,
+                    "blockers": blocker_codes, "readiness": readiness},
+        )
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "APPROVAL_BLOCKED",
+                "message": (
+                    f"Action {action_id} was not executed: "
+                    + "; ".join(c["detail"] for c in readiness["blockers"])
+                ),
+                "readiness": readiness,
+            },
+        )
+
+    result = _dispatch_side_effect(record, action_id)
+    if body.force:
+        result["forced"] = True
     resolved = approval_store.resolve(action_id, "APPROVED", result)
+    side_effect_outcome = (
+        "FAILED" if result.get("failed")
+        else ("SIMULATED" if result.get("simulated") else "EXECUTED")
+    )
     # K.5: the approval decision and the side effect it authorised are two
     # distinct facts — both land in the audit log.
     audit_log.record(
@@ -936,19 +1391,63 @@ def execute_approval(action_id: str, body: ApprovalDecision,
     audit_log.record(
         audit_log.EVENT_SIDE_EFFECT,
         action=record["action"],
-        outcome="EXECUTED" if not result.get("simulated") else "SIMULATED",
+        outcome=side_effect_outcome,
         actor=actor,
         school_id=action_school,
         detail={"action_id": action_id, "result": result},
     )
+    if result.get("failed"):
+        message = (f"Action {action_id} approved by {body.reviewer}, but the "
+                   f"write failed; see outbox #{result.get('outbox_id')}.")
+    else:
+        message = f"Action {action_id} approved by {body.reviewer}. Write executed."
     return ApprovalExecuteResponse(
         status="EXECUTED",
         action_id=action_id,
         action=record["action"],
         resolution="APPROVED",
         executed_result=result,
-        message=f"Action {action_id} approved by {body.reviewer}. Write executed.",
+        message=message,
     )
+
+
+# ---------------------------------------------------------------------------
+# Action outbox (Phase G4) — inspect failures and retry them explicitly
+# ---------------------------------------------------------------------------
+
+@app.get("/api/v1/outbox")
+def list_action_outbox(status: Optional[str] = None,
+                       limit: int = 100) -> dict[str, Any]:
+    guardrail.assert_no_write("list_action_outbox")
+    rows = action_outbox_store.list(status=status, limit=limit)
+    return {"status": "OK", "count": len(rows), "outbox": rows}
+
+
+@app.post("/api/v1/outbox/{outbox_id}/retry")
+def retry_action_outbox(outbox_id: int, request: Request) -> dict[str, Any]:
+    row = action_outbox_store.get(outbox_id)
+    if row is None:
+        raise HTTPException(status_code=404,
+                            detail=f"Outbox row {outbox_id} not found")
+    record = approval_store.get(row["action_id"])
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Action '{row['action_id']}' for outbox row {outbox_id} not found",
+        )
+    result = _dispatch_side_effect(record, row["action_id"])
+    refreshed = action_outbox_store.get(outbox_id)
+    audit_log.record(
+        audit_log.EVENT_SIDE_EFFECT,
+        action=record["action"],
+        outcome=("FAILED" if result.get("failed")
+                 else ("SIMULATED" if result.get("simulated") else "EXECUTED")),
+        actor=getattr(request.state, "school_id", "default"),
+        school_id=record.get("school_id") or "default",
+        detail={"action_id": row["action_id"], "retry": True,
+                "outbox_id": outbox_id, "result": result},
+    )
+    return {"status": "OK", "outbox": refreshed, "result": result}
 
 
 # ---------------------------------------------------------------------------
@@ -1159,8 +1658,23 @@ def audit_compliance(req: ComplianceRequest) -> ComplianceResponse:
                         "channel": "email",
                         "to": s["parent_email"],
                         "student_id": s["student_id"],
+                        "student_person_id": s.get("source_student_id"),
+                        "student_name": f"{s['first_name']} {s['last_name']}",
+                        "grade_level": s["grade_level"],
+                        "parent_full_name": s["parent_full_name"],
                         "risk_type": risk,
                         "subject": f"[MSOE Compliance] Action required for {s['first_name']} {s['last_name']}",
+                        "basis": {
+                            "source": "Compliance audit — student risk detection",
+                            "risk_type": risk,
+                            "student_name": f"{s['first_name']} {s['last_name']}",
+                            "grade_level": s["grade_level"],
+                            "policy_title": clause.get("policy_title"),
+                            "clause_number": clause.get("clause_number"),
+                            "heading": clause.get("heading"),
+                            "source_file": clause.get("source_file"),
+                            "standard_code": clause.get("standard_code"),
+                        },
                     },
                 }
             )
@@ -1219,9 +1733,15 @@ def audit_compliance(req: ComplianceRequest) -> ComplianceResponse:
     # Phase 3 — stage each notification for human approval.
     for job, note_body in zip(draft_jobs, note_bodies):
         note_payload = {**job["note_payload"], "body": note_body}
+        policy = job["clause"].get("policy_title") or "school policy"
+        clause_no = job["clause"].get("clause_number") or "—"
         note_rec = approval_store.register(
             "SEND_PARENT_NOTIFICATION", note_payload,
-            "Parent notification drafted by compliance audit. Awaiting human approval.",
+            (f"{job['risk_type']} detected for "
+             f"{job['student']['first_name']} {job['student']['last_name']} "
+             f"(Grade {job['student']['grade_level']}); parent notification "
+             f"drafted from {policy}, clause {clause_no}. "
+             "Awaiting human approval."),
         )
         notifications.append(
             {
@@ -1317,6 +1837,12 @@ def _detect_competency_gaps(lesson_plan: str,
             "description": comp["description"],
             "node_id": comp["node_id"],
             "matched_keywords": matched,
+            "reason": (
+                f"Lesson evidence matched: {', '.join(matched)}."
+                if matched else
+                "No lesson text matched the evidence terms for this strand "
+                f"({', '.join(keywords[:5])})."
+            ),
         }
         if matched:
             aligned.append(entry)
@@ -1377,10 +1903,8 @@ def curriculum_harmonize(req: HarmonizeRequest) -> HarmonizeResponse:
         subject=req.subject,
         grade_level=req.grade_level,
         alignment_score=score,
-        aligned_competencies=[
-            {k: v for k, v in a.items() if k != "description"} for a in aligned
-        ],
-        gaps=[{k: v for k, v in g.items() if k != "description"} for g in gaps],
+        aligned_competencies=aligned,
+        gaps=gaps,
         enhanced_lesson_plan=enhanced,
         citations=citations,
         node_ids=node_ids,
@@ -1497,7 +2021,7 @@ def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
         # Identify the requesting teacher (FX.1: normalised, exact first,
         # substring only when unique, 404/409 otherwise — never LIMIT 1).
         cur.execute(
-            "SELECT staff_id, full_name, email, subjects, is_available, "
+            "SELECT staff_id, source_staff_id, full_name, email, subjects, is_available, "
             "max_periods, assigned, is_agency, day_rate "
             "FROM staff WHERE school_id = %s",
             (school_id,),
@@ -1538,8 +2062,8 @@ def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
         # clearance and capacity, then rank on the cost-aware ladder.
         cur.execute(
             """
-            SELECT staff_id, full_name, email, subjects, assigned, max_periods,
-                   is_agency, day_rate
+            SELECT staff_id, source_staff_id, full_name, email, subjects, assigned,
+                   max_periods, is_agency, day_rate
             FROM staff
             WHERE is_available = TRUE
               AND school_id = %s
@@ -1602,13 +2126,62 @@ def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
         # Leave request record (writes are staged as PENDING_HUMAN_APPROVAL)
         leave_payload = {
             "staff_id": teacher["staff_id"],
+            "staff_person_id": teacher.get("source_staff_id"),
             "teacher_name": teacher["full_name"],
             "leave_date": req.leave_date.isoformat(),
             "subject_needed": req.subject_needed,
             "periods": req.periods,
             "reason": req.reason,
             "requested_status": "PENDING_HUMAN_APPROVAL",
+            "basis": {
+                "source": "Operations — substitute dispatch",
+                "teacher_name": teacher["full_name"],
+                "leave_date": req.leave_date.isoformat(),
+                "subject_needed": req.subject_needed,
+                "periods": req.periods,
+                "requested_reason": req.reason,
+            },
         }
+
+        # Coverage assignment is a second, separately approved write.  It is
+        # only stageable when both people map to a real Gibbon person.
+        substitute_assignment: Optional[dict[str, Any]] = None
+        teacher_person = str(teacher.get("source_staff_id") or "")
+        substitute_person = str(
+            (recommended or {}).get("source_staff_id") or ""
+        )
+        if (recommended is not None
+                and teacher_person.isdigit()
+                and substitute_person.isdigit()):
+            substitute_assignment = guardrail.block_write(
+                "ASSIGN_SUBSTITUTE",
+                {
+                    "person_id": teacher_person,
+                    "substitute_person_id": substitute_person,
+                    "leave_date": req.leave_date.isoformat(),
+                    "subject_needed": req.subject_needed,
+                    "periods": req.periods,
+                    "reason": req.reason,
+                    "status": "Requested",
+                    "request_type": "Assigned",
+                    "basis": {
+                        "source": "Operations — substitute dispatch",
+                        "teacher_name": teacher["full_name"],
+                        "substitute_name": recommended["full_name"],
+                        "leave_date": req.leave_date.isoformat(),
+                        "subject_needed": req.subject_needed,
+                        "recommendation_reason": recommendation_reason,
+                    },
+                },
+                (f"Substitute coverage drafted for {teacher['full_name']} on "
+                 f"{req.leave_date.isoformat()} with {recommended['full_name']} "
+                 f"({recommendation_reason}). Human approval required."),
+            )
+        elif recommended is not None:
+            substitute_assignment = {
+                "status": "NOT_STAGED",
+                "note": "Teacher or substitute has no Gibbon person mapping.",
+            }
 
         schedule_payload = {
             "status": "PENDING_HUMAN_APPROVAL",
@@ -1649,12 +2222,16 @@ def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
         status="PENDING_HUMAN_APPROVAL",
         leave_request=guardrail.block_write(
             "CREATE_LEAVE_REQUEST", leave_payload,
-            "Leave request logged as draft. Human approval required to commit.",
+            (f"Leave request drafted for {teacher['full_name']} on "
+             f"{req.leave_date.isoformat()} ({req.subject_needed}, "
+             f"{req.periods} period(s)); reason: {req.reason or 'not supplied'}. "
+             "Human approval required to write the staff absence."),
         ),
         candidates=candidates,
         recommended_substitute=recommended,
         schedule_update=schedule_payload,
         notification_draft=notification,
+        substitute_assignment=substitute_assignment,
         roi=roi_block,
     )
 
@@ -1681,6 +2258,74 @@ def _resolve_risk_types(query: str) -> list[str]:
     return matched
 
 
+def _roster_grade_breakdown(school_id: str,
+                            grades: Optional[list[int]] = None) -> dict[str, Any]:
+    """Live active-roster counts from PostgreSQL, one row per requested grade.
+
+    The graph carries only risk-flagged students, so it can never answer
+    "how many Grade 9-12 students do we have?".  This scoped SQL read is the
+    authoritative roster evidence for those questions.
+    """
+    params: list[Any] = [school_id]
+    grade_clause = ""
+    if grades:
+        placeholders = ",".join(["%s"] * len(grades))
+        grade_clause = f"AND grade_level IN ({placeholders})"
+        params.extend(grades)
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute(
+            f"""
+            SELECT grade_level, COUNT(*) AS student_count
+            FROM students
+            WHERE school_id = %s AND is_active = TRUE {grade_clause}
+            GROUP BY grade_level
+            ORDER BY grade_level
+            """,
+            params,
+        )
+        counts = {int(row[0]): int(row[1]) for row in cur.fetchall()}
+    wanted = sorted(grades) if grades else sorted(counts)
+    rows = [
+        {
+            "source": "postgres.students",
+            "metric": "active_student_count",
+            "school_id": school_id,
+            "grade_level": grade,
+            "student_count": counts.get(grade, 0),
+            "scope": f"Grade {grade}",
+        }
+        for grade in wanted
+    ]
+    return {
+        "rows": rows,
+        "grades": wanted,
+        "total": sum(row["student_count"] for row in rows),
+        "school_id": school_id,
+    }
+
+
+def _roster_answer(roster: dict[str, Any], grade_exists: bool) -> str:
+    rows = roster["rows"]
+    if not rows:
+        return ""
+    if grade_exists:
+        row = rows[0]
+        count = row["student_count"]
+        if count:
+            return (f"Yes. The active PostgreSQL roster records {count} student(s) "
+                    f"in Grade {row['grade_level']}.")
+        return (f"No. The active PostgreSQL roster records no active students "
+                f"in Grade {row['grade_level']}.")
+    detail = "; ".join(
+        f"Grade {row['grade_level']}: {row['student_count']}" for row in rows
+    )
+    if len(rows) == 1:
+        return (f"The active PostgreSQL roster has {rows[0]['student_count']} "
+                f"student(s) in Grade {rows[0]['grade_level']}.")
+    return (f"The active PostgreSQL roster has {roster['total']} student(s) in "
+            f"Grades {rows[0]['grade_level']}–{rows[-1]['grade_level']} ({detail}).")
+
+
 @app.post("/api/v1/executive/query", response_model=ExecutiveQueryResponse)
 def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
     guardrail.assert_no_write("executive_query")
@@ -1692,6 +2337,16 @@ def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
     intents = interpretation["intents"]
     grades = interpretation["grades"]
     risk_types = _resolve_risk_types(req.query)
+    scope = parse_grade_scope(req.query)
+    grades = sorted(set(grades) | set(scope["grades"]))
+
+    roster_scope = bool(scope["grades"]) and (
+        scope["count_question"]
+        or scope["grade_exists"]
+        or (not risk_types and "grade_breakdown" in intents)
+    )
+    roster = _roster_grade_breakdown(school_id, scope["grades"]) if roster_scope else None
+    sql_evidence = list(roster["rows"]) if roster else []
 
     graph_evidence: list[dict[str, Any]] = []
     for risk in risk_types:
@@ -1757,8 +2412,18 @@ def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
                 }
             )
 
-    # Data sufficiency gate — refuse to hallucinate
-    if not graph_evidence:
+    # Data sufficiency gate — refuse only when neither graph nor roster
+    # evidence exists.  Roster questions are answered from scoped SQL.
+    roster_answer = _roster_answer(roster, scope["grade_exists"]) if roster else ""
+    graph_answer = ""
+    if graph_evidence:
+        graph_answer = llm.answer_grounded(
+            req.query,
+            graph_evidence,
+            correlation_note=correlation_note,
+            intents=intents,
+        )
+    if not graph_answer and not roster_answer:
         return ExecutiveQueryResponse(
             status="REFUSED_INSUFFICIENT_DATA",
             query=req.query,
@@ -1766,25 +2431,27 @@ def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
             answer=(
                 "I cannot answer this query from verified sources. "
                 "No matching student-risk-to-policy paths were found in the knowledge "
-                "graph for the requested parameters. I will not generate an ungrounded "
-                "answer."
+                "graph, and the question did not identify a grade whose roster could "
+                "be counted. I will not generate an ungrounded answer."
             ),
             graph_evidence=[],
             citations=[],
             data_sufficiency="INSUFFICIENT",
             refusal_reason=(
-                "Graph-Grounded RAG policy: zero verified Neo4j paths returned. "
-                "Hallucination is not permitted."
+                "Grounded-answer policy: zero verified Neo4j paths and zero scoped "
+                "PostgreSQL roster rows. Hallucination is not permitted."
             ),
+            sql_evidence=[],
+            evidence_sources=[],
         )
 
-    # Compose grounded answer via LLM (Nemotron or deterministic fallback)
-    answer = llm.answer_grounded(
-        req.query,
-        graph_evidence,
-        correlation_note=correlation_note,
-        intents=intents,
-    )
+    answer_parts = [part for part in (roster_answer, graph_answer) if part]
+    if risk_types and not graph_evidence:
+        answer_parts.append(
+            "No matching risk-to-policy graph paths were returned for the risk "
+            "part of this question; the roster count above is the only verified fact."
+        )
+    answer = " ".join(answer_parts)
 
     roi_block = roi_model.record_units(
         {"executive_briefing_composed": 1},
@@ -1792,6 +2459,12 @@ def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
         engagement_id=engagement_id,
         school_id=school_id,
     )
+
+    evidence_sources = []
+    if sql_evidence:
+        evidence_sources.append("postgres.students")
+    if graph_evidence:
+        evidence_sources.append("neo4j.risk_path")
 
     return ExecutiveQueryResponse(
         status="GROUNDED",
@@ -1818,6 +2491,8 @@ def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
         citations=citations,
         data_sufficiency="SUFFICIENT",
         refusal_reason=None,
+        sql_evidence=sql_evidence,
+        evidence_sources=evidence_sources,
         roi=roi_block,
     )
 
@@ -1982,6 +2657,122 @@ def get_audit_log(request: Request,
         "count": len(entries),
         "entries": entries,
     }
+
+
+# ---------------------------------------------------------------------------
+# Graph paths (G2.9) — read-only, school-scoped
+# ---------------------------------------------------------------------------
+
+@app.get("/api/v1/graph/paths")
+def graph_paths(request: Request, school_id: Optional[str] = None,
+                limit: int = 150) -> dict[str, Any]:
+    """Return Student → RiskFlag → Standard paths for the SPA graph viewer."""
+    guardrail.assert_no_write("graph_paths")
+    caller = getattr(request.state, "school_id", "default")
+    target = school_id or caller
+    if target != caller:
+        audit_log.record(
+            audit_log.EVENT_AUTH,
+            action="GET /api/v1/graph/paths",
+            outcome="cross_school_denied",
+            actor=caller,
+            school_id=caller,
+            detail={"requested_school_id": target},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cross-school graph query refused: key is scoped to '{caller}'",
+        )
+    capped = max(1, min(int(limit), 500))
+    query = """
+        MATCH (s:Student {school_id: $school_id})
+        OPTIONAL MATCH (s)-[:HAS_RISK]->(rf:RiskFlag)
+        OPTIONAL MATCH (rf)-[:ADDRESSED_BY]->(st:Standard)
+        RETURN s, rf, st
+        LIMIT $limit
+    """
+    nodes: dict[str, dict[str, Any]] = {}
+    edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    try:
+        with neo4j_session() as session:
+            for record in session.run(query, school_id=target, limit=capped):
+                student = record["s"]
+                grade = student.get("grade_level")
+                student_id = f"student:{student.get('student_id')}"
+                nodes.setdefault(student_id, {
+                    "id": student_id,
+                    "type": "Student",
+                    "label": student.get("full_name") or "Student",
+                    "detail": f"Grade {grade}" if grade is not None else "",
+                })
+                risk = record["rf"]
+                if risk is None:
+                    continue
+                risk_type = risk.get("type") or "Risk"
+                risk_id = f"risk:{risk_type}"
+                nodes.setdefault(risk_id, {
+                    "id": risk_id,
+                    "type": "RiskFlag",
+                    "label": risk_type,
+                    "detail": "risk flag",
+                })
+                edges[(student_id, risk_id, "HAS_RISK")] = {
+                    "source": student_id, "target": risk_id, "type": "HAS_RISK"}
+                standard = record["st"]
+                if standard is None:
+                    continue
+                standard_key = (standard.get("standard_code")
+                                or standard.get("element_id")
+                                or standard.get("heading")
+                                or "standard")
+                standard_id = f"standard:{standard_key}"
+                nodes.setdefault(standard_id, {
+                    "id": standard_id,
+                    "type": "Standard",
+                    "label": (standard.get("heading")
+                              or standard.get("standard_code")
+                              or "Policy standard"),
+                    "detail": standard.get("policy_title") or "",
+                })
+                edges[(risk_id, standard_id, "ADDRESSED_BY")] = {
+                    "source": risk_id, "target": standard_id,
+                    "type": "ADDRESSED_BY"}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Graph unavailable: {exc}")
+    return {
+        "status": "OK",
+        "school_id": target,
+        "nodes": list(nodes.values()),
+        "edges": list(edges.values()),
+    }
+
+
+# ---------------------------------------------------------------------------
+# SPA static hosting (G2) — built by `npm --prefix web run build`
+# ---------------------------------------------------------------------------
+
+_WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
+_WEB_ASSETS = _WEB_DIST / "assets"
+if _WEB_ASSETS.is_dir():
+    app.mount("/app/assets", StaticFiles(directory=_WEB_ASSETS), name="web-assets")
+
+
+@app.get("/app", include_in_schema=False)
+def spa_root() -> RedirectResponse:
+    # Relative Location keeps the prefix intact behind the Gibbon reverse
+    # proxy (`/alchemist/app` -> `/alchemist/app/`) and on direct `/app`.
+    return RedirectResponse(url="./app/", status_code=307)
+
+
+@app.get("/app/{path:path}", include_in_schema=False)
+def spa(path: str = "") -> Any:
+    index = _WEB_DIST / "index.html"
+    if not index.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="SPA not built. Run: npm --prefix web install && npm --prefix web run build",
+        )
+    return FileResponse(index)
 
 
 # ---------------------------------------------------------------------------

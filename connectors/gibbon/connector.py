@@ -55,11 +55,16 @@ _ORG_EMIRATE = os.environ.get("MSOE_EMIRATE", "Dubai")
 _ORG_CURRICULUM = os.environ.get("MSOE_CURRICULUM", "British")
 _ORG_PARENT_EMAIL = os.environ.get("MSOE_PARENT_EMAIL", "parent@msoe.ae")
 _ORG_PARENT_PHONE = os.environ.get("MSOE_PARENT_PHONE", "+971500000000")
+try:
+    _STAFF_MAX_PERIODS = max(1, int(os.environ.get("MSOE_STAFF_MAX_PERIODS", "6")))
+except ValueError:
+    _STAFF_MAX_PERIODS = 6
 
 # State keys (per school_id).
 WM_PERSONS = "watermark.persons"
 WM_ATTENDANCE = "watermark.attendance"
 WM_FEES = "watermark.fees"
+WM_LEAVE = "watermark.leave"
 STATUS_MAP_STUDENTS = "student_status_map"
 STATUS_MAP_STAFF = "staff_status_map"
 
@@ -79,12 +84,181 @@ def _as_id(value: Any) -> str:
         return str(value)
 
 
+# -- G1 pure mapping helpers (tested in test_gibbon_mapping.py) --------------
+
+_VACCINE_KEY_HINTS = ("vaccin", "immuni")
+_ATTENDANCE_SEVERITY = {"absent": 4, "late": 3, "excused": 2, "present": 1}
+
+
+def _choose_parent(adults: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """Pick the primary contact: contactEmail='Y' first, then priority, then id."""
+    if not adults:
+        return None
+
+    def _key(adult: dict[str, Any]) -> tuple[int, int, str]:
+        try:
+            priority = int(adult.get("contactPriority"))
+        except (TypeError, ValueError):
+            priority = 9999
+        preferred = 0 if str(adult.get("contactEmail") or "").upper() == "Y" else 1
+        return (preferred, priority, _as_id(adult.get("gibbonPersonID")))
+
+    return sorted(adults, key=_key)[0]
+
+
+def _parent_fields(adult: Optional[dict[str, Any]], fallback_email: Any,
+                   fallback_phone: Any) -> tuple[str, Any, Any]:
+    """Parent name/email/phone — never the student's own address as parent."""
+    if not adult:
+        return "Parent/Guardian", fallback_email, fallback_phone
+    name = " ".join(
+        part for part in (adult.get("firstName"), adult.get("surname")) if part
+    ).strip() or "Parent/Guardian"
+    return name, adult.get("email") or fallback_email, adult.get("phone1") or fallback_phone
+
+
+def _attendance_severity(name: Any) -> int:
+    text = str(name or "").strip().lower()
+    if "absent" in text or "truan" in text:
+        return _ATTENDANCE_SEVERITY["absent"]
+    if "late" in text:
+        return _ATTENDANCE_SEVERITY["late"]
+    if "excused" in text or "leave" in text:
+        return _ATTENDANCE_SEVERITY["excused"]
+    return _ATTENDANCE_SEVERITY["present"]
+
+
+def _aggregate_attendance(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per (person, day): Form Group context, then worst status, then latest."""
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        key = (_as_id(row.get("gibbonPersonID")), str(row.get("date")))
+        grouped.setdefault(key, []).append(row)
+
+    out: list[dict[str, Any]] = []
+    for day_rows in grouped.values():
+        form_group = [
+            r for r in day_rows
+            if str(r.get("context") or "").strip().lower() == "form group"
+        ]
+        candidates = form_group or day_rows
+        chosen = dict(max(
+            candidates,
+            key=lambda r: (
+                _attendance_severity(r.get("name")),
+                str(r.get("timestampTaken") or ""),
+            ),
+        ))
+        last_updated = max(
+            (str(r.get("last_updated") or r.get("timestampTaken") or "")
+             for r in day_rows),
+            default="",
+        )
+        if last_updated:
+            chosen["last_updated"] = last_updated
+        out.append(chosen)
+
+    out.sort(key=lambda r: (str(r.get("date")), _as_id(r.get("gibbonPersonID"))))
+    return out
+
+
+def _extract_vaccination(fields: Any) -> Optional[str]:
+    """Read the vaccination/immunisation status out of gibbonPerson.fields JSON.
+
+    Returns ``None`` when the source carries no such field — the adapter then
+    normalises that to ``missing`` rather than inventing ``up_to_date``.
+    """
+    if fields is None:
+        return None
+    data = fields
+    if isinstance(fields, str):
+        text = fields.strip()
+        if not text:
+            return None
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError):
+            return None
+
+    pairs: list[tuple[Any, Any]] = []
+    if isinstance(data, dict):
+        pairs = list(data.items())
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict):
+                pairs.append((item.get("name") or item.get("field") or "", item.get("value")))
+
+    for key, value in pairs:
+        if any(hint in str(key).casefold() for hint in _VACCINE_KEY_HINTS):
+            text = str(value).strip() if value is not None else ""
+            if text:
+                return text
+    return None
+
+
+def _parse_curriculum_map(raw: Any) -> dict[str, str]:
+    """Parse ``MSOE_CURRICULUM_MAP`` (JSON object of grade band → track)."""
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        str(band).strip(): track.strip()
+        for band, track in data.items()
+        if isinstance(track, str) and track.strip()
+    }
+
+
+def _curriculum_for_grade(grade: Any, mapping: Optional[dict[str, str]] = None,
+                          default: Optional[str] = None) -> str:
+    mapping = mapping if mapping is not None else _CURRICULUM_MAP
+    fallback = default or _ORG_CURRICULUM
+    try:
+        grade_num = int(grade)
+    except (TypeError, ValueError):
+        return fallback
+    for band, track in mapping.items():
+        text = str(band).strip()
+        try:
+            if "-" in text:
+                low, high = text.split("-", 1)
+                if int(low) <= grade_num <= int(high):
+                    return track
+            elif int(text) == grade_num:
+                return track
+        except ValueError:
+            continue
+    return fallback
+
+
+def _fee_invoice_number(invoice_id: Any, person_id: Any) -> str:
+    """Sibling-safe invoice key: one Gibbon invoice fans out per child."""
+    return f"INV-{_as_id(invoice_id)}-{_as_id(person_id)}"[:32]
+
+
+def _apply_availability(staff_rows: list[dict[str, Any]],
+                        unavailable_ids: set[str]) -> list[dict[str, Any]]:
+    """Absence/coverage rows override the person-status availability flag."""
+    for row in staff_rows:
+        if _as_id(row.get("source_staff_id")) in unavailable_ids:
+            row["is_available"] = 0
+    return staff_rows
+
+
+_CURRICULUM_MAP = _parse_curriculum_map(os.environ.get("MSOE_CURRICULUM_MAP", ""))
+
+
 class GibbonConnector(SourceConnector):
     """Gibbon v31 MySQL → canonical batch (students, staff, attendance, fees).
 
     Config keys:
       ``full``        — force a full snapshot (ignore + reset watermarks)
-      ``entities``    — optional subset of {"students","staff","attendance","fees"}
+      ``entities``    — optional subset of {"students","staff","attendance",
+                        "fees","leave_requests"}
       ``state_store`` — watermark/status-map store (default: Postgres, else memory)
     """
 
@@ -138,10 +312,11 @@ class GibbonConnector(SourceConnector):
                     '{_ORG_NAME}' AS school_name,
                     '{_ORG_EMIRATE}' AS emirate,
                     COALESCE(MAX(NULLIF(p.address1Country, '')), 'UAE') AS nationality,
-                    COALESCE(MAX(NULLIF(p.emailAlternate, '')), 'Parent/Guardian') AS parent_full_name,
+                    'Parent/Guardian' AS parent_full_name,
                     COALESCE(MAX(NULLIF(p.email, '')), '{_ORG_PARENT_EMAIL}') AS parent_email,
                     COALESCE(MAX(NULLIF(p.phone1, '')), '{_ORG_PARENT_PHONE}') AS parent_phone,
-                    'up_to_date' AS vaccination_status,
+                    NULL AS vaccination_status,
+                    MAX(CAST(p.fields AS CHAR)) AS person_fields,
                     MAX(DATE(p.lastTimestamp)) AS enrollment_date,
                     MAX(CASE p.status WHEN 'Full' THEN 1 ELSE 0 END) AS is_active_raw
                 FROM gibbonPerson p
@@ -166,8 +341,50 @@ class GibbonConnector(SourceConnector):
                         r["grade_level"] = min(12, max(1, int(str(raw).strip() or "7")))
                     except Exception:
                         r["grade_level"] = 7
+                    r["vaccination_status"] = _extract_vaccination(r.pop("person_fields", None))
+                    r["curriculum_track"] = _curriculum_for_grade(r["grade_level"])
                     r["is_active"] = bool(int(r.pop("is_active_raw", 1) or 0))
                     rows.append(r)
+        return self._attach_parents(rows)
+
+    def _attach_parents(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Replace student-contact fallbacks with the real family adult contact."""
+        ids = [_as_id(r.get("source_student_id")) for r in rows
+               if r.get("source_student_id") is not None]
+        if not ids:
+            return rows
+        placeholders = ",".join(["%s"] * len(ids))
+        sql = f"""
+            SELECT fc.gibbonPersonID AS source_student_id,
+                   fa.contactPriority, fa.contactEmail,
+                   pa.gibbonPersonID, pa.firstName, pa.surname,
+                   pa.email, pa.phone1
+            FROM gibbonFamilyChild fc
+            JOIN gibbonFamilyAdult fa
+                  ON fa.gibbonFamilyID = fc.gibbonFamilyID
+            JOIN gibbonPerson pa
+                  ON pa.gibbonPersonID = fa.gibbonPersonID
+            WHERE fc.gibbonPersonID IN ({placeholders})
+        """
+        adults: dict[str, list[dict[str, Any]]] = {}
+        try:
+            with gibbon_conn() as conn:
+                with conn.cursor(pymysql.cursors.DictCursor) as cur:
+                    cur.execute(sql, tuple(int(i) for i in ids))
+                    for adult in cur.fetchall():
+                        key = _as_id(adult.pop("source_student_id"))
+                        adults.setdefault(key, []).append(adult)
+        except Exception as exc:
+            print(f"[gibbon] parent join skipped: {exc}")
+            return rows
+
+        for row in rows:
+            chosen = _choose_parent(adults.get(_as_id(row.get("source_student_id")), []))
+            name, email, phone = _parent_fields(
+                chosen, row.get("parent_email"), row.get("parent_phone"))
+            row["parent_full_name"] = name
+            row["parent_email"] = email
+            row["parent_phone"] = phone
         return rows
 
     def fetch_staff(self, limit: int = 500,
@@ -184,12 +401,41 @@ class GibbonConnector(SourceConnector):
                 CONCAT(p.firstName, ' ', p.surname) AS full_name,
                 COALESCE(NULLIF(p.email, ''),
                          CONCAT('staff', p.gibbonPersonID, '@msoe.ae')) AS email,
-                'teacher' AS role,
-                'Mathematics' AS subjects,
+                COALESCE(NULLIF(s.jobTitle, ''), 'Teacher') AS role,
+                COALESCE(
+                    (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
+                     FROM gibbonCourseClassPerson ccp
+                     JOIN gibbonCourseClass cc
+                           ON cc.gibbonCourseClassID = ccp.gibbonCourseClassID
+                     JOIN gibbonCourse c
+                           ON c.gibbonCourseID = cc.gibbonCourseID
+                     WHERE ccp.gibbonPersonID = p.gibbonPersonID
+                       AND ccp.role IN ('Teacher','Assistant','Technician')
+                       AND (ccp.dateUnenrolled IS NULL OR ccp.dateUnenrolled >= CURDATE())),
+                    (SELECT GROUP_CONCAT(DISTINCT d.name ORDER BY d.name SEPARATOR ', ')
+                     FROM gibbonDepartmentStaff ds
+                     JOIN gibbonDepartment d
+                           ON d.gibbonDepartmentID = ds.gibbonDepartmentID
+                     WHERE ds.gibbonPersonID = p.gibbonPersonID),
+                    'General'
+                ) AS subjects,
                 CASE p.status WHEN 'Full' THEN 1 ELSE 0 END AS is_available,
-                6 AS max_periods,
-                0 AS assigned
+                {_STAFF_MAX_PERIODS} AS max_periods,
+                (SELECT COUNT(DISTINCT tt.gibbonTTDayRowClassID)
+                 FROM gibbonCourseClassPerson ccp2
+                 JOIN gibbonTTDayRowClass tt
+                       ON tt.gibbonCourseClassID = ccp2.gibbonCourseClassID
+                 JOIN gibbonTTDay ttd
+                       ON ttd.gibbonTTDayID = tt.gibbonTTDayID
+                 JOIN gibbonTT ttb
+                       ON ttb.gibbonTTID = ttd.gibbonTTID
+                 WHERE ccp2.gibbonPersonID = p.gibbonPersonID
+                   AND ccp2.role IN ('Teacher','Assistant','Technician')
+                   AND (ccp2.dateUnenrolled IS NULL OR ccp2.dateUnenrolled >= CURDATE())
+                   AND ttb.active = 'Y') AS assigned
             FROM gibbonPerson p
+            LEFT JOIN gibbonStaff s
+                   ON s.gibbonPersonID = p.gibbonPersonID
             WHERE {' AND '.join(where)}
             LIMIT %s
         """
@@ -198,6 +444,32 @@ class GibbonConnector(SourceConnector):
             with conn.cursor(pymysql.cursors.DictCursor) as cur:
                 cur.execute(sql, tuple(params))
                 return list(cur.fetchall())
+
+    def fetch_staff_availability(self) -> set[str]:
+        """Staff absent (approved leave) or covering today — mark unavailable."""
+        sql = """
+            SELECT DISTINCT a.gibbonPersonID AS source_staff_id
+            FROM gibbonStaffAbsence a
+            JOIN gibbonStaffAbsenceDate d
+                  ON d.gibbonStaffAbsenceID = a.gibbonStaffAbsenceID
+            WHERE a.status = 'Approved' AND d.date = CURDATE()
+            UNION
+            SELECT DISTINCT c.gibbonPersonIDCoverage AS source_staff_id
+            FROM gibbonStaffCoverage c
+            JOIN gibbonStaffCoverageDate cd
+                  ON cd.gibbonStaffCoverageID = c.gibbonStaffCoverageID
+            WHERE c.status IN ('Requested', 'Accepted')
+              AND c.gibbonPersonIDCoverage IS NOT NULL
+              AND cd.date = CURDATE()
+        """
+        try:
+            with gibbon_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql)
+                    return {_as_id(row[0]) for row in cur.fetchall()}
+        except Exception as exc:
+            print(f"[gibbon] availability pull skipped: {exc}")
+            return set()
 
     def fetch_attendance(self, limit: int = 5000,
                          since: Optional[str] = None) -> list[dict[str, Any]]:
@@ -221,6 +493,8 @@ class GibbonConnector(SourceConnector):
                 l.gibbonPersonID AS gibbonPersonID,
                 l.date AS date,
                 COALESCE(c.name, 'Absent') AS name,
+                l.context AS context,
+                COALESCE(l.timestampTaken, TIMESTAMP(l.date)) AS timestampTaken,
                 COALESCE(l.timestampTaken, TIMESTAMP(l.date)) AS last_updated
             FROM gibbonAttendanceLogPerson l
             LEFT JOIN gibbonAttendanceCode c
@@ -234,7 +508,7 @@ class GibbonConnector(SourceConnector):
             with gibbon_conn() as conn:
                 with conn.cursor(pymysql.cursors.DictCursor) as cur:
                     cur.execute(sql, tuple(params))
-                    return list(cur.fetchall())
+                    return _aggregate_attendance(list(cur.fetchall()))
         except Exception as exc:
             print(f"[gibbon] attendance pull skipped: {exc}")
             return []
@@ -259,7 +533,7 @@ class GibbonConnector(SourceConnector):
         sql = f"""
             SELECT
                 fc.gibbonPersonID AS gibbonPersonID,
-                CONCAT('INV-', inv.gibbonFinanceInvoiceID) AS invoice_number,
+                inv.gibbonFinanceInvoiceID AS source_invoice_id,
                 COALESCE(bs.name, 'Term 1') AS term_label,
                 COALESCE(SUM(invf.fee), 0) AS amount,
                 COALESCE(inv.paidAmount, 0) AS amount_paid,
@@ -291,9 +565,53 @@ class GibbonConnector(SourceConnector):
             with gibbon_conn() as conn:
                 with conn.cursor(pymysql.cursors.DictCursor) as cur:
                     cur.execute(sql, tuple(params))
-                    return list(cur.fetchall())
+                    rows = list(cur.fetchall())
+            for row in rows:
+                row["invoice_number"] = _fee_invoice_number(
+                    row.pop("source_invoice_id"), row.get("gibbonPersonID"))
+            return rows
         except Exception as exc:
             print(f"[gibbon] fees pull skipped: {exc}")
+            return []
+
+    def fetch_leave_requests(self, limit: int = 5000,
+                             since: Optional[str] = None) -> list[dict[str, Any]]:
+        """Staff absences from gibbonStaffAbsence → canonical leave requests."""
+        where = ["a.gibbonPersonID IS NOT NULL", "d.date IS NOT NULL"]
+        params: list[Any] = []
+        if since:
+            where.append(
+                "GREATEST(COALESCE(a.timestampCreator, '1970-01-01'), "
+                "TIMESTAMP(d.date)) > %s")
+            params.append(since)
+        sql = f"""
+            SELECT
+                CONCAT(a.gibbonStaffAbsenceID, '-', d.gibbonStaffAbsenceDateID)
+                    AS source_leave_id,
+                a.gibbonPersonID AS source_staff_id,
+                d.date AS leave_date,
+                COALESCE(SUM(d.value), 1.00) AS periods,
+                COALESCE(NULLIF(a.reason, ''), 'Staff absence') AS reason,
+                a.status AS status,
+                GREATEST(COALESCE(a.timestampCreator, '1970-01-01'),
+                         TIMESTAMP(d.date)) AS last_updated
+            FROM gibbonStaffAbsence a
+            JOIN gibbonStaffAbsenceDate d
+                  ON d.gibbonStaffAbsenceID = a.gibbonStaffAbsenceID
+            WHERE {' AND '.join(where)}
+            GROUP BY a.gibbonStaffAbsenceID, d.gibbonStaffAbsenceDateID,
+                     a.gibbonPersonID, d.date, a.reason, a.status, a.timestampCreator
+            ORDER BY d.date DESC
+            LIMIT %s
+        """
+        params.append(limit)
+        try:
+            with gibbon_conn() as conn:
+                with conn.cursor(pymysql.cursors.DictCursor) as cur:
+                    cur.execute(sql, tuple(params))
+                    return list(cur.fetchall())
+        except Exception as exc:
+            print(f"[gibbon] leave pull skipped: {exc}")
             return []
 
     def fetch_person_status_maps(self) -> tuple[dict[str, bool], dict[str, bool]]:
@@ -341,6 +659,9 @@ class GibbonConnector(SourceConnector):
                         r["grade_level"] = min(12, max(1, int(str(raw).strip() or "7")))
                     except Exception:
                         r["grade_level"] = 7
+                    r["vaccination_status"] = _extract_vaccination(
+                        r.pop("person_fields", None))
+                    r["curriculum_track"] = _curriculum_for_grade(r["grade_level"])
             return out
 
         students = _rows(_STUDENT_ROLE, lambda id_list: f"""
@@ -357,10 +678,11 @@ class GibbonConnector(SourceConnector):
                     '{_ORG_NAME}' AS school_name,
                     '{_ORG_EMIRATE}' AS emirate,
                     COALESCE(MAX(NULLIF(p.address1Country, '')), 'UAE') AS nationality,
-                    COALESCE(MAX(NULLIF(p.emailAlternate, '')), 'Parent/Guardian') AS parent_full_name,
+                    'Parent/Guardian' AS parent_full_name,
                     COALESCE(MAX(NULLIF(p.email, '')), '{_ORG_PARENT_EMAIL}') AS parent_email,
                     COALESCE(MAX(NULLIF(p.phone1, '')), '{_ORG_PARENT_PHONE}') AS parent_phone,
-                    'up_to_date' AS vaccination_status,
+                    NULL AS vaccination_status,
+                    MAX(CAST(p.fields AS CHAR)) AS person_fields,
                     MAX(DATE(p.lastTimestamp)) AS enrollment_date,
                     MAX(CASE p.status WHEN 'Full' THEN 1 ELSE 0 END) AS is_active_raw
                 FROM gibbonPerson p
@@ -379,16 +701,45 @@ class GibbonConnector(SourceConnector):
                 CONCAT(p.firstName, ' ', p.surname) AS full_name,
                 COALESCE(NULLIF(p.email, ''),
                          CONCAT('staff', p.gibbonPersonID, '@msoe.ae')) AS email,
-                'teacher' AS role,
-                'Mathematics' AS subjects,
+                COALESCE(NULLIF(s.jobTitle, ''), 'Teacher') AS role,
+                COALESCE(
+                    (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
+                     FROM gibbonCourseClassPerson ccp
+                     JOIN gibbonCourseClass cc
+                           ON cc.gibbonCourseClassID = ccp.gibbonCourseClassID
+                     JOIN gibbonCourse c
+                           ON c.gibbonCourseID = cc.gibbonCourseID
+                     WHERE ccp.gibbonPersonID = p.gibbonPersonID
+                       AND ccp.role IN ('Teacher','Assistant','Technician')
+                       AND (ccp.dateUnenrolled IS NULL OR ccp.dateUnenrolled >= CURDATE())),
+                    (SELECT GROUP_CONCAT(DISTINCT d.name ORDER BY d.name SEPARATOR ', ')
+                     FROM gibbonDepartmentStaff ds
+                     JOIN gibbonDepartment d
+                           ON d.gibbonDepartmentID = ds.gibbonDepartmentID
+                     WHERE ds.gibbonPersonID = p.gibbonPersonID),
+                    'General'
+                ) AS subjects,
                 CASE p.status WHEN 'Full' THEN 1 ELSE 0 END AS is_available_raw,
-                6 AS max_periods,
-                0 AS assigned
+                {_STAFF_MAX_PERIODS} AS max_periods,
+                (SELECT COUNT(DISTINCT tt.gibbonTTDayRowClassID)
+                 FROM gibbonCourseClassPerson ccp2
+                 JOIN gibbonTTDayRowClass tt
+                       ON tt.gibbonCourseClassID = ccp2.gibbonCourseClassID
+                 JOIN gibbonTTDay ttd
+                       ON ttd.gibbonTTDayID = tt.gibbonTTDayID
+                 JOIN gibbonTT ttb
+                       ON ttb.gibbonTTID = ttd.gibbonTTID
+                 WHERE ccp2.gibbonPersonID = p.gibbonPersonID
+                   AND ccp2.role IN ('Teacher','Assistant','Technician')
+                   AND (ccp2.dateUnenrolled IS NULL OR ccp2.dateUnenrolled >= CURDATE())
+                   AND ttb.active = 'Y') AS assigned
             FROM gibbonPerson p
+            LEFT JOIN gibbonStaff s
+                   ON s.gibbonPersonID = p.gibbonPersonID
             WHERE p.gibbonPersonID IN ({id_list})
               AND p.gibbonRoleIDPrimary = {_STAFF_ROLE}
         """)
-        return students, staff
+        return self._attach_parents(students), staff
 
     # -- incremental state ---------------------------------------------------
 
@@ -412,6 +763,7 @@ class GibbonConnector(SourceConnector):
             "persons": raw(WM_PERSONS),
             "attendance": raw(WM_ATTENDANCE),
             "fees": raw(WM_FEES),
+            "leave": raw(WM_LEAVE),
             "students": load_map(STATUS_MAP_STUDENTS),
             "staff": load_map(STATUS_MAP_STAFF),
         }
@@ -419,6 +771,7 @@ class GibbonConnector(SourceConnector):
     def _save_state(self, *, persons: Optional[str] = None,
                     attendance: Optional[str] = None,
                     fees: Optional[str] = None,
+                    leave: Optional[str] = None,
                     students: Optional[dict[str, bool]] = None,
                     staff: Optional[dict[str, bool]] = None) -> None:
         try:
@@ -428,6 +781,8 @@ class GibbonConnector(SourceConnector):
                 self.state_store.put(self.dialect, self.school_id, WM_ATTENDANCE, attendance)
             if fees is not None:
                 self.state_store.put(self.dialect, self.school_id, WM_FEES, fees)
+            if leave is not None:
+                self.state_store.put(self.dialect, self.school_id, WM_LEAVE, leave)
             if students is not None:
                 self.state_store.put(self.dialect, self.school_id, STATUS_MAP_STUDENTS,
                                      json.dumps(students))
@@ -454,7 +809,7 @@ class GibbonConnector(SourceConnector):
         force_full = bool(self.config.get("full")) or (
             since is None and state["persons"] is None)
         wanted = set(self.config.get("entities") or
-                     {"students", "staff", "attendance", "fees"})
+                     {"students", "staff", "attendance", "fees", "leave_requests"})
 
         try:
             new_person_wm = state["persons"]
@@ -505,6 +860,9 @@ class GibbonConnector(SourceConnector):
                     students_raw.extend(extra_students)
                 if "staff" in wanted:
                     staff_raw.extend(extra_staff)
+                    if staff_raw:
+                        _apply_availability(
+                            staff_raw, self.fetch_staff_availability())
 
                 for row in students_raw:
                     mapped = sis_adapter.map_student(row, "gibbon", self.school_id)
@@ -574,11 +932,28 @@ class GibbonConnector(SourceConnector):
                                 text > str(batch.meta["fees_wm"]):
                             batch.meta["fees_wm"] = text
 
+            # ---- staff leave requests --------------------------------------
+            leave_wm = since or (None if force_full else state["leave"])
+            if "leave_requests" in wanted:
+                leave_rows = self.fetch_leave_requests(since=leave_wm)
+                batch.meta["leave_raw"] = len(leave_rows)
+                for row in leave_rows:
+                    last_upd = row.pop("last_updated", None)
+                    mapped = sis_adapter.map_leave(row, "gibbon", self.school_id)
+                    if mapped.get("source_staff_id") or mapped.get("staff_id"):
+                        batch.leave_requests.append(mapped)
+                    if last_upd is not None:
+                        text = str(last_upd)
+                        if not batch.meta.get("leave_wm") or \
+                                text > str(batch.meta["leave_wm"]):
+                            batch.meta["leave_wm"] = text
+
             # ---- bookkeeping: watermarks + status maps -----------------------
             self._save_state(
                 persons=new_person_wm,
                 attendance=batch.meta.get("attendance_wm") or att_wm,
                 fees=batch.meta.get("fees_wm") or fee_wm,
+                leave=batch.meta.get("leave_wm") or leave_wm,
                 students=cur_students if "students" in wanted else None,
                 staff=cur_staff if "staff" in wanted else None,
             )
@@ -588,6 +963,7 @@ class GibbonConnector(SourceConnector):
                 "staff": len(batch.staff),
                 "attendance": len(batch.attendance),
                 "fees": len(batch.fees),
+                "leave_requests": len(batch.leave_requests),
                 "tombstones": sum(1 for s in batch.students if not s.get("is_active")),
             }
             batch.meta["incremental"] = not force_full

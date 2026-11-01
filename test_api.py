@@ -155,16 +155,78 @@ def main() -> int:
     check("POST /api/v1/executive/query (refusal)", s, dt, b,
           must_contain=["REFUSED_INSUFFICIENT_DATA", "refusal_reason"])
 
+    # 5c — roster questions are answered by scoped SQL, not refused
+    s, dt, b = call("POST", "/api/v1/executive/query", {
+        "query": "How many highschoolers do we have from 9th to 12th?",
+        "role": "principal",
+    })
+    check("POST /api/v1/executive/query (grades 9-12 count)", s, dt, b,
+          must_contain=["GROUNDED", "sql_evidence", "postgres.students", "Grades 9"])
+
+    s, dt, b = call("POST", "/api/v1/executive/query", {
+        "query": "Is there 7th Grade in this school?",
+        "role": "principal",
+    })
+    check("POST /api/v1/executive/query (Grade 7 exists)", s, dt, b,
+          must_contain=["GROUNDED", "sql_evidence", "Grade 7"])
+
     # 6 — approvals pending
     s, dt, b = call("GET", "/api/v1/approvals/pending")
     ok = check("GET /api/v1/approvals/pending", s, dt, b,
                must_contain=["pending_actions", "PENDING_HUMAN_APPROVAL"])
     pending_ids: list[str] = []
+    pending_actions: list[dict] = []
     if ok:
-        pending_ids = [i["action_id"] for i in b.get("pending_actions", [])]
+        pending_actions = b.get("pending_actions", [])
+        pending_ids = [i["action_id"] for i in pending_actions]
 
-    # 7 — execute an approval (approve)
-    exec_id = first_note_id or (pending_ids[0] if pending_ids else None)
+    # 6b — expanded approval detail (reason/basis/readiness)
+    if pending_ids:
+        s, dt, b = call("GET", f"/api/v1/approvals/{pending_ids[0]}")
+        check("GET /api/v1/approvals/{id} (detail)", s, dt, b,
+              must_contain=["readiness", "basis", "write_target", "reason"])
+    else:
+        print("[FAIL] no pending action_id available for detail test")
+        RESULTS.append(("GET /api/v1/approvals/{id} (detail)", False, 0, "no action_id"))
+
+    # 6c — a blocked approval is refused before dispatch and stays pending.
+    blocked_id = None
+    for candidate in pending_ids[:100]:
+        status, _, detail = call("GET", f"/api/v1/approvals/{candidate}")
+        if status == 200 and not (detail.get("readiness") or {}).get("ready"):
+            blocked_id = candidate
+            break
+    if blocked_id:
+        s, dt, b = call("POST", f"/api/v1/approvals/{blocked_id}/execute", {
+            "decision": "approve", "reviewer": "principal",
+        })
+        check("POST /api/v1/approvals/{id}/execute (blocked)", s, dt, b,
+              expect_status=409, must_contain=["APPROVAL_BLOCKED"])
+        s, dt, b = call("GET", f"/api/v1/approvals/{blocked_id}")
+        check("blocked approval stays pending", s, dt, b,
+              expect_status=200, must_contain=["PENDING_HUMAN_APPROVAL"])
+    else:
+        print("[WARN] no blocked action_id available for 409 test")
+        RESULTS.append(("POST /api/v1/approvals/{id}/execute (blocked)", False, 0, "no blocked action_id"))
+
+    # 7 — execute an approval (approve). Pick an action whose preflight says it
+    # can actually reach the host; seed-only demo rows are correctly blocked.
+    def first_ready(candidate_ids: list[str]) -> str | None:
+        for candidate in candidate_ids[:80]:
+            status, _, detail = call("GET", f"/api/v1/approvals/{candidate}")
+            if status == 200 and (detail.get("readiness") or {}).get("ready"):
+                return candidate
+        return None
+
+    notification_ids = [
+        i["action_id"] for i in pending_actions
+        if i.get("action") == "SEND_PARENT_NOTIFICATION"
+    ]
+    exec_id = first_ready(
+        ([leave_action_id] if leave_action_id else [])
+        + notification_ids
+        + pending_ids
+    )
     if exec_id:
         s, dt, b = call("POST", f"/api/v1/approvals/{exec_id}/execute", {
             "decision": "approve", "reviewer": "principal",
@@ -173,8 +235,8 @@ def main() -> int:
         check("POST /api/v1/approvals/{id}/execute (approve)", s, dt, b,
               must_contain=["EXECUTED", "APPROVED", "executed_result"])
     else:
-        print("[FAIL] no pending action_id available for execute test")
-        RESULTS.append(("POST /api/v1/approvals/{id}/execute (approve)", False, 0, "no action_id"))
+        print("[FAIL] no ready action_id available for execute test")
+        RESULTS.append(("POST /api/v1/approvals/{id}/execute (approve)", False, 0, "no ready action_id"))
 
     # 8 — execute an approval (reject) — use a second, still-pending action
     remaining = [i for i in pending_ids if i != exec_id]

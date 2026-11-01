@@ -1,0 +1,18 @@
+<?php
+/*
+Gibbon: the flexible, open school platform
+Founded by Ross Parker at ICHK Secondary. Built by Ross Parker, Sandra Kuipers and the Gibbon community (https://gibbonedu.org/about/)
+Copyright © 2010, Gibbon Foundation
+Gibbon™, Gibbon Education Ltd. (Hong Kong)
+*/
+
+$databaseServer = getenv('DB_HOST') ?: '${DB_HOST}';
+$databaseUsername = getenv('DB_USERNAME') ?: '${DB_USERNAME}';
+$databasePassword = getenv('DB_PASSWORD') ?: '${DB_PASSWORD}';
+$databaseName = getenv('DB_NAME') ?: '${DB_NAME}';
+
+$guid = getenv('GIBBON_GUID') ?: '${GIBBON_GUID}';
+
+$caching = 10;
+
+$allowImpersonateUser = [];

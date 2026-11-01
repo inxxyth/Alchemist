@@ -9,3 +9,18 @@ __pycache__/
 
 # Local overrides
 docker-compose.override.yml
+
+# Gibbon generated runtime config
+gibbon/config.php
+
+# Playwright browser artifacts
+web/test-results/
+web/playwright-report/
+
+# Frontend dependencies and build output
+web/node_modules/
+web/dist/
+
+# Bounded local command output
+.claude/state/spool-*
+.claude/state/openrouter-models.json

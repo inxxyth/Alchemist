@@ -1,0 +1,11 @@
+.git
+.claude
+gibbon
+__pycache__
+*.pyc
+gibbon.sql
+gibbon_demo.sql
+evidence
+docs
+web/node_modules
+web/dist

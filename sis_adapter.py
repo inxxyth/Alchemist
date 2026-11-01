@@ -114,12 +114,14 @@ RISK_TYPES = ("VACCINATION_EXPIRED", "CHRONIC_ATTENDANCE", "FEE_OVERDUE")
 from connectors.base import (  # noqa: E402
     CANONICAL_ATTENDANCE_MAP,
     CANONICAL_FEE_MAP,
+    CANONICAL_LEAVE_MAP,
     CANONICAL_STAFF_MAP,
     CANONICAL_STUDENT_MAP,
 )
 from connectors.gibbon.field_maps import (  # noqa: E402
     ATTENDANCE_FIELD_MAP as _GIBBON_ATTENDANCE_MAP,
     FEE_FIELD_MAP as _GIBBON_FEE_MAP,
+    LEAVE_FIELD_MAP as _GIBBON_LEAVE_MAP,
     STUDENT_FIELD_MAP as _GIBBON_STUDENT_MAP,
     STAFF_FIELD_MAP as _GIBBON_STAFF_MAP,
 )
@@ -170,6 +172,11 @@ STAFF_FIELD_MAPS: dict[str, dict[str, str]] = {
     "canvas": _CANVAS_STAFF_MAP,
     "canonical": CANONICAL_STAFF_MAP,
     "oneroster": _ONEROSTER_STAFF_MAP,
+}
+
+LEAVE_FIELD_MAPS: dict[str, dict[str, str]] = {
+    "gibbon": _GIBBON_LEAVE_MAP,
+    "canonical": CANONICAL_LEAVE_MAP,
 }
 
 # Request ``dialect`` values that mean "rows are already canonical" (they come
@@ -269,7 +276,7 @@ def _normalize_status(raw: Any) -> str:
 
 
 def _normalize_vaccination(raw: Any) -> str:
-    s = str(raw or "up_to_date").strip().lower().replace(" ", "_")
+    s = str(raw or "missing").strip().lower().replace(" ", "_")
     if s in {"valid", "current", "up-to-date", "up_to_date", "complete", "ok"}:
         return "up_to_date"
     if s in {"partial", "incomplete"}:
@@ -278,7 +285,8 @@ def _normalize_vaccination(raw: Any) -> str:
         return "expired"
     if s in {"missing", "none", "absent", "unknown"}:
         return "missing"
-    return "up_to_date"
+    # Unknown or absent source data is never proof of immunisation.
+    return "missing"
 
 
 def _normalize_curriculum(raw: Any) -> str:
@@ -287,6 +295,24 @@ def _normalize_curriculum(raw: Any) -> str:
         if s.lower() == opt.lower():
             return opt
     return "British"
+
+
+# Gibbon invoice statuses (gibbonFinanceInvoice.status enum) → MSOE CHECK values.
+_GIBBON_FEE_STATUS = {
+    "paid": "paid",
+    "paid - partial": "partial",
+    "part paid": "partial",
+    "partial": "partial",
+    "pending": "current",
+    "issued": "current",
+    "unpaid": "current",
+    "open": "current",
+    "overdue": "overdue",
+    "cancelled": "waived",
+    "canceled": "waived",
+    "refunded": "waived",
+    "waived": "waived",
+}
 
 
 def map_student(row: dict[str, Any], dialect: Optional[str] = None,
@@ -367,6 +393,7 @@ def map_fee(row: dict[str, Any], dialect: Optional[str] = None,
     except Exception:
         amount_paid = 0.0
     status = str(canon.get("status") or "").strip().lower()
+    status = _GIBBON_FEE_STATUS.get(status, status)
     # Live CHECK: current | partial | overdue | paid | waived
     if status in {"open", "pending", "unpaid"}:
         status = "current"
@@ -432,6 +459,48 @@ def map_staff(row: dict[str, Any], dialect: Optional[str] = None,
         "is_available": bool(canon.get("is_available", True)),
         "max_periods": int(canon.get("max_periods") or 6),
         "assigned": int(canon.get("assigned") or 0),
+    }
+
+
+def _normalize_leave_status(raw: Any) -> str:
+    s = str(raw or "").strip().lower()
+    if s in {"approved", "approve", "accepted"}:
+        return "APPROVED"
+    if s in {"declined", "rejected", "denied"}:
+        return "REJECTED"
+    if s in {"cancelled", "canceled"}:
+        return "CANCELLED"
+    return "PENDING_HUMAN_APPROVAL"
+
+
+def map_leave(row: dict[str, Any], dialect: Optional[str] = None,
+              school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
+    """Normalise a staff absence row to the MSOE ``leave_requests`` shape."""
+    dialect = _normalize_dialect(dialect) or _detect_dialect(row) or "canonical"
+    fmap = LEAVE_FIELD_MAPS.get(dialect, LEAVE_FIELD_MAPS["canonical"])
+    canon = _apply_map(row, fmap)
+    source_leave_id = canon.get("source_leave_id") or row.get("source_leave_id")
+    if source_leave_id is not None:
+        source_leave_id = str(source_leave_id)[:64]
+    source_staff_id = canon.get("source_staff_id") or row.get("source_staff_id")
+    if source_staff_id is not None:
+        source_staff_id = str(source_staff_id)[:64]
+    try:
+        periods = float(canon.get("periods") if canon.get("periods") is not None else 1.0)
+    except (TypeError, ValueError):
+        periods = 1.0
+    reason = canon.get("reason") or row.get("reason")
+    subject = canon.get("subject_needed") or row.get("subject_needed")
+    return {
+        "school_id": str(canon.get("school_id") or row.get("school_id") or school_id)[:64],
+        "source_leave_id": source_leave_id,
+        "source_staff_id": source_staff_id,
+        "staff_id": canon.get("staff_id") or row.get("staff_id"),
+        "leave_date": _as_date(canon.get("leave_date")) or date.today(),
+        "periods": max(0.0, periods),
+        "reason": str(reason)[:255] if reason else None,
+        "subject_needed": str(subject)[:64] if subject else None,
+        "status": _normalize_leave_status(canon.get("status")),
     }
 
 
@@ -677,6 +746,71 @@ def sync_staff(rows: Iterable[dict[str, Any]],
     return {"upserted": inserted, "table": "staff"}
 
 
+def sync_leave_requests(rows: Iterable[dict[str, Any]],
+                        dialect: Optional[str] = None,
+                        school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
+    """Idempotent staff-leave upsert, keyed on the source absence id."""
+    mapped = [map_leave(r, dialect, school_id) for r in rows]
+    mapped = [m for m in mapped if m.get("source_staff_id") or m.get("staff_id")]
+    if not mapped:
+        return {"upserted": 0, "table": "leave_requests"}
+    inserted = 0
+    with get_pg_cursor() as (cur, _conn):
+        for m in mapped:
+            staff_pk = None
+            if m.get("source_staff_id"):
+                cur.execute(
+                    "SELECT staff_id FROM staff WHERE school_id = %s AND source_staff_id = %s",
+                    (m["school_id"], m["source_staff_id"]),
+                )
+                found = cur.fetchone()
+                if found:
+                    staff_pk = found[0]
+            elif m.get("staff_id") is not None:
+                try:
+                    staff_pk = int(m["staff_id"])
+                except (TypeError, ValueError):
+                    staff_pk = None
+            if staff_pk is None:
+                continue
+            if m.get("source_leave_id"):
+                cur.execute(
+                    """
+                    INSERT INTO leave_requests (
+                        school_id, staff_id, leave_date, periods, reason,
+                        subject_needed, status, source_leave_id
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (school_id, source_leave_id) DO UPDATE SET
+                        staff_id = EXCLUDED.staff_id,
+                        leave_date = EXCLUDED.leave_date,
+                        periods = EXCLUDED.periods,
+                        reason = EXCLUDED.reason,
+                        subject_needed = EXCLUDED.subject_needed,
+                        status = EXCLUDED.status
+                    """,
+                    (
+                        m["school_id"], staff_pk, m["leave_date"], m["periods"],
+                        m["reason"], m["subject_needed"], m["status"],
+                        m["source_leave_id"],
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO leave_requests (
+                        school_id, staff_id, leave_date, periods, reason,
+                        subject_needed, status
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        m["school_id"], staff_pk, m["leave_date"], m["periods"],
+                        m["reason"], m["subject_needed"], m["status"],
+                    ),
+                )
+            inserted += 1
+    return {"upserted": inserted, "table": "leave_requests"}
+
+
 # ---------------------------------------------------------------------------
 # Neo4j bridge (Student / RiskFlag consistent with build_knowledge_graph.py)
 # ---------------------------------------------------------------------------
@@ -895,6 +1029,10 @@ def ingest_batch(batch: "Any", sync_graph: bool = True) -> dict[str, Any]:
     staff = list(getattr(batch, "staff", []) or [])
     if staff:
         summary["syncs"]["staff"] = sync_staff(staff, dialect="canonical", school_id=sid)
+    leave_requests = list(getattr(batch, "leave_requests", []) or [])
+    if leave_requests:
+        summary["syncs"]["leave_requests"] = sync_leave_requests(
+            leave_requests, dialect="canonical", school_id=sid)
 
     if sync_graph and students:
         mapped = [map_student(s, "canonical", sid) for s in students]
@@ -1027,6 +1165,22 @@ def _known_school_ids(cur) -> list[str]:
         return []
 
 
+def _sync_snapshot(school_ids: Optional[list[str]] = None) -> dict[str, Any]:
+    """Durable sync-loop health for the primary school (G5.2).  Never raises."""
+    try:
+        from connectors.state import default_store, read_sync_run
+        school_id = (os.environ.get("MSOE_SCHOOL_ID")
+                     or (school_ids[0] if school_ids else "default"))
+        record = read_sync_run(default_store(), "gibbon", school_id)
+        return {"connector": "gibbon", **record}
+    except Exception as exc:
+        return {"connector": "gibbon", "school_id": "default",
+                "last_success_at": None, "last_error": None,
+                "rows_in_last_sync": {}, "watermark": None, "failures": 0,
+                "dead_letter": None,
+                "detail": f"{type(exc).__name__}: {exc}"[:200]}
+
+
 def schema_status() -> dict[str, Any]:
     """Describe what the adapter can currently write to."""
     tables = {"students": False, "attendance_logs": False,
@@ -1047,11 +1201,13 @@ def schema_status() -> dict[str, Any]:
                 tables[t] = t in found
             school_ids = _known_school_ids(cur)
     except Exception as exc:
-        return {"status": "ERROR", "detail": str(exc)[:200], "tables": tables}
+        return {"status": "ERROR", "detail": str(exc)[:200], "tables": tables,
+                "sync": _sync_snapshot()}
     return {
         "status": "OK" if all(tables.values()) else "DEGRADED",
         "tables": tables,
         "dialects_supported": sorted(set(STUDENT_FIELD_MAPS) | _CONNECTOR_DIALECTS),
         "webhook_events": list(_EVENT_ROUTES.keys()),
         "connectors": _connector_health_snapshot(school_ids=school_ids),
+        "sync": _sync_snapshot(school_ids),
     }

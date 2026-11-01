@@ -1,0 +1,204 @@
+import type { AuthResponse, HostConfig, MeResponse } from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(status: number, detail: unknown, message?: string) {
+    const wrapper =
+      detail && typeof detail === "object" && "detail" in detail
+        ? (detail as { detail: unknown }).detail
+        : undefined;
+    const nested =
+      wrapper && typeof wrapper === "object" && "message" in wrapper
+        ? String((wrapper as { message: unknown }).message)
+        : undefined;
+    const detailMessage =
+      typeof wrapper === "string" ? wrapper : nested;
+    super(message ?? detailMessage ?? `Request failed (${status})`);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+let sessionToken: string | null = null;
+let serviceKey: string | null = null;
+let csrfToken: string | null = null;
+
+export function setSessionToken(token: string | null): void {
+  sessionToken = token;
+}
+
+export function getSessionToken(): string | null {
+  return sessionToken;
+}
+
+export function clearSession(): void {
+  sessionToken = null;
+  serviceKey = null;
+  csrfToken = null;
+}
+
+/** SPA mount prefix, derived at runtime so one build serves /app and /alchemist/app. */
+export function appBase(): string {
+  if (typeof window === "undefined") return "";
+  const match = window.location.pathname.match(/^(.*?\/app)(?:\/|$)/);
+  return match?.[1] ?? "";
+}
+
+export function apiRoot(): string {
+  const configured = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
+  if (configured) return configured;
+  if (typeof window !== "undefined" && window.location.pathname.startsWith("/alchemist/")) {
+    return "/alchemist";
+  }
+  return "";
+}
+
+export function apiUrl(path: string): string {
+  return `${apiRoot()}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
+  else if (serviceKey) headers.set("X-API-Key", serviceKey);
+  headers.set("Accept", "application/json");
+  if (init.body) headers.set("Content-Type", "application/json");
+  const method = (init.method ?? "GET").toUpperCase();
+  if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    headers.set("X-MSOE-CSRF", csrfToken);
+  }
+
+  const response = await fetch(apiUrl(path), {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+  if (!response.ok) throw new ApiError(response.status, body);
+  return body as T;
+}
+
+function query(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+function applyAuth(auth: AuthResponse): AuthResponse {
+  sessionToken = auth.token;
+  csrfToken = auth.csrf_token ?? null;
+  return auth;
+}
+
+export const api = {
+  hostConfig: async (): Promise<HostConfig> => {
+    const host = await request<HostConfig>("/api/v1/host");
+    const primary = host.theme?.primary;
+    if (primary) {
+      document.documentElement.style.setProperty("--accent", primary);
+    }
+    return host;
+  },
+  exchangeLaunch: async (
+    assertion: string,
+    path = "/api/v1/auth/launch",
+  ): Promise<AuthResponse> => {
+    const auth = await request<AuthResponse>(path, {
+      method: "POST",
+      body: JSON.stringify({ assertion }),
+    });
+    return applyAuth(auth);
+  },
+  createSession: async (apiKey: string): Promise<AuthResponse> => {
+    serviceKey = apiKey.trim();
+    try {
+      const auth = await request<AuthResponse>("/api/v1/auth/session", {
+        method: "POST",
+      });
+      return applyAuth(auth);
+    } finally {
+      serviceKey = null;
+    }
+  },
+  logout: async (): Promise<void> => {
+    try {
+      await request<Record<string, unknown>>("/api/v1/auth/logout", { method: "POST" });
+    } finally {
+      clearSession();
+    }
+  },
+  me: async (): Promise<MeResponse> => {
+    const me = await request<MeResponse>("/api/v1/me");
+    if (me.csrf_token) csrfToken = me.csrf_token;
+    return me;
+  },
+  health: () => request<import("./types").Health>("/health"),
+  sisStatus: () =>
+    request<import("./types").SisStatus>("/api/v1/sis/status"),
+  approvals: (params: { action?: string; limit?: number; offset?: number } = {}) =>
+    request<import("./types").ApprovalsResponse>(
+      `/api/v1/approvals/pending${query(params)}`,
+    ),
+  approval: (actionId: string) =>
+    request<import("./types").ApprovalDetail>(
+      `/api/v1/approvals/${encodeURIComponent(actionId)}`,
+    ),
+  executeApproval: (
+    actionId: string,
+    decision: "approve" | "reject",
+    reviewer = "principal",
+    note = "",
+    force = false,
+  ) =>
+    request<import("./types").ExecuteResponse>(
+      `/api/v1/approvals/${encodeURIComponent(actionId)}/execute`,
+      { method: "POST", body: JSON.stringify({ decision, reviewer, note, force }) },
+    ),
+  compliance: (payload: Record<string, unknown>) =>
+    request<import("./types").ComplianceResponse>("/api/v1/audit/compliance", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  harmonize: (payload: Record<string, unknown>) =>
+    request<import("./types").CurriculumResponse>("/api/v1/curriculum/harmonize", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  substitute: (payload: Record<string, unknown>) =>
+    request<import("./types").SubstituteResponse>(
+      "/api/v1/operations/substitute-dispatch",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  executive: (payload: Record<string, unknown>) =>
+    request<import("./types").ExecutiveResponse>("/api/v1/executive/query", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  roi: (engagementId = "default") =>
+    request<import("./types").RoiResponse>(
+      `/api/v1/roi/report${query({ engagement_id: engagementId })}`,
+    ),
+  assumptions: () => request<Record<string, unknown>>("/api/v1/roi/assumptions"),
+  auditLog: (params: { school_id?: string; since?: string; limit?: number } = {}) =>
+    request<import("./types").AuditResponse>(
+      `/api/v1/audit/log${query(params)}`,
+    ),
+  graphPaths: (schoolId?: string, limit = 150) =>
+    request<import("./types").GraphResponse>(
+      `/api/v1/graph/paths${query({ school_id: schoolId, limit })}`,
+    ),
+};

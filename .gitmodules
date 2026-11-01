@@ -1,0 +1,3 @@
+[submodule "gibbon"]
+	path = gibbon
+	url = https://github.com/GibbonEdu/core.git

@@ -1,0 +1,108 @@
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { appBase } from "./api/client";
+import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthContext";
+import { Layout } from "./components/Layout";
+import { Audit, Approvals } from "./pages/Approvals";
+import { Compliance } from "./pages/Compliance";
+import { Curriculum } from "./pages/Curriculum";
+import { Dashboard } from "./pages/Dashboard";
+import { Executive } from "./pages/Executive";
+import { Graph } from "./pages/Graph";
+import { Substitutes } from "./pages/Substitutes";
+
+function Routing() {
+  return (
+    <BrowserRouter basename={appBase()}>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route
+            index
+            element={
+              <RequirePermission permission="dashboard">
+                <Dashboard />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="compliance"
+            element={
+              <RequirePermission permission="compliance">
+                <Compliance />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="curriculum"
+            element={
+              <RequirePermission permission="curriculum">
+                <Curriculum />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="substitutes"
+            element={
+              <RequirePermission permission="substitutes">
+                <Substitutes />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="executive"
+            element={
+              <RequirePermission permission="executive">
+                <Executive />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="approvals"
+            element={
+              <RequirePermission permission="approvals">
+                <Approvals />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="audit"
+            element={
+              <RequirePermission permission="audit">
+                <Audit />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="graph"
+            element={
+              <RequirePermission permission="graph">
+                <Graph />
+              </RequirePermission>
+            }
+          />
+          <Route path="*" element={<Dashboard />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+function AuthenticatedApp() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <main className="splash" aria-busy="true">
+        <p>Connecting to Alchemist…</p>
+      </main>
+    );
+  }
+  if (!user) return <SignIn />;
+  return <Routing />;
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <AuthenticatedApp />
+    </AuthProvider>
+  );
+}

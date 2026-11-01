@@ -1,0 +1,238 @@
+"""Gibbon SSO — signed assertions, short-lived sessions, role permissions.
+
+Wire contract shared with ``gibbon/modules/MSOE Dashboard/moduleFunctions.php``:
+
+    token = base64url(payload_json) "." base64url(HMAC-SHA256(secret, payload_b64))
+
+The payload is never re-encoded when verifying: the signature covers the exact
+base64url bytes, so PHP only has to sign the same string.  Assertions carry
+``person_id, role, school_id, ts, nonce`` and are single-use; sessions carry
+``typ="session"`` and an absolute ``exp``.
+
+Replay protection is process-local.  The API runs as a single uvicorn worker in
+this stack; a multi-worker deployment should move ``_SEEN_NONCES`` to Redis.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import threading
+import time
+from typing import Any, Optional
+
+ASSERTION_FIELDS = ("person_id", "role", "school_id", "ts", "nonce")
+ALL_PERMISSIONS = (
+    "dashboard",
+    "compliance",
+    "curriculum",
+    "substitutes",
+    "executive",
+    "approvals",
+    "audit",
+    "graph",
+)
+ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
+    "admin": ALL_PERMISSIONS,
+    "principal": ALL_PERMISSIONS,
+    "compliance": ("dashboard", "compliance", "audit", "graph"),
+    "teacher": ("dashboard", "curriculum", "graph"),
+    "service": ALL_PERMISSIONS,
+}
+DEFAULT_ROLE = "teacher"
+
+ASSERTION_TTL_S = 120
+CLOCK_SKEW_S = 60
+DEFAULT_SESSION_TTL_S = 1800
+MAX_SESSION_TTL_S = 86400
+
+_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_LOCK = threading.Lock()
+_SEEN_NONCES: dict[str, int] = {}
+
+
+class AuthError(ValueError):
+    """A token is malformed, forged, expired, or replayed."""
+
+
+def _secret(secret: Optional[str] = None) -> str:
+    if secret is None:
+        secret = os.environ.get("MSOE_GIBBON_SHARED_SECRET", "")
+    secret = secret.strip()
+    if not secret:
+        raise AuthError("Gibbon SSO is not configured (MSOE_GIBBON_SHARED_SECRET)")
+    return secret
+
+
+def b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def b64url_decode(text: str) -> bytes:
+    if not text or not _B64URL_RE.match(text):
+        raise AuthError("Malformed base64url segment")
+    try:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    except Exception as exc:  # binascii.Error is not stable across Python versions
+        raise AuthError("Malformed base64url segment") from exc
+
+
+def sign_payload(payload: dict[str, Any], secret: Optional[str] = None) -> str:
+    """Encode + sign a JSON payload.  Used by tests and service-side sessions."""
+    body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload_b64 = b64url_encode(body)
+    signature = hmac.new(
+        _secret(secret).encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256
+    ).digest()
+    return f"{payload_b64}.{b64url_encode(signature)}"
+
+
+def _decode_verified(token: str, secret: Optional[str] = None) -> dict[str, Any]:
+    if not isinstance(token, str) or token.count(".") != 1:
+        raise AuthError("Malformed token")
+    payload_b64, signature_b64 = token.split(".", 1)
+    signature = b64url_decode(signature_b64)
+    expected = hmac.new(
+        _secret(secret).encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256
+    ).digest()
+    if not hmac.compare_digest(signature, expected):
+        raise AuthError("Invalid token signature")
+    try:
+        claims = json.loads(b64url_decode(payload_b64).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AuthError("Malformed token payload") from exc
+    if not isinstance(claims, dict):
+        raise AuthError("Malformed token payload")
+    return claims
+
+
+def normalize_role(role: Any) -> str:
+    text = str(role or "").strip().lower().replace("-", " ").replace("_", " ")
+    if text in {"admin", "administrator", "system administrator", "superadmin"}:
+        return "admin"
+    if text in {"principal", "head", "headteacher", "head teacher", "vice principal"}:
+        return "principal"
+    if text in {"compliance", "compliance officer", "safeguarding", "safeguarding lead"}:
+        return "compliance"
+    return DEFAULT_ROLE
+
+
+def permissions_for_role(role: Any) -> tuple[str, ...]:
+    return ROLE_PERMISSIONS.get(normalize_role(role), ROLE_PERMISSIONS[DEFAULT_ROLE])
+
+
+def _purge_nonces(now: int) -> None:
+    expired = [nonce for nonce, expires in _SEEN_NONCES.items() if expires <= now]
+    for nonce in expired:
+        _SEEN_NONCES.pop(nonce, None)
+
+
+def _consume_nonce(nonce: str, expires: int, now: int) -> None:
+    with _LOCK:
+        _purge_nonces(now)
+        if nonce in _SEEN_NONCES:
+            raise AuthError("Assertion replay detected")
+        _SEEN_NONCES[nonce] = expires
+
+
+def reset_replay_cache() -> None:
+    """Test hook — production never calls this."""
+    with _LOCK:
+        _SEEN_NONCES.clear()
+
+
+def verify_assertion(
+    token: str,
+    secret: Optional[str] = None,
+    *,
+    now: Optional[float] = None,
+    ttl_s: int = ASSERTION_TTL_S,
+    skew_s: int = CLOCK_SKEW_S,
+    role_map: Optional[dict[str, str]] = None,
+) -> dict[str, Any]:
+    """Verify a single-use Gibbon assertion and consume its nonce."""
+    current = int(time.time() if now is None else now)
+    claims = _decode_verified(token, secret)
+    missing = [field for field in ASSERTION_FIELDS if not claims.get(field)]
+    if missing:
+        raise AuthError("Assertion missing fields: " + ", ".join(missing))
+    if claims.get("typ") not in (None, "assertion"):
+        raise AuthError("Wrong token type")
+    try:
+        issued = int(claims["ts"])
+    except (TypeError, ValueError) as exc:
+        raise AuthError("Assertion timestamp is invalid") from exc
+    if issued > current + skew_s:
+        raise AuthError("Assertion timestamp is in the future")
+    if current - issued > ttl_s:
+        raise AuthError("Assertion has expired")
+    if not isinstance(claims["nonce"], str) or len(claims["nonce"]) < 8:
+        raise AuthError("Assertion nonce is invalid")
+    raw_role = str(claims.get("role") or "").strip()
+    if role_map:
+        mapped = role_map.get(raw_role, role_map.get(raw_role.lower()))
+        if mapped:
+            claims["role"] = mapped
+    claims["role"] = normalize_role(claims["role"])
+    _consume_nonce(claims["nonce"], issued + ttl_s + skew_s, current)
+    return claims
+
+
+def _session_ttl() -> int:
+    try:
+        value = int(os.environ.get("MSOE_SESSION_TTL_S", str(DEFAULT_SESSION_TTL_S)))
+    except ValueError:
+        value = DEFAULT_SESSION_TTL_S
+    return max(60, min(value, MAX_SESSION_TTL_S))
+
+
+def issue_session(
+    claims: dict[str, Any],
+    secret: Optional[str] = None,
+    *,
+    now: Optional[float] = None,
+    ttl_s: Optional[int] = None,
+) -> str:
+    current = int(time.time() if now is None else now)
+    ttl = _session_ttl() if ttl_s is None else ttl_s
+    payload = {
+        "typ": "session",
+        "person_id": str(claims.get("person_id", "")),
+        "role": normalize_role(claims.get("role")),
+        "school_id": str(claims.get("school_id") or "default"),
+        "iat": current,
+        "exp": current + ttl,
+        "nonce": os.urandom(16).hex(),
+    }
+    for optional in ("name", "email"):
+        if claims.get(optional):
+            payload[optional] = str(claims[optional])
+    return sign_payload(payload, secret)
+
+
+def verify_session(
+    token: str,
+    secret: Optional[str] = None,
+    *,
+    now: Optional[float] = None,
+) -> dict[str, Any]:
+    current = int(time.time() if now is None else now)
+    claims = _decode_verified(token, secret)
+    if claims.get("typ") != "session":
+        raise AuthError("Not a session token")
+    for field in ("person_id", "role", "school_id", "exp"):
+        if not claims.get(field):
+            raise AuthError(f"Session missing field: {field}")
+    try:
+        expires = int(claims["exp"])
+    except (TypeError, ValueError) as exc:
+        raise AuthError("Session expiry is invalid") from exc
+    if expires <= current:
+        raise AuthError("Session has expired")
+    claims["role"] = normalize_role(claims["role"])
+    claims["permissions"] = list(permissions_for_role(claims["role"]))
+    return claims

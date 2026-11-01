@@ -185,12 +185,26 @@ def read_sync_run(store: StateStore, connector: str, school_id: str) -> dict[str
     except ValueError:
         rows = {}
     error = _get("last_error") or ""
+    try:
+        failures = int(_get("sync.failures") or "0")
+    except ValueError:
+        failures = 0
+    dead_raw = _get("sync.dead_letter") or ""
+    dead_letter: Optional[dict[str, Any]] = None
+    if dead_raw:
+        try:
+            parsed = json.loads(dead_raw)
+            dead_letter = parsed if isinstance(parsed, dict) else {"detail": dead_raw}
+        except ValueError:
+            dead_letter = {"detail": dead_raw}
     return {
         "school_id": school_id,
         "last_success_at": _get("last_success_at") or None,
         "last_error": error or None,
         "rows_in_last_sync": rows,
         "watermark": _get("watermark") or None,
+        "failures": failures,
+        "dead_letter": dead_letter,
     }
 
 

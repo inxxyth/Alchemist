@@ -1,0 +1,27 @@
+.msoe-dashboard-embed {
+    width: 100%;
+    height: calc(100vh - 13rem);
+    min-height: 620px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f9f9f7;
+}
+
+.msoe-dashboard-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+.msoe-dashboard-fallback,
+.msoe-dashboard-note {
+    margin: 0.6rem 0 0;
+    color: #52514e;
+    font-size: 0.85rem;
+}
+
+.msoe-dashboard-note {
+    color: #6b6a65;
+}
