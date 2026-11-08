@@ -5,7 +5,7 @@ knowledge-graph loader already understands. Packs are the reuse asset: engagemen
 #3 costs a fraction of engagement #1 because a new client is a new pack
 directory, not a code change.
 
-This directory is the **MSOE reference pack** — three real regulatory documents
+This directory is the **MSOE reference pack** — five real regulatory documents
 plus the config that links school risks to their clauses. Use it as the worked
 example when authoring a new client pack.
 
@@ -14,6 +14,8 @@ example when authoring a new client pack.
 | `FORMAT.md` | Normative spec: document rules, `pack.config.yml` schema, revision tracking, node identity |
 | `pack.config.yml` | The three maps (`DEPARTMENTS`, `POLICY_DEPT_RULES`, `RISK_POLICY_MAP`) — the one source of truth for clause linking |
 | `khda_adek_health_safety_protocols.md` | Policy document (clauses → `:Standard`) |
+| `khda_adek_spea_inclusion_framework.md` | SEN / Students of Determination, IEP review, intervention logging, eSIS/PASS |
+| `uae_attendance_policy_2025_2026.md` | 2025–26 attendance, double-counting, staged warnings, excuse windows |
 | `moe_ai_curriculum_framework.md` | Policy document (clauses → `:Standard`, `### Strand` → `:Competency`) |
 | `staff_safeguarding_handbook.md` | Policy document |
 
@@ -96,8 +98,10 @@ if none matches it falls back to the document's first clause. The validator
 rejects a keyword that matches nothing — there is no silent fallback to another
 school's clause.
 
-Risk types are the ones `sis_adapter.compute_risk_flags` produces today:
-`VACCINATION_EXPIRED`, `CHRONIC_ATTENDANCE`, `FEE_OVERDUE`.
+Risk types are the ones `sis_adapter.compute_risk_flags` and the inclusion
+engine produce today: `VACCINATION_EXPIRED`, `CHRONIC_ATTENDANCE`,
+`FEE_OVERDUE`, `SEN_IEP_OVERDUE`, `SEN_INTERVENTION_GAP`, `SEN_PASS_UNSYNCED`
+and `ATTENDANCE_STAGE_ESCALATION`.
 
 ### 4. Point a school at the pack
 

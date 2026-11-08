@@ -228,13 +228,17 @@ def record_units(units: dict[str, float],
 
 def fetch_events(engagement_id: str = "default",
                  since: Optional[datetime] = None,
-                 service: Optional[str] = None) -> list[dict[str, Any]]:
+                 service: Optional[str] = None,
+                 school_id: Optional[str] = None) -> list[dict[str, Any]]:
     ensure_roi_schema()
     sql = (
         "SELECT service, unit, qty, minutes_each, role, minutes_total, created_at "
         "FROM roi_events WHERE engagement_id = %s"
     )
     params: list[Any] = [engagement_id]
+    if school_id:
+        sql += " AND school_id = %s"
+        params.append(school_id)
     if since:
         sql += " AND created_at >= %s"
         params.append(since)
@@ -337,8 +341,10 @@ def build_report(events: Iterable[dict[str, Any]],
 def report_for(engagement_id: str = "default",
                since: Optional[datetime] = None,
                service: Optional[str] = None,
-               rates: Optional[dict[str, float]] = None) -> dict[str, Any]:
-    events = fetch_events(engagement_id, since=since, service=service)
+               rates: Optional[dict[str, float]] = None,
+               school_id: Optional[str] = None) -> dict[str, Any]:
+    events = fetch_events(engagement_id, since=since, service=service,
+                          school_id=school_id)
     rep = build_report(events, rates=rates)
     rep["engagement_id"] = engagement_id
     rep["event_count"] = len(events)

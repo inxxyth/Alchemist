@@ -1,0 +1,170 @@
+# Alchemist — submission inventory
+
+**Create AI Agents Championship · Best Business AI Agent**
+
+This file exists so a reviewer can separate our work from the repository's
+dependencies in under two minutes. For the third-party inventory, read
+[`VENDORED.md`](VENDORED.md).
+
+---
+
+## One paragraph
+
+Alchemist is an agentic operations layer for K-12 schools. It reads the school's
+own roster and the regulator's own policy text, builds a knowledge graph from
+student → risk → clause → policy, decides which cases need action, and stages
+every external write behind a named human approval. Every answer it produces
+carries the graph path that produced it, and when the path does not exist it
+refuses instead of answering. It is built for the UAE regulatory surface —
+KHDA, ADEK, SPEA, MoE — and is host-agnostic: the same agent runs against
+Gibbon, PowerSchool, iSAMS, OneRoster or a CSV drop.
+
+---
+
+## What is ours
+
+| Module | Lines | Responsibility |
+| --- | ---: | --- |
+| `main.py` | 3,921 | FastAPI app, 43 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
+| `connectors/` | 6,122 | 8 SIS dialects: Gibbon, PowerSchool, iSAMS, OneRoster, OpenEduCat, Graph Education, Canvas, CSV drop |
+| `sis_adapter.py` | 1,551 | Canonical mapping engine — normalises every dialect into one roster shape |
+| `llm_client.py` | 964 | OpenRouter client, 3 workload tiers, deterministic offline fallback, number-guarded grounding |
+| `build_knowledge_graph.py` | 943 | Policy → Standard → RiskFlag graph builder (Neo4j) |
+| `integrations/` | 986 | `HostAdapter` protocol, Gibbon + synthetic adapters, visual DOM sinker |
+| `rubric_engine.py` | 557 | IGCSE / IB / CBSE / MoE rubric evaluation |
+| `family_inbox.py` | 558 | Deduplicated family inbox, priority classes, quiet-hours release |
+| `grade_integrity.py` | 493 | Grade anomaly detection, adjudication SLA |
+| `scan_triage.py` | 156 | Arabic handwritten-scan legibility / CER triage |
+| `attendance_policy.py` | 242 | UAE staged attendance escalation |
+| `roi_model.py` | 394 | ROI instrumentation (counts removed coordination time, not "cost avoided") |
+| `policy_pack.py` | 367 | Policy-pack loader — a client supplies its own rule pack without touching engine code |
+| `pii_guard.py` | 288 | PDPL scrubber for parent broadcasts; zero network, counts-only audit |
+| `action_outbox.py` | 252 | Idempotent outbox for approved side effects; dead-letter + retry |
+| `audit_log.py` | 182 | 4-class audit trail: approval / side-effect / sync / auth rejection |
+| `retention_sweep.py` | 179 | PDPL retention horizon enforcement |
+| `curfew_guard.py` | 85 | Parent-communication quiet hours |
+| `residency_check.py` | 79 | Data-residency assertion |
+| `security.py` | 72 | CSP / frame-ancestors / headers |
+| `auth_gibbon.py` | 238 | HMAC SSO assertion verify, nonce + TTL, role map |
+| `approval_preflight.py` | 101 | Pre-approval readiness check |
+| `integrations/gibbon/` | 781 | Reference host adapter (our code, not upstream) |
+| `policy_vault/` | 7 docs | UAE regulatory corpus + pack config |
+| `schema.sql` | — | 16 tables, idempotent migrations only (never DROP) |
+| `web/src/` | 3,333 | React SPA — dashboard, compliance, curriculum, substitutes, executive, graph, approvals |
+| `test_*.py` | 7,553 | 160 tests across 25 suites |
+| **Total** | **~32,800** | |
+
+## What is not ours
+
+| Path | What it is |
+| --- | --- |
+| `gibbon/` | Upstream `GibbonEdu/core` v31, GPLv3, submodule, unmodified |
+| `fixtures/gibbon/gibbon.sql` | Upstream Gibbon schema dump |
+| `fixtures/gibbon/gibbon_demo.sql` | Our generated demo seed (synthetic data only) |
+
+See [`VENDORED.md`](VENDORED.md).
+
+---
+
+## Why this is an agent, not a workflow
+
+Three properties, each with a file that proves it:
+
+1. **It uses tools that reach outside itself.** `integrations/dom_sinker/` drives
+   API-less government portals (ADEK ESIS, ADEK PASS, MoE SPEA) by resolving
+   form fields against a live DOM snapshot, filling them, and **refusing to
+   submit when the DOM does not match the expected selector profile**
+   (`DOMParityMismatchError` → HTTP 409, `save_clicked: false`). That is a tool
+   call with a safety check, not a template.
+2. **It decides, and it can decline.** `POST /api/v1/executive/query` resolves a
+   question against the knowledge graph and returns answers **only from paths
+   the graph actually returns**; missing evidence produces an explicit refusal.
+   `llm_client` is designed so an unparseable or ungrounded model response
+   degrades to a deterministic formatter rather than guessing.
+3. **It takes action, under a gate.** Every mutating decision lands as
+   `PENDING_HUMAN_APPROVAL`, then flows through `action_outbox` with an
+   idempotency key, exponential backoff, a dead letter, and a real audit row
+   naming the approver and the resulting row id.
+
+> The planned addition of an explicit `AgentRun` / `AgentStep` planner trace is
+> specified in [`docs/planning/agent-run-trace-spec.md`](docs/planning/agent-run-trace-spec.md).
+
+---
+
+## Verify it in 60 seconds
+
+```bash
+git clone --recurse-submodules https://github.com/inxxyth/Alchemist.git
+cd Alchemist
+
+make demo          # bring up API + Postgres + Neo4j on synthetic data
+make test          # 160 Python tests + Vitest
+```
+
+```bash
+# 1. The agent finds risk cases under real UAE policy text
+curl -s -X POST localhost:8000/api/v1/audit/compliance \
+  -H 'X-API-Key: ...' -d '{"school_id":"default"}' | jq '.cases[:3]'
+
+# 2. Every case carries a governing clause
+curl -s localhost:8000/api/v1/graph/paths | jq '.edges[:3]'
+
+# 3. Nothing was sent without a human
+curl -s localhost:8000/api/v1/approvals/pending | jq 'length'
+curl -s localhost:8000/api/v1/outbox | jq '.[] | {target,status,attempts}'
+
+# 4. An ungrounded question is refused, not answered
+curl -s -X POST localhost:8000/api/v1/executive/query \
+  -H 'X-API-Key: ...' -d '{"query":"what is our carbon footprint?"}' | jq '.status'
+```
+
+Proof run with figures, screenshots and logs: `ALCHEMIST-PROOF-BOOK.html`,
+`evidence/g6/`.
+
+---
+
+## Competition positioning
+
+| Criterion | Where it is answered |
+| --- | --- |
+| **Identify** — a real challenge and the people affected | UAE school compliance: an inspector asks "on what basis?", and nobody can produce a traceable path from a student's case to the regulation that governs it. Affected: principals, compliance officers, 50–5,000 students per campus, and their families. |
+| **Build** — reasoning, tools, action | Policy graph as the reasoning substrate; 8 SIS connectors + DOM portal driver as tools; approval-gated outbox as action. |
+| **Validate** — need, business potential, measurable impact | `roi_model.py` measures removed coordination time against published, editable assumptions — the module deliberately refuses to inflate "cost avoided". `Roi` is surfaced in the SPA and exposed at `/api/v1/roi/report`. |
+| **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP, no MySQL, no Neo4j. Demo script in `RUNBOOK.md`. |
+
+**Stage:** early MVP. One demo tenant, synthetic data, no paying customers.
+**Entry:** Best Business AI Agent — public-sector use is explicitly in scope, and
+school operations with measurable ROI is the cleanest fit.
+**Language:** all code, docs, tests and demo material are English.
+
+---
+
+## Compliance posture (Championship rule: protect personal data)
+
+| Control | Implementation |
+| --- | --- |
+| PII minimisation before egress | `pii_guard.py` — regex + school-scoped name lookup, zero network, counts-only audit records |
+| Retention | `retention_sweep.py`, horizon from `MSOE_RETENTION_DAYS` |
+| Residency | `residency_check.py`, documented in `docs/compliance/DATA-RESIDENCY.md` |
+| Auditability | `audit_log.py` — every approval, side effect, sync and auth rejection |
+| Least privilege | Per-school DB roles, `docs/security.md`; cross-school queries refused and audited |
+| DPIA / DPA | `docs/compliance/DPIA-TEMPLATE.md`, `DPA-TEMPLATE.md`, `SUBPROCESSORS.md` |
+| Secret hygiene | Secrets are env-var *names* in `client.manifest.yml`; manifest loader rejects secret-shaped literals; API keys logged only as `sha256:` prefixes |
+| No real PII in the repo | Every fixture is synthetic; `test_synthetic_dataset.py` asserts it |
+
+---
+
+## Provenance
+
+Public repository: https://github.com/inxxyth/Alchemist
+
+```
+88b733a  Update Gibbon submodule pointer
+adec0a6  Alchemist V1 release
+9c2778a  Add connector framework, policy packs, compliance controls, and retention tooling
+07469e6  Initial commit
+c4449b1  first commit
+```
+
+The commit history is unrewritten and public so authorship is verifiable
+without taking our word for it.

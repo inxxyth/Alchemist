@@ -137,7 +137,7 @@ National Education Outcomes Report.
 
 ---
 
-## Appendix A — Glossary
+#### Appendix A — Glossary
 
 | Term | Definition |
 |------|------------|
@@ -147,7 +147,7 @@ National Education Outcomes Report.
 | Model | A mathematical representation learned from data |
 | Tokenisation | Splitting text into units (words, subwords) for processing |
 
-## Appendix B — Reference Documents
+#### Appendix B — Reference Documents
 
 - UAE National Strategy for Artificial Intelligence 2031
 - UAE AI Ethics Guidelines (Office of the Minister of State for AI)

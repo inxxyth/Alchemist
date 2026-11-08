@@ -337,8 +337,6 @@ ADDRESSED_BY_CYPHER = _ADDRESSED_BY_SELECT.replace(
     "@@WHERE_EXTRA@@",
     "      AND toLower(s.heading) CONTAINS toLower($clause_keyword)")
 
-ADDRESSED_BY_FALLBACK_CYPHER = _ADDRESSED_BY_SELECT.replace("@@WHERE_EXTRA@@", "")
-
 
 def link_risk_to_clause(session: Any, risk_type: str,
                         school_id: str | None = "default") -> int:
@@ -359,9 +357,4 @@ def link_risk_to_clause(session: Any, risk_type: str,
         "clause_keyword": entry["clause_keyword"],
     }
     c = session.run(ADDRESSED_BY_CYPHER, **params).single()["c"]
-    if c == 0:
-        c = session.run(ADDRESSED_BY_FALLBACK_CYPHER,
-                        risk=params["risk"],
-                        school_id=params["school_id"],
-                        policy_file=params["policy_file"]).single()["c"]
     return int(c)

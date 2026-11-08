@@ -113,8 +113,9 @@ cover:
 - The PHP module installed into the Gibbon tree
   (`scripts/gibbon/module/msoeDashboard.php` and `moduleFunctions.php`) runs as
   part of Gibbon and should be distributed under GPLv3-compatible terms.
-- This repository has no root `LICENSE` file, so do not assume a license for
-  the core code until the project owner adds one. Resolve that before
-  redistribution.
+- The root `/LICENSE` is a proprietary, all-rights-reserved license that
+  governs the core authored Alchemist code. `gibbon/` remains a separate,
+  unmodified GPLv3 service reached over HTTP/MySQL; it is not covered by the
+  root license. See `VENDORED.md` for details.
 - Review third-party Python/npm dependencies and their licenses as part of the
   release checklist; do not add a dependency without a license review.

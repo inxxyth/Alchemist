@@ -9,8 +9,9 @@ services:
       POSTGRES_USER: msoe_admin
       POSTGRES_PASSWORD: msoe_secure_2026
       POSTGRES_DB: msoe_db
+    # M1: bind to loopback only (data-residency: no LAN exposure).
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - msoe_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -29,8 +30,8 @@ services:
       NEO4J_AUTH: neo4j/msoe_graph_2026
       NEO4J_PLUGINS: '["apoc"]'
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
     volumes:
       - msoe_neo4j_data:/data
       - msoe_neo4j_logs:/logs
@@ -109,7 +110,7 @@ services:
       MSOE_FRAME_ANCESTORS: ${MSOE_FRAME_ANCESTORS:-http://127.0.0.1:8080 http://localhost:8080}
       MSOE_COOKIE_SECURE: ${MSOE_COOKIE_SECURE:-0}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -201,7 +202,7 @@ services:
     container_name: gibbon_app
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ./gibbon:/var/www/html:z
       - ./gibbon/resources/ops/configuration/php/gibbon.ini:/usr/local/etc/php/conf.d/gibbon.ini:ro,z

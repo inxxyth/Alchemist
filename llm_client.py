@@ -28,7 +28,8 @@ import re
 import threading
 import urllib.error
 import urllib.request
-from typing import Any, Optional
+from datetime import date, timedelta
+from typing import Any, Callable, Optional
 
 # ---------------------------------------------------------------------------
 # Configuration (env-only secrets)
@@ -47,6 +48,60 @@ FALLBACK_MODEL = os.environ.get(
     "OPENROUTER_FALLBACK_MODEL",
     "nvidia/nemotron-3.5-super-vl",
 )
+
+# ---------------------------------------------------------------------------
+# Workload-tiered model routing (Epic 0 / Gap: single-model client)
+# ---------------------------------------------------------------------------
+# The router keeps the existing DEFAULT_MODEL contract while allowing each
+# workload family to use the cheapest model that satisfies its output schema:
+#   FAST_JSON        high-volume classification / extraction -> Flash worker
+#   VISION_SANITY    scan-triage / DOM screenshots          -> VLM
+#   POLICY_SYNTHESIS multi-hop regulatory reasoning          -> reasoning model
+TASK_FAST_JSON = "FAST_JSON"
+TASK_VISION_SANITY = "VISION_SANITY"
+TASK_POLICY_SYNTHESIS = "POLICY_SYNTHESIS"
+
+MODEL_FAST_JSON = os.environ.get(
+    "MSOE_MODEL_FAST", "deepseek/deepseek-v4.1-flash-1017"
+)
+MODEL_VISION = os.environ.get("MSOE_MODEL_VISION", FALLBACK_MODEL)
+MODEL_REASONING = os.environ.get("MSOE_MODEL_REASONING", DEFAULT_MODEL)
+
+_TASK_MODEL_MAP: dict[str, str] = {
+    TASK_FAST_JSON: MODEL_FAST_JSON,
+    TASK_VISION_SANITY: MODEL_VISION,
+    TASK_POLICY_SYNTHESIS: MODEL_REASONING,
+}
+
+
+def resolve_model_for_task(task_tier: Optional[str] = None) -> str:
+    """Return the configured model for a task tier (default: DEFAULT_MODEL).
+
+    Unknown tiers fall back to the default model rather than raising: a typo
+    in a call site must never take a service offline. No network I/O.
+    """
+    if not task_tier:
+        return DEFAULT_MODEL
+    return _TASK_MODEL_MAP.get(str(task_tier).strip().upper(), DEFAULT_MODEL)
+
+
+def model_routing_status() -> dict[str, Any]:
+    """Non-secret routing inventory for GET /health."""
+    return {
+        "default_model": DEFAULT_MODEL,
+        "fallback_model": FALLBACK_MODEL,
+        "fast_json_model": MODEL_FAST_JSON,
+        "vision_model": MODEL_VISION,
+        "reasoning_model": MODEL_REASONING,
+        # Short aliases kept for dashboards/config checks.
+        "fast_json": MODEL_FAST_JSON,
+        "vision": MODEL_VISION,
+        "policy_synthesis": MODEL_REASONING,
+        "task_models": dict(_TASK_MODEL_MAP),
+        "external_allowed": external_inference_allowed(),
+        "external_env": LLM_EXTERNAL_ENV,
+    }
+
 REQUEST_TIMEOUT_S = float(os.environ.get("OPENROUTER_TIMEOUT_S", "25"))
 MAX_TOKENS = int(os.environ.get("OPENROUTER_MAX_TOKENS", "1024"))
 TEMPERATURE = float(os.environ.get("OPENROUTER_TEMPERATURE", "0"))  # deterministic
@@ -161,6 +216,129 @@ def parse_grade_scope(query: str) -> dict[str, Any]:
         "count_question": count_question,
         "grade_exists": grade_exists,
         "grade_breakdown": bool(grades),
+    }
+
+
+def _strip_markdown_fences(text: str) -> str:
+    """Remove ```json / ``` fences and surrounding prose braces."""
+    cleaned = (text or "").strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fence:
+        cleaned = fence.group(1).strip()
+    if cleaned.startswith("{") and cleaned.endswith("}"):
+        return cleaned
+    match = re.search(r"\{[\s\S]*\}", cleaned)
+    return match.group(0) if match else cleaned
+
+
+def _parse_json_object(text: str, required_keys: tuple[str, ...]) -> Optional[dict[str, Any]]:
+    """Parse a model response into a dict carrying every required key."""
+    cleaned = _strip_markdown_fences(text)
+    try:
+        data = json.loads(cleaned)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if any(key not in data for key in required_keys):
+        return None
+    return data
+
+
+def _normalise_fallback(fallback_fn: Callable[[], dict[str, Any]],
+                        required_keys: tuple[str, ...]) -> dict[str, Any]:
+    """Run the caller-owned fallback and return it unchanged.
+
+    The fallback is code we own, so its schema is a unit-test responsibility.
+    Returning it untouched keeps the contract exact: with external inference
+    off, ``chat_json`` returns precisely ``fallback_fn()`` and performs no
+    network I/O. ``required_keys`` is retained for signature symmetry.
+    """
+    try:
+        data = fallback_fn()
+    except Exception as exc:  # never raise into a request path
+        return {"fallback_error": f"{type(exc).__name__}: {exc}"}
+    return data if isinstance(data, dict) else {"fallback_value": data}
+
+
+def _extract_iso_date(text: str) -> Optional[str]:
+    """Best-effort date extraction used by the WhatsApp classifier."""
+    raw = str(text or "")
+    patterns = (
+        (r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", (1, 2, 3)),
+        (r"\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b", (3, 2, 1)),
+        (r"\b(\d{1,2})[/.](\d{1,2})[/.](\d{2})\b", (0, 0, 0)),
+    )
+    for pattern, order in patterns:
+        match = re.search(pattern, raw)
+        if not match:
+            continue
+        try:
+            if order == (0, 0, 0):
+                day, month, year = (int(match.group(i)) for i in (1, 2, 3))
+                year += 2000
+            else:
+                year = int(match.group(order[0]))
+                month = int(match.group(order[1]))
+                day = int(match.group(order[2]))
+            return date(year, month, day).isoformat()
+        except ValueError:
+            continue
+    lower = raw.lower()
+    if re.search(r"\b(today|اليوم)\b", lower):
+        return date.today().isoformat()
+    if re.search(r"\b(yesterday|أمس|امس)\b", lower):
+        return (date.today() - timedelta(days=1)).isoformat()
+    return None
+
+
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+
+
+def _classify_parent_message_rules(text: str) -> dict[str, Any]:
+    """Deterministic EN/AR fallback for inbound parent WhatsApp messages."""
+    raw = str(text or "")
+    lower = raw.lower()
+    language = "ar" if _ARABIC_RE.search(raw) else "en"
+
+    absence_terms = ("absent", "absence", "sick", "fever", "unwell", "ill",
+                    "doctor", "medical", "excuse", "late", "غياب", "غائب",
+                    "مريض", "مرض", "حرارة", "طبيب", "دكتور", "عذر", "عذراً")
+    fee_terms = ("fee", "fees", "invoice", "payment", "tuition", "installment",
+                 "receipt", "رسوم", "قسط", "أقساط", "فاتورة", "دفع", "سداد")
+    consent_terms = ("consent", "agree", "approve", "permission", "accept",
+                     "موافق", "أوافق", "موافقة", "إذن", "اقبل")
+
+    def hit(terms: tuple[str, ...]) -> list[str]:
+        return [term for term in terms if term.lower() in lower]
+
+    absence_hits = hit(absence_terms)
+    fee_hits = hit(fee_terms)
+    consent_hits = hit(consent_terms)
+    if consent_hits:
+        intent = "CONSENT_REPLY"
+        hits = consent_hits
+        confidence = 0.78
+    elif absence_hits:
+        intent = "ABSENCE_NOTICE"
+        hits = absence_hits
+        confidence = 0.82
+    elif fee_hits:
+        intent = "FEE_QUERY"
+        hits = fee_hits
+        confidence = 0.76
+    else:
+        intent = "GENERAL_INQUIRY"
+        hits = []
+        confidence = 0.35
+
+    reason = ", ".join(dict.fromkeys(hits)) if hits else "no rule matched"
+    return {
+        "intent": intent,
+        "date": _extract_iso_date(raw),
+        "reason": reason,
+        "language": language,
+        "confidence": confidence,
     }
 
 
@@ -315,6 +493,16 @@ class DeterministicLLM:
             f"{correlation_note}"
         )
 
+    def chat_json(self, system_prompt: str, user_prompt: str, *,
+                  required_keys: tuple[str, ...],
+                  fallback_fn: Callable[[], dict[str, Any]],
+                  task_tier: str = TASK_FAST_JSON) -> dict[str, Any]:
+        """Deterministic JSON contract: return the caller-owned fallback."""
+        return _normalise_fallback(fallback_fn, required_keys)
+
+    def classify_parent_message(self, text: str) -> dict[str, Any]:
+        return _classify_parent_message_rules(text)
+
 
 # ---------------------------------------------------------------------------
 # OpenRouter chat helper (OpenAI-compatible)
@@ -351,10 +539,11 @@ class LLMClient:
 
     @property
     def has_api_key(self) -> bool:
-        return bool(self.api_key)
+        return bool(self.api_key) and self.external_allowed and external_inference_allowed()
 
     def status(self) -> dict[str, Any]:
         """Non-secret status for /health and startup logs."""
+        ext_ok = self.external_allowed and external_inference_allowed()
         return {
             "provider": "openrouter" if self.has_api_key else "deterministic",
             "model": self.model if self.has_api_key else self._fallback.model,
@@ -363,10 +552,12 @@ class LLMClient:
             "api_key_configured": self.has_api_key,
             "api_key_env": OPENROUTER_API_KEY_ENV,
             "temperature": self.temperature,
-            "external_allowed": self.external_allowed,
+            "external_allowed": ext_ok,
             "external_env": LLM_EXTERNAL_ENV,
             "last_provider": self.last_provider,
             "last_error": self.last_error,
+            "model_routing": model_routing_status(),
+            "task_models": dict(_TASK_MODEL_MAP),
         }
 
     # -- raw chat -----------------------------------------------------------
@@ -374,7 +565,7 @@ class LLMClient:
     def chat(self, system: str, user: str,
              model: Optional[str] = None) -> dict[str, Any]:
         """Call OpenRouter chat/completions. Raises on transport/API errors."""
-        if not self.external_allowed:
+        if not self.external_allowed or not external_inference_allowed():
             raise RuntimeError(
                 f"{LLM_EXTERNAL_ENV}=off — external inference is disabled by configuration"
             )
@@ -496,7 +687,20 @@ class LLMClient:
         if not tokens:
             return False
         # At least one evidence token must appear in the answer.
-        return any(tok.lower() in answer.lower() for tok in tokens if len(str(tok)) > 3)
+        if not any(tok.lower() in answer.lower() for tok in tokens if len(str(tok)) > 3):
+            return False
+        # Numeric hallucination check: every non-trivial number must be grounded.
+        blob = json.dumps(evidence, default=str)
+        for num in re.findall(r"\b\d+(?:\.\d+)?\b", answer):
+            try:
+                val = float(num)
+            except ValueError:
+                return False
+            if val <= 12 or val == len(evidence):
+                continue
+            if num not in blob:
+                return False
+        return True
 
     # -- service call sites (same signatures as DeterministicLLM) -----------
 
@@ -665,6 +869,85 @@ class LLMClient:
             return det
         return text.strip()
 
+    # -- strict JSON task helpers (Epic 0) ---------------------------------
+
+    def chat_json(self, system_prompt: str, user_prompt: str, *,
+                  required_keys: tuple[str, ...],
+                  fallback_fn: Callable[[], dict[str, Any]],
+                  task_tier: str = TASK_FAST_JSON) -> dict[str, Any]:
+        """Call the tier model and enforce a dict with every required key.
+
+        Any transport error, fence/JSON failure, non-dict payload or missing
+        key immediately returns ``fallback_fn()``. With
+        ``MSOE_LLM_EXTERNAL=off`` no socket is ever opened.
+        """
+        fallback = _normalise_fallback(fallback_fn, required_keys)
+        if (not self.external_allowed or not external_inference_allowed()
+                or not self.has_api_key):
+            return fallback
+        model = resolve_model_for_task(task_tier)
+        candidates = [model]
+        if self.fallback_model and self.fallback_model != model:
+            candidates.append(self.fallback_model)
+        for candidate in candidates:
+            try:
+                result = self.chat(system_prompt, user_prompt, model=candidate)
+            except Exception as exc:
+                with self._status_lock:
+                    self.last_error = str(exc)[:400]
+                    self.last_provider = "deterministic"
+                continue
+            parsed = _parse_json_object(result.get("content") or "", required_keys)
+            if parsed is not None:
+                with self._status_lock:
+                    self.last_model = candidate
+                return parsed
+        return fallback
+
+    def classify_parent_message(self, text: str) -> dict[str, Any]:
+        """Strict-JSON EN/AR intent classification with rule fallback."""
+        det = _classify_parent_message_rules(text)
+        system = (
+            "You classify an inbound parent message for a UAE K-12 school. "
+            "Return STRICT JSON only. Never invent a date."
+        )
+        user = (
+            "Classify the message. Schema:\n"
+            '{"intent": "ABSENCE_NOTICE"|"FEE_QUERY"|"CONSENT_REPLY"|'
+            '"GENERAL_INQUIRY", "date": string|null (YYYY-MM-DD), '
+            '"reason": string, "language": "ar"|"en", '
+            '"confidence": number 0..1}\n\n'
+            f"MESSAGE:\n{text}"
+        )
+        result = self.chat_json(
+            system,
+            user,
+            required_keys=("intent", "date", "reason", "language", "confidence"),
+            fallback_fn=lambda: det,
+            task_tier=TASK_FAST_JSON,
+        )
+        # Normalise model output onto the same enum/type contract.
+        intents = {"ABSENCE_NOTICE", "FEE_QUERY", "CONSENT_REPLY", "GENERAL_INQUIRY"}
+        if result.get("intent") not in intents:
+            return det
+        if result.get("language") not in {"ar", "en"}:
+            result["language"] = det["language"]
+        try:
+            result["confidence"] = max(0.0, min(1.0, float(result.get("confidence"))))
+        except (TypeError, ValueError):
+            result["confidence"] = det["confidence"]
+        if result.get("date") is not None:
+            try:
+                date.fromisoformat(str(result["date"])[:10])
+            except ValueError:
+                result["date"] = det["date"]
+        return result
+
+
+# Compatibility alias — the plan names OpenRouterLLM; the implementation has
+# always been LLMClient. Both names point at the same class.
+OpenRouterLLM = LLMClient
+
 
 # ---------------------------------------------------------------------------
 # Singleton factory
@@ -685,3 +968,11 @@ def reset_llm() -> None:
     """Drop the singleton (used by tests / startup after env changes)."""
     global _llm
     _llm = None
+
+
+def classify_parent_message(text: str) -> dict[str, Any]:
+    """Classify an inbound parent message through the process LLM.
+
+    Deterministic when ``MSOE_LLM_EXTERNAL=off`` — identical schema either way.
+    """
+    return get_llm().classify_parent_message(text)

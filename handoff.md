@@ -1,6 +1,6 @@
 # MSOE — Session Handoff (Warm Start)
 
-**Project root:** `C:\Users\notti\OneDrive\Documents\Alchemist`
+**Project root:** repo root (`make demo` / `make test` from anywhere checked out)
 **Last session:** 2026-10-23
 **State:** Road-To-AlchemistV1 **Phases 1–6 DONE — complete.** Phase 6 closed the compliance pack: four counsel-review templates in `docs/compliance/` (data residency + retention table, DPIA, DPA, subprocessors — UAE PDPL Federal Decree-Law No. 45 of 2021, sourced, no certification claimed), a durable `audit_log` answering "who approved this parent letter?", a **dry-run-safe** `retention_sweep.py` (allowlist `attendance_logs` + `audit_log`, students never deleted), `residency_check.py` wired into `/health` (`data_region`, allowed values `uae-north`/`uae-central`), and the `MSOE_LLM_EXTERNAL=off` kill switch (proven to beat a configured key; all call sites degrade to `DeterministicLLM`). Confirmation re-verify green 2026-10-23: `py_compile` OK, `/health` carries `data_region` + `llm.external_allowed`, retention dry-run deletes nothing (students 543→543), smoke **9/9**. **The next move is commercial, not technical: Discovery at a real school.**
 **How to run it:** see `RUNBOOK.md` (bring-up → bridge → 4 services → troubleshooting).
@@ -10,21 +10,11 @@
 
 ## 0. Quick start (next session — do this first)
 
-```powershell
-cd C:\Users\notti\OneDrive\Documents\Alchemist
+```bash
+make demo            # stack up + first sync cycle (no image rebuild)
+make test            # full suite (see Makefile); FX suite: python -u test_fixes.py
 
-# 1. Ensure Docker Desktop is running (docker info)
-docker compose up -d
-
-# 2. Verify
-docker ps --format "table {{.Names}}\t{{.Status}}"
-# Expect: msoe_postgres, msoe_neo4j, msoe_api, gibbon_db, gibbon_app — all Up/healthy
-
-# 3. MSOE smoke (run FROM docker network — host Python hits WinError 10048)
-docker run --rm --network msoe_default `
-  -v C:\Users\notti\OneDrive\Documents\Alchemist\test_api.py:/tmp/test_api.py `
-  -e BASE=http://msoe_api:8000 `
-  python:3.12-slim python -u /tmp/test_api.py
+# Manual equivalent (podman/docker): $(podman|docker) compose up -d ...
 
 # 4. URLs
 #   MSOE API docs : http://127.0.0.1:8000/docs

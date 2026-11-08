@@ -41,7 +41,11 @@ from connectors.base import (
 from connectors.csv_drop.field_maps import (
     COLUMN_CONTRACT,
     FILE_TO_ENTITY,
+    REGIONAL_DETECT_KEYS,
+    REGIONAL_ERP_PROFILES,
     STAMPED_COLUMNS,
+    detect_regional_profile,
+    normalise_regional_rows,
 )
 from connectors.state import StateStore, default_store
 
@@ -251,6 +255,34 @@ class CsvDropConnector(SourceConnector):
         self._store_kind = type(self.state_store).__name__
         self.rows_in_last_sync: dict[str, int] = {}
         self.watermark: Optional[str] = None
+        self.profile: Optional[str] = None
+
+    # -- regional ERP profile -------------------------------------------------
+
+    def _resolve_profile(self, headers: list[str],
+                         configured: Optional[str] = None) -> Optional[str]:
+        explicit = str(configured or self.config.get("profile") or "").strip().lower()
+        if explicit:
+            if explicit not in REGIONAL_ERP_PROFILES:
+                raise CsvDropError(
+                    f"unknown CSV profile '{explicit}' "
+                    f"(known: {sorted(REGIONAL_ERP_PROFILES)})")
+            return explicit
+        return detect_regional_profile(headers)
+
+    def _prepare_rows(self, entity: str, rows: list[dict[str, Any]],
+                      headers: list[str], filename: str
+                      ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Apply a regional header profile before contract validation."""
+        try:
+            profile = self._resolve_profile(headers)
+        except CsvDropError as exc:
+            return rows, [f"{filename}: {exc}"]
+        if profile is None:
+            return rows, []
+        self.profile = profile
+        mapped, _ = normalise_regional_rows(entity, rows, profile)
+        return mapped, []
 
     # -- directory (path only — never secret-bearing) -----------------------
 
@@ -270,9 +302,16 @@ class CsvDropConnector(SourceConnector):
         if payload.get("file") in FILE_TO_ENTITY and isinstance(payload.get("rows"), list):
             return True
         keys = set(payload.keys())
-        return bool({"source_student_id", "source_staff_id"} & keys) and \
-            bool({"attendance_date", "invoice_number", "first_name",
-                  "full_name", "leave_date"} & keys)
+        if {"source_student_id", "source_staff_id"} & keys:
+            return True
+        folded = {str(k).strip().lower().replace("_", " ") for k in keys}
+        regional_hits = sum(
+            1 for alias in REGIONAL_DETECT_KEYS
+            if " ".join(alias.lower().replace("_", " ").split()) in folded
+        )
+        if regional_hits >= 2:
+            return True
+        return False
 
     def pull(self, since: Optional[str] = None) -> CanonicalBatch:
         """Scan the drop directory once.  ``since`` is unused: the drop is a
@@ -368,15 +407,37 @@ class CsvDropConnector(SourceConnector):
         header = [h.strip() for h in (reader.fieldnames or []) if h is not None]
         if not header:
             return None, [f"{name}: empty or headerless file"]
-        missing = [c for c in required if c not in header]
-        if missing:
-            return None, [f"{name}: missing required column(s) {missing} "
-                          f"(contract requires: {list(required)})"]
-        errors: list[str] = []
-        for col in header:
-            if col not in known:
-                errors.append(f"{name}: column '{col}' ignored (not in the contract)")
         rows = [dict(r) for r in reader]
+        errors: list[str] = []
+        try:
+            profile = self._resolve_profile(header)
+        except CsvDropError as exc:
+            return None, [f"{name}: {exc}"]
+        translated_header = list(header)
+        if profile is not None:
+            rows, profile_errors = self._prepare_rows(entity, rows, header, name)
+            errors.extend(profile_errors)
+            probe_rows, _ = normalise_regional_rows(
+                entity, [{h: "x" for h in header}], profile)
+            translated_header = list(probe_rows[0].keys()) if probe_rows else []
+        missing = [c for c in required if c not in translated_header]
+        if missing:
+            return None, errors + [f"{name}: missing required column(s) {missing} "
+                                   f"(contract requires: {list(required)})"]
+        if profile is None:
+            for col in header:
+                if col not in known:
+                    errors.append(f"{name}: column '{col}' ignored (not in the contract)")
+        else:
+            aliases = REGIONAL_ERP_PROFILES[profile]["aliases"]
+            folded_headers = {
+                " ".join(str(h).strip().lower().replace("_", " ").split()): h
+                for h in header
+            }
+            for alias, original in folded_headers.items():
+                if alias not in aliases and original not in known:
+                    errors.append(f"{name}: column '{original}' ignored "
+                                  f"(not in profile '{profile}' or the contract)")
         return rows, errors
 
     @staticmethod
@@ -395,9 +456,13 @@ class CsvDropConnector(SourceConnector):
             row_errors: list[str] = []
             if payload.get("file") in FILE_TO_ENTITY and isinstance(payload.get("rows"), list):
                 entity = FILE_TO_ENTITY[str(payload["file"])]
+                raw_rows = [r for r in payload["rows"] if isinstance(r, dict)]
+                headers = list(raw_rows[0].keys()) if raw_rows else []
+                prepared, prep_errors = self._prepare_rows(
+                    entity, raw_rows, headers, str(payload["file"]))
+                row_errors.extend(prep_errors)
                 validated, errs = validate_rows(
-                    entity, [r for r in payload["rows"] if isinstance(r, dict)],
-                    filename=str(payload["file"]))
+                    entity, prepared, filename=str(payload["file"]))
                 row_errors.extend(errs)
                 batch = map_csv_files({entity: validated},
                                       school_id=self.school_id, source=self.dialect)
@@ -407,9 +472,13 @@ class CsvDropConnector(SourceConnector):
                 for entity in COLUMN_CONTRACT:
                     val = data.get(entity)
                     if isinstance(val, list):
+                        raw_rows = [r for r in val if isinstance(r, dict)]
+                        headers = list(raw_rows[0].keys()) if raw_rows else []
+                        prepared, prep_errors = self._prepare_rows(
+                            entity, raw_rows, headers, f"webhook:{entity}")
+                        row_errors.extend(prep_errors)
                         validated, errs = validate_rows(
-                            entity, [r for r in val if isinstance(r, dict)],
-                            filename=f"webhook:{entity}")
+                            entity, prepared, filename=f"webhook:{entity}")
                         files[entity] = validated
                         row_errors.extend(errs)
                 if not files:
@@ -431,6 +500,9 @@ class CsvDropConnector(SourceConnector):
         base["rows_in_last_sync"] = dict(self.rows_in_last_sync)
         base["state_store"] = self._store_kind
         base["watermark"] = self.watermark
+        base["supported_profiles"] = sorted(REGIONAL_ERP_PROFILES)
+        if self.profile:
+            base["profile"] = self.profile
         directory = self._directory()
         if directory:
             base["directory"] = directory  # path only — not secret-bearing

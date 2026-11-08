@@ -1,0 +1,45 @@
+ALCHEMIST — PROPRIETARY SOFTWARE LICENSE
+Copyright (c) 2026 Mir Inayath Ali. All Rights Reserved.
+
+This software, including all source code, documentation, schemas, prompts,
+policy content, fixtures and other materials authored for Alchemist
+(collectively, the "Software"), is proprietary and confidential. It is not
+open source. No license or right is granted except as expressly stated below.
+
+1. LIMITED EVALUATION LICENSE
+   The organisers and judges of the Create AI Agents Championship (Dubai
+   Chamber of Digital Economy) are hereby granted a limited, non-exclusive,
+   non-transferable, royalty-free license to access, run, reproduce and test
+   the Software solely for the purpose of judging, evaluating and verifying
+   the submission, and solely for the duration of that evaluation. This
+   license does not permit commercial use, redistribution, sublicensing,
+   modification for distribution, or any use beyond judging and testing.
+
+2. NO OTHER RIGHTS
+   Except for the limited evaluation license in Section 1, no person or entity
+   may copy, modify, distribute, publish, sublicense, sell, rent, reverse
+   engineer (except to the extent permitted by applicable law), or create
+   derivative works of the Software without the prior written permission of
+   the copyright holder. All rights not expressly granted are reserved.
+
+3. THIRD-PARTY AND VENDORED COMPONENTS
+   The `gibbon/` directory is an unmodified upstream submodule of
+   GibbonEdu/core, licensed separately under the GNU General Public License
+   version 3 (GPLv3), and is NOT covered by this proprietary license. It is
+   operated as a separate PHP/Apache service and is not linked into the
+   Alchemist core. See `VENDORED.md` for the full inventory and the
+   corresponding upstream license terms, which govern that component.
+
+   Other third-party dependencies remain under their respective licenses.
+
+4. NO WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   DEALINGS IN THE SOFTWARE.
+
+5. CONTACT
+   For licensing enquiries, contact the copyright holder, Mir Inayath Ali.

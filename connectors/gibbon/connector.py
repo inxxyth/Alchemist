@@ -306,7 +306,7 @@ class GibbonConnector(SourceConnector):
                     p.firstName AS first_name,
                     p.surname AS last_name,
                     CASE p.gender WHEN 'M' THEN 'M' WHEN 'F' THEN 'F' ELSE 'U' END AS gender,
-                    COALESCE(p.dob, '2015-01-01') AS date_of_birth,
+                    p.dob AS date_of_birth,
                     COALESCE(MAX(yg.sequenceNumber), 7) AS grade_level_raw,
                     '{_ORG_CURRICULUM}' AS curriculum_track,
                     '{_ORG_NAME}' AS school_name,
@@ -614,6 +614,42 @@ class GibbonConnector(SourceConnector):
             print(f"[gibbon] leave pull skipped: {exc}")
             return []
 
+    def fetch_sen_profiles(self, limit: int = 2000) -> list[dict[str, Any]]:
+        """Pull Individual Needs (SEN) rows from ``gibbonIN`` + descriptors (Episode 4.1)."""
+        sql = """
+            SELECT
+                i.gibbonPersonID AS source_student_id,
+                COALESCE(NULLIF(GROUP_CONCAT(DISTINCT d.name ORDER BY d.name SEPARATOR ', '), ''),
+                         'General Learning Support') AS sen_category,
+                COALESCE(MAX(CASE a.name
+                    WHEN 'High' THEN 3
+                    WHEN 'Medium' THEN 2
+                    WHEN 'Low' THEN 1
+                    ELSE NULL END), 1) AS tier,
+                COALESCE(NULLIF(i.strategies, ''), '') AS strategies,
+                COALESCE(NULLIF(i.targets, ''), '') AS targets,
+                COALESCE(NULLIF(i.notes, ''), '') AS notes
+            FROM gibbonIN i
+            LEFT JOIN gibbonINPersonDescriptor pd
+                   ON pd.gibbonPersonID = i.gibbonPersonID
+            LEFT JOIN gibbonINDescriptor d
+                   ON d.gibbonINDescriptorID = pd.gibbonINDescriptorID
+            LEFT JOIN gibbonAlertLevel a
+                   ON a.gibbonAlertLevelID = pd.gibbonAlertLevelID
+            WHERE i.gibbonPersonID IS NOT NULL
+            GROUP BY i.gibbonINID, i.gibbonPersonID, i.strategies, i.targets, i.notes
+            LIMIT %s
+        """
+        try:
+            with gibbon_conn() as conn:
+                with conn.cursor(pymysql.cursors.DictCursor) as cur:
+                    cur.execute(sql, (limit,))
+                    raw_rows = list(cur.fetchall())
+        except Exception as exc:
+            print(f"[gibbon] SEN pull skipped: {exc}")
+            return []
+        return map_gibbon_sen_rows(raw_rows, school_id=self.school_id)
+
     def fetch_person_status_maps(self) -> tuple[dict[str, bool], dict[str, bool]]:
         """Cheap change probe: ``({student_id: is_active}, {staff_id: is_active})``.
 
@@ -672,7 +708,7 @@ class GibbonConnector(SourceConnector):
                     p.firstName AS first_name,
                     p.surname AS last_name,
                     CASE p.gender WHEN 'M' THEN 'M' WHEN 'F' THEN 'F' ELSE 'U' END AS gender,
-                    COALESCE(p.dob, '2015-01-01') AS date_of_birth,
+                    p.dob AS date_of_birth,
                     COALESCE(MAX(yg.sequenceNumber), 7) AS grade_level_raw,
                     '{_ORG_CURRICULUM}' AS curriculum_track,
                     '{_ORG_NAME}' AS school_name,
@@ -875,6 +911,10 @@ class GibbonConnector(SourceConnector):
                     mapped = sis_adapter.map_staff(row, "gibbon", self.school_id)
                     if mapped.get("email"):
                         batch.staff.append(mapped)
+                if "students" in wanted or "sen_profiles" in wanted:
+                    sen_rows = self.fetch_sen_profiles()
+                    if sen_rows:
+                        batch.meta["sen_profiles"] = sen_rows
 
                 ids = [_as_id(r.get("source_student_id")) for r in students_raw] + \
                       [_as_id(r.get("source_staff_id")) for r in staff_raw]
@@ -1027,3 +1067,38 @@ class GibbonConnector(SourceConnector):
             base["status"] = "UNHEALTHY"
             base["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
         return base
+
+
+def map_gibbon_sen_rows(rows: list[dict[str, Any]],
+                        school_id: str = "default") -> list[dict[str, Any]]:
+    """Pure mapper turning ``gibbonIN`` + ``gibbonINPersonDescriptor`` rows into canonical SEN profiles."""
+    from datetime import date
+    out: list[dict[str, Any]] = []
+    for r in rows or []:
+        sid = _as_id(r.get("source_student_id") or r.get("gibbonPersonID") or "")
+        if not sid:
+            continue
+        tier_val = r.get("tier")
+        try:
+            tier = min(3, max(1, int(tier_val or 1)))
+        except (TypeError, ValueError):
+            tier = 1
+        accommodations = [
+            str(part).strip()
+            for part in (r.get("strategies"), r.get("targets"), r.get("notes"))
+            if part and str(part).strip()
+        ]
+        review = str(r.get("iep_review_date") or date.today().isoformat())[:10]
+        out.append({
+            "school_id": school_id,
+            "source_student_id": sid,
+            "sen_category": str(r.get("sen_category") or "General Learning Support")[:64],
+            "tier": tier,
+            "iep_review_date": review,
+            "individual_assistant_hours": float(r.get("individual_assistant_hours") or 0.0),
+            "accommodations": accommodations,
+            "attendance_exempt": bool(r.get("attendance_exempt", tier >= 3)),
+            "pass_sync_status": str(r.get("pass_sync_status") or "PENDING_PASS_SYNC"),
+        })
+    return out
+

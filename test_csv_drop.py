@@ -373,3 +373,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_csv_drop_suite():
+    """Pytest entrypoint for the script-style suite (also runnable directly)."""
+    assert main() == 0

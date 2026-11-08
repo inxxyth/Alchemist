@@ -40,7 +40,7 @@ If a service returns empty results, the pipe is dry — run the bridge first
 ## 1. Bring the stack up
 
 ```powershell
-cd C:\Users\notti\OneDrive\Documents\Alchemist
+cd Alchemist
 
 docker compose up -d
 docker ps --format "table {{.Names}}\t{{.Status}}"
@@ -62,7 +62,7 @@ All five should read `Up` / `healthy`.
 
 ```powershell
 docker run --rm --network msoe_default `
-  -v C:\Users\notti\OneDrive\Documents\Alchemist\test_api.py:/tmp/test_api.py `
+  -v ./test_api.py:/tmp/test_api.py `
   -e BASE=http://msoe_api:8000 `
   python:3.12-slim python -u /tmp/test_api.py
 ```
@@ -264,7 +264,7 @@ Smoke any time:
 
 ```powershell
 docker run --rm --network msoe_default `
-  -v C:\Users\notti\OneDrive\Documents\Alchemist\test_api.py:/tmp/test_api.py `
+  -v ./test_api.py:/tmp/test_api.py `
   -e BASE=http://msoe_api:8000 `
   python:3.12-slim python -u /tmp/test_api.py
 ```

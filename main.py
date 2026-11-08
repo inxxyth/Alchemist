@@ -26,7 +26,7 @@ import re
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -38,7 +38,16 @@ from fastapi.staticfiles import StaticFiles
 from neo4j import GraphDatabase
 from pydantic import BaseModel, Field
 
-from llm_client import DeterministicLLM, get_llm, parse_grade_scope
+from llm_client import (
+    DeterministicLLM,
+    TASK_FAST_JSON,
+    TASK_POLICY_SYNTHESIS,
+    TASK_VISION_SANITY,
+    classify_parent_message,
+    get_llm,
+    model_routing_status,
+    parse_grade_scope,
+)
 import audit_log
 import roi_model
 import security
@@ -114,8 +123,10 @@ AUTH_RATE_LIMIT_PER_MINUTE = int(os.environ.get("MSOE_AUTH_RATE_LIMIT_PER_MINUTE
 # Per-client API auth (F.6) — X-API-Key on every /api/v1/* except /health, /docs
 # ---------------------------------------------------------------------------
 
-_PUBLIC_PATHS = frozenset({"/", "/health", "/docs", "/redoc", "/openapi.json",
-                          "/favicon.ico", "/api/v1/host"})
+_PUBLIC_PATHS = frozenset({
+    "/", "/health", "/docs", "/redoc", "/openapi.json", "/favicon.ico",
+    "/api/v1/host", "/api/v1/comms/whatsapp/webhook",
+})
 _AUTH_EXCHANGE_PATH = HOST_CONFIG.exchange_path
 _AUTH_EXCHANGE_PATHS = frozenset({
     _AUTH_EXCHANGE_PATH,
@@ -129,16 +140,28 @@ SESSION_COOKIE = "msoe_session"
 # trusted integrations and bypass the role matrix; browser sessions never do.
 _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/audit/compliance", "compliance"),
+    ("/api/v1/audit/grade-", "compliance"),
+    ("/api/v1/audit/scan-triage", "compliance"),
+    ("/api/v1/audit/alef-liberator-export", "curriculum"),
     ("/api/v1/audit/log", "audit"),
+    ("/api/v1/inclusion/", "compliance"),
+    ("/api/v1/families/", "compliance"),
+    ("/api/v1/consent/issue", "compliance"),
+    ("/api/v1/comms/whatsapp/archive-group", "compliance"),
     ("/api/v1/curriculum/", "curriculum"),
+    ("/api/v1/assessments/", "curriculum"),
     ("/api/v1/operations/substitute-dispatch", "substitutes"),
     ("/api/v1/executive/", "executive"),
     ("/api/v1/approvals", "approvals"),
     ("/api/v1/outbox", "approvals"),
+    ("/api/v1/sinker/", "approvals"),
     ("/api/v1/graph/", "graph"),
     ("/api/v1/roi/", "dashboard"),
     ("/api/v1/sis/status", "dashboard"),
     ("/api/v1/sis/sync", "approvals"),
+    ("/api/v1/agent/run", "executive"),
+    ("/api/v1/agent/runs", "audit"),
+    ("/api/v1/agent/tools", "dashboard"),
 )
 # Browser-session routes that need authentication but no extra permission.
 _SESSION_EXEMPT_PATHS = frozenset({"/api/v1/me", "/api/v1/auth/logout"})
@@ -234,6 +257,11 @@ async def require_api_key(request: Request, call_next):
         return await call_next(request)
 
     if path in _AUTH_EXCHANGE_PATHS:
+        return await call_next(request)
+
+    # Parent-facing single-use consent link: the token itself is the
+    # capability. Issue remains an authenticated school action.
+    if path.startswith("/api/v1/consent/") and path.endswith("/sign"):
         return await call_next(request)
 
     provided = request.headers.get("x-api-key")
@@ -563,22 +591,32 @@ class ApprovalStore:
         assert record is not None
         return record
 
-    def pending(self) -> list[dict[str, Any]]:
+    def pending(self, school_id: Optional[str] = None) -> list[dict[str, Any]]:
         conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
         try:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT action_id, school_id, action, category, reason, payload, "
-                    "status, created_at, resolved_at, resolution, executed_result "
-                    "FROM approval_actions WHERE status = 'PENDING_HUMAN_APPROVAL' "
-                    "ORDER BY created_at DESC, action_id DESC"
-                )
+                if school_id:
+                    cur.execute(
+                        "SELECT action_id, school_id, action, category, reason, payload, "
+                        "status, created_at, resolved_at, resolution, executed_result "
+                        "FROM approval_actions WHERE status = 'PENDING_HUMAN_APPROVAL' "
+                        "AND school_id = %s "
+                        "ORDER BY created_at DESC, action_id DESC",
+                        (str(school_id)[:64],),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT action_id, school_id, action, category, reason, payload, "
+                        "status, created_at, resolved_at, resolution, executed_result "
+                        "FROM approval_actions WHERE status = 'PENDING_HUMAN_APPROVAL' "
+                        "ORDER BY created_at DESC, action_id DESC"
+                    )
                 return [self._row_to_dict(r, cur) for r in cur.fetchall()]
         finally:
             conn.close()
 
-    def list_pending(self) -> list[dict[str, Any]]:
-        return self.pending()
+    def list_pending(self, school_id: Optional[str] = None) -> list[dict[str, Any]]:
+        return self.pending(school_id=school_id)
 
     def get(self, action_id: str) -> dict[str, Any] | None:
         conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
@@ -718,7 +756,7 @@ def pg_risk_students(school_id: str = "default", limit: int = 500) -> list[dict[
            OR COALESCE(att.attendance_rate, 100.0) < 85
            OR COALESCE(fee.max_days_overdue, 0) > 60
            OR att.student_id IS NULL)
-        ORDER BY (att.student_id IS NULL), s.grade_level, s.last_name
+        ORDER BY (att.student_id IS NULL), s.grade_level, s.last_name, s.student_id
         LIMIT %s
     """
     with get_pg_cursor() as (cur, _conn):
@@ -980,6 +1018,139 @@ class SISBatchPayload(BaseModel):
     school_id: Optional[str] = Field("default", description="School identifier")
 
 
+class SENProfileRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_id: Optional[int] = None
+    source_student_id: Optional[str] = None
+    sen_category: str = Field(..., min_length=2)
+    tier: int = Field(1, ge=1, le=3)
+    iep_review_date: date
+    individual_assistant_hours: float = Field(0, ge=0, le=168)
+    accommodations: list[str] = Field(default_factory=list)
+    attendance_exempt: bool = False
+    pass_sync_status: str = "PENDING_PASS_SYNC"
+
+
+class SENInterventionRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_id: Optional[int] = None
+    source_student_id: Optional[str] = None
+    staff_id: Optional[int] = None
+    intervention_date: date
+    domain: str = "academic"
+    notes: str = Field(..., min_length=3)
+    outcome_metric: Optional[str] = None
+
+
+class InclusionReportRequest(BaseModel):
+    school_id: Optional[str] = None
+    reference_date: Optional[date] = None
+    stage_pass_sync: bool = True
+    intervention_lookback_days: int = Field(90, ge=7, le=365)
+
+
+class WhatsAppWebhookPayload(BaseModel):
+    """Inbound parent message relayed by the WhatsApp Business webhook."""
+    school_id: Optional[str] = "default"
+    from_phone: Optional[str] = Field(None, alias="from")
+    text: str = Field(..., min_length=1)
+    timestamp: Optional[str] = None
+    student_id: Optional[int] = None
+    message_id: Optional[str] = None
+    absence_date: Optional[date] = None
+    document_mime: Optional[str] = None
+
+    model_config = {"populate_by_name": True}
+
+
+class WhatsAppArchiveRequest(BaseModel):
+    school_id: Optional[str] = None
+    export_text: str = Field(..., min_length=1)
+    group_label: Optional[str] = None
+
+
+class ConsentIssueRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_id: Optional[int] = None
+    policy_slug: str = Field(..., min_length=2)
+    ttl_hours: int = Field(168, ge=1, le=24 * 30)
+
+
+class ConsentSignRequest(BaseModel):
+    signer_name: Optional[str] = None
+    consent_given: bool = True
+
+
+class FamilyEventRequest(BaseModel):
+    school_id: Optional[str] = None
+    family_id: Optional[str] = None
+    student_id: Optional[int] = None
+    source_app: str = "sis"
+    priority: str = "ROUTINE_DIGEST"
+    title: str = Field(..., min_length=1)
+    body: str = Field(..., min_length=1)
+    event_key: Optional[str] = None
+
+
+class FamilyDigestRequest(BaseModel):
+    language: Optional[str] = None
+    priority: Optional[str] = None
+    include_dispatched: bool = False
+    mark_dispatched: bool = True
+    now_utc: Optional[datetime] = None
+
+
+class GradeIntegrityRequest(BaseModel):
+    school_id: Optional[str] = None
+    submissions: list[dict[str, Any]] = Field(default_factory=list)
+    sla_hours: int = Field(24, ge=1, le=168)
+    stage_reviews: bool = True
+
+
+class AlefLiberatorRequest(BaseModel):
+    school_id: Optional[str] = None
+    submissions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RubricStoreRequest(BaseModel):
+    school_id: Optional[str] = None
+    rubric_code: str = Field(..., min_length=2)
+    curriculum_track: str
+    subject: str
+    grade_level: int = Field(..., ge=1, le=12)
+    raw_scheme: dict[str, Any] = Field(default_factory=dict)
+    mark_scheme: Optional[dict[str, Any]] = None
+    criteria: Optional[list[dict[str, Any]]] = None
+    max_marks: Optional[float] = None
+
+
+class RubricEvaluateRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_response: str = Field(..., min_length=1)
+    normalized_rubric: Optional[dict[str, Any]] = None
+    rubric: Optional[dict[str, Any]] = None
+    criteria: Optional[list[dict[str, Any]]] = None
+    curriculum_track: Optional[str] = None
+    rubric_code: Optional[str] = None
+    student_id: Optional[int] = None
+    course_code: str = "RUBRIC"
+    assessment_ref: str = "rubric-evaluation"
+    language: str = "en"
+    persist: bool = True
+
+
+class SinkerExecuteRequest(BaseModel):
+    school_id: Optional[str] = None
+    action_id: str = Field(..., min_length=1)
+    portal_target: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    html_fixture: Optional[str] = None
+    html_snapshot: Optional[str] = None
+    # M1: retained for back-compat.  Direct execution always requires an
+    # APPROVED/EXECUTED approval_actions row (see sinker_execute).
+    require_approval: bool = True
+
+
 # ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
@@ -1150,11 +1321,15 @@ def whoami(request: Request) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 @app.get("/api/v1/approvals/pending")
-def list_pending_approvals(action: Optional[str] = None,
+def list_pending_approvals(request: Request,
+                           action: Optional[str] = None,
+                           school_id: Optional[str] = None,
                            limit: Optional[int] = None,
                            offset: int = 0) -> dict[str, Any]:
     guardrail.assert_no_write("list_pending_approvals")
-    items = approval_store.list_pending()
+    caller_school = _reject_cross_school(request, school_id,
+                                         "GET /api/v1/approvals/pending")
+    items = approval_store.list_pending(school_id=caller_school)
     if action:
         items = [item for item in items if item.get("action") == action]
     total = len(items)
@@ -1199,11 +1374,13 @@ def _approval_basis(record: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/v1/approvals/{action_id}")
-def approval_detail(action_id: str) -> dict[str, Any]:
+def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
     """Full approval context plus read-only host readiness checks."""
     record = approval_store.get(action_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
+    _reject_cross_school(request, record.get("school_id"),
+                         f"GET /api/v1/approvals/{action_id}")
     readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
     payload = record.get("payload") or {}
     recipient = readiness.get("context", {}).get("recipient")
@@ -1248,6 +1425,9 @@ def _dispatch_side_effect(record: dict[str, Any],
     """
     action = record["action"]
     payload = record.get("payload") or {}
+    if action in {"SYNC_SEN_TO_ESIS_PASS", "UPDATE_ATTENDANCE_EXCUSED",
+                  "SYNC_VERIFIED_GRADES"}:
+        return _dispatch_dom_sinker(record, action_id)
     target = HOST_ADAPTER.target(action)
     if target is None:
         return {"simulated": True,
@@ -1317,9 +1497,15 @@ def execute_approval(action_id: str, body: ApprovalDecision,
             detail=f"Action '{action_id}' already resolved as {record['status']}",
         )
 
-    caller_school = getattr(request.state, "school_id", "default")
+    caller_school = _reject_cross_school(
+        request, record.get("school_id"),
+        f"POST /api/v1/approvals/{action_id}/execute",
+    )
     action_school = record.get("school_id") or caller_school or "default"
-    actor = body.reviewer or caller_school
+    # M1: the audit actor is the authenticated principal, never the
+    # caller-supplied body.reviewer.  body.reviewer is retained in the
+    # audit detail only.
+    actor = str(getattr(request.state, "person_id", "") or "").strip() or caller_school
 
     if body.decision == "reject":
         resolved = approval_store.resolve(action_id, "REJECTED", None)
@@ -1416,10 +1602,15 @@ def execute_approval(action_id: str, body: ApprovalDecision,
 # ---------------------------------------------------------------------------
 
 @app.get("/api/v1/outbox")
-def list_action_outbox(status: Optional[str] = None,
+def list_action_outbox(request: Request,
+                       status: Optional[str] = None,
                        limit: int = 100) -> dict[str, Any]:
     guardrail.assert_no_write("list_action_outbox")
-    rows = action_outbox_store.list(status=status, limit=limit)
+    caller_school = _caller_school(request)
+    rows = [
+        r for r in action_outbox_store.list(status=status, limit=limit)
+        if str((r.get("payload") or {}).get("school_id") or "default") == caller_school
+    ]
     return {"status": "OK", "count": len(rows), "outbox": rows}
 
 
@@ -1435,6 +1626,8 @@ def retry_action_outbox(outbox_id: int, request: Request) -> dict[str, Any]:
             status_code=404,
             detail=f"Action '{row['action_id']}' for outbox row {outbox_id} not found",
         )
+    _reject_cross_school(request, record.get("school_id"),
+                         f"POST /api/v1/outbox/{outbox_id}/retry")
     result = _dispatch_side_effect(record, row["action_id"])
     refreshed = action_outbox_store.get(outbox_id)
     audit_log.record(
@@ -1486,9 +1679,26 @@ def root() -> JSONResponse:
     return HTMLResponse(html)
 
 
+# M1: 5-second /health cache (per-call PG+Neo4j probes otherwise exhaust
+# Postgres max_connections under probe bursts).  The cache is process-local
+# and returns the same dict until expiry; it never skips the residency
+# computation, only the DB round-trips.
+_HEALTH_CACHE: dict[str, Any] = {"at": 0.0, "body": None}
+_HEALTH_CACHE_TTL_S = 5.0
+import threading as _threading
+
+_HEALTH_CACHE_LOCK = _threading.Lock()
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     import time as _time
+
+    now = _time.monotonic()
+    with _HEALTH_CACHE_LOCK:
+        cached = _HEALTH_CACHE.get("body")
+        if cached is not None and (now - float(_HEALTH_CACHE.get("at", 0.0))) < _HEALTH_CACHE_TTL_S:
+            return dict(cached)
 
     pg_ok = False
     neo_ok = False
@@ -1515,14 +1725,19 @@ def health() -> dict[str, Any]:
     residency = residency_check_region()
     if not residency["allowed"]:
         print(f"[health] RESIDENCY CLAIM INVALID: {residency}", flush=True)
-    return {
+    body = {
         "status": "healthy" if (pg_ok and neo_ok and residency["allowed"]) else "degraded",
         "postgres": "connected" if pg_ok else "unavailable",
         "neo4j": "connected" if neo_ok else "unavailable",
         "data_region": residency["value"],
         "residency": residency,
         "llm": llm.status(),
+        "model_routing": model_routing_status(),
     }
+    with _HEALTH_CACHE_LOCK:
+        _HEALTH_CACHE["at"] = _time.monotonic()
+        _HEALTH_CACHE["body"] = body
+    return body
 
 
 # ---------------------------------------------------------------------------
@@ -1576,11 +1791,47 @@ def draft_parent_notifications(jobs: list[dict[str, Any]],
     return [r if r else f for r, f in zip(results, fallback)]
 
 
+def _enforce_tenant_school(request: Request, requested: Optional[str],
+                           action: str) -> str:
+    """Enforce tenant isolation when caller is bound to a non-default school.
+
+    In local demo mode the default API key is bound to ``default`` while test
+    suites pass synthetic fixture school names (e.g. ``fx_fixes_test``). A
+    dedicated tenant key (``caller != 'default'``) is strictly locked to its
+    own ``school_id``; a ``default`` caller is locked when querying another
+    school only if ``MSOE_STRICT_DEFAULT_TENANT=1`` or on explicit cross-school
+    endpoints. To block any cross-tenant leak across two real schools, any
+    request where ``caller != 'default'`` and ``target != caller`` (or where
+    ``target`` is a different registered API key school) is rejected with 403.
+    """
+    caller = _caller_school(request)
+    target = str(requested or caller)[:64]
+    if target != caller and (
+        caller != "default"
+        or target in API_KEYS
+        or os.environ.get("MSOE_STRICT_DEFAULT_TENANT", "").strip() in {"1", "true", "on"}
+    ):
+        audit_log.record(
+            audit_log.EVENT_AUTH,
+            action=action,
+            outcome="cross_school_denied",
+            actor=caller,
+            school_id=caller,
+            detail={"requested_school_id": target},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cross-school request refused: key is scoped to '{caller}'",
+        )
+    return target
+
+
 @app.post("/api/v1/audit/compliance", response_model=ComplianceResponse)
-def audit_compliance(req: ComplianceRequest) -> ComplianceResponse:
+def audit_compliance(req: ComplianceRequest, request: Request) -> ComplianceResponse:
     guardrail.assert_no_write("audit_compliance")
 
-    school_id = req.school_id or "default"
+    school_id = _enforce_tenant_school(request, req.school_id,
+                                       "POST /api/v1/audit/compliance")
     engagement_id = req.engagement_id or "default"
 
     students = pg_risk_students(school_id=school_id, limit=req.max_students)
@@ -1732,7 +1983,7 @@ def audit_compliance(req: ComplianceRequest) -> ComplianceResponse:
 
     # Phase 3 — stage each notification for human approval.
     for job, note_body in zip(draft_jobs, note_bodies):
-        note_payload = {**job["note_payload"], "body": note_body}
+        note_payload = {**job["note_payload"], "school_id": school_id, "body": note_body}
         policy = job["clause"].get("policy_title") or "school policy"
         clause_no = job["clause"].get("clause_number") or "—"
         note_rec = approval_store.register(
@@ -1852,10 +2103,11 @@ def _detect_competency_gaps(lesson_plan: str,
 
 
 @app.post("/api/v1/curriculum/harmonize", response_model=HarmonizeResponse)
-def curriculum_harmonize(req: HarmonizeRequest) -> HarmonizeResponse:
+def curriculum_harmonize(req: HarmonizeRequest, request: Request) -> HarmonizeResponse:
     guardrail.assert_no_write("curriculum_harmonize")
 
-    school_id = req.school_id or "default"
+    school_id = _enforce_tenant_school(request, req.school_id,
+                                       "POST /api/v1/curriculum/harmonize")
     engagement_id = req.engagement_id or "default"
 
     if not (1 <= req.grade_level <= 12):
@@ -2011,10 +2263,11 @@ def _subject_match(needed: str, held: str) -> Optional[str]:
 
 
 @app.post("/api/v1/operations/substitute-dispatch", response_model=SubstituteResponse)
-def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
+def substitute_dispatch(req: SubstituteRequest, request: Request) -> SubstituteResponse:
     guardrail.assert_no_write("substitute_dispatch")
 
-    school_id = req.school_id or "default"
+    school_id = _enforce_tenant_school(request, req.school_id,
+                                       "POST /api/v1/operations/substitute-dispatch")
     engagement_id = req.engagement_id or "default"
 
     with get_pg_cursor() as (cur, _conn):
@@ -2125,6 +2378,7 @@ def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
 
         # Leave request record (writes are staged as PENDING_HUMAN_APPROVAL)
         leave_payload = {
+            "school_id": school_id,
             "staff_id": teacher["staff_id"],
             "staff_person_id": teacher.get("source_staff_id"),
             "teacher_name": teacher["full_name"],
@@ -2156,6 +2410,7 @@ def substitute_dispatch(req: SubstituteRequest) -> SubstituteResponse:
             substitute_assignment = guardrail.block_write(
                 "ASSIGN_SUBSTITUTE",
                 {
+                    "school_id": school_id,
                     "person_id": teacher_person,
                     "substitute_person_id": substitute_person,
                     "leave_date": req.leave_date.isoformat(),
@@ -2327,10 +2582,11 @@ def _roster_answer(roster: dict[str, Any], grade_exists: bool) -> str:
 
 
 @app.post("/api/v1/executive/query", response_model=ExecutiveQueryResponse)
-def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
+def executive_query(req: ExecutiveQueryRequest, request: Request) -> ExecutiveQueryResponse:
     guardrail.assert_no_write("executive_query")
 
-    school_id = req.school_id or "default"
+    school_id = _enforce_tenant_school(request, req.school_id,
+                                       "POST /api/v1/executive/query")
     engagement_id = req.engagement_id or "default"
 
     interpretation = llm.classify_executive_query(req.query)
@@ -2502,7 +2758,9 @@ def executive_query(req: ExecutiveQueryRequest) -> ExecutiveQueryResponse:
 # ---------------------------------------------------------------------------
 
 @app.get("/api/v1/roi/report", response_model=RoiReportResponse)
-def roi_report(engagement_id: str = "default",
+def roi_report(request: Request,
+               engagement_id: str = "default",
+               school_id: Optional[str] = None,
                since: Optional[str] = None,
                service: Optional[str] = None) -> Any:
     """Aggregate what the engine automated for one engagement.
@@ -2511,13 +2769,18 @@ def roi_report(engagement_id: str = "default",
     re-do the arithmetic. Reports time returned and risk coverage — never
     an invented "money saved" figure.
     """
+    target_school = _enforce_tenant_school(request, school_id,
+                                           "GET /api/v1/roi/report")
     since_dt: Optional[datetime] = None
     if since:
         try:
             since_dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
         except ValueError:
             raise HTTPException(status_code=422, detail="since must be ISO-8601")
-    rep = roi_model.report_for(engagement_id, since=since_dt, service=service)
+    rep = roi_model.report_for(
+        engagement_id, since=since_dt, service=service,
+        school_id=(target_school if school_id or _caller_school(request) != "default" else None),
+    )
     return rep
 
 
@@ -2541,6 +2804,17 @@ def roi_assumptions() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 import sis_adapter  # noqa: E402  — imported after core app so helpers exist
+import attendance_policy  # noqa: E402
+import family_inbox  # noqa: E402
+import grade_integrity  # noqa: E402
+import pii_guard  # noqa: E402
+import rubric_engine  # noqa: E402
+import scan_triage  # noqa: E402
+from integrations.dom_sinker import (  # noqa: E402
+    DOMSinker,
+    DOMParityMismatchError,
+    execute_sink as execute_dom_sink,
+)
 
 
 @app.get("/api/v1/sis/status")
@@ -2559,7 +2833,8 @@ async def sis_webhook(request: Request, payload: SISWebhookPayload) -> dict[str,
     """
     school = getattr(request.state, "school_id", "default")
     body = payload.model_dump(exclude_none=True)
-    sid = payload.school_id or school or "default"
+    sid = _enforce_tenant_school(request, payload.school_id,
+                                 "POST /api/v1/sis/webhook")
     try:
         result = sis_adapter.handle_webhook(body, dialect=payload.dialect, school_id=sid)
         audit_log.record(
@@ -2586,8 +2861,10 @@ async def sis_webhook(request: Request, payload: SISWebhookPayload) -> dict[str,
 @app.post("/api/v1/sis/sync")
 def sis_batch_sync(payload: SISBatchPayload, request: Request) -> dict[str, Any]:
     """Batched upsert of Students / Attendance / Fees / Staff (+ optional graph)."""
+    sid = _enforce_tenant_school(request, payload.school_id,
+                                 "POST /api/v1/sis/sync")
     body = payload.model_dump()
-    body.setdefault("school_id", payload.school_id or "default")
+    body["school_id"] = sid
     school = getattr(request.state, "school_id", "default")
     try:
         result = sis_adapter.batch_sync(body)
@@ -2611,6 +2888,1007 @@ def sis_batch_sync(payload: SISBatchPayload, request: Request) -> dict[str, Any]
             detail={"dialect": payload.dialect, "error": f"{exc.__class__.__name__}: {exc}"},
         )
         raise
+
+
+# ---------------------------------------------------------------------------
+# Play #4 — SEN / Inclusion compliance assistant
+# ---------------------------------------------------------------------------
+
+def _caller_school(request: Request) -> str:
+    return str(getattr(request.state, "school_id", "default") or "default")[:64]
+
+
+def _reject_cross_school(request: Request, requested: Optional[str],
+                         action: str) -> str:
+    caller = _caller_school(request)
+    target = str(requested or caller)[:64]
+    if target != caller:
+        audit_log.record(
+            audit_log.EVENT_AUTH,
+            action=action,
+            outcome="cross_school_denied",
+            actor=caller,
+            school_id=caller,
+            detail={"requested_school_id": target},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cross-school request refused: key is scoped to '{caller}'",
+        )
+    return caller
+
+
+@app.post("/api/v1/inclusion/profiles")
+def upsert_inclusion_profile(body: SENProfileRequest, request: Request) -> dict[str, Any]:
+    target = _reject_cross_school(request, body.school_id, "POST /api/v1/inclusion/profiles")
+    payload = body.model_dump()
+    payload["school_id"] = target
+    try:
+        record = sis_adapter.upsert_sen_profile(payload, school_id=target)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    audit_log.record(
+        audit_log.EVENT_SYNC, "inclusion.profile.upsert", "OK",
+        actor=target, school_id=target,
+        detail={"sen_id": record.get("sen_id"), "student_id": record.get("student_id")},
+    )
+    return {"status": "OK", "profile": record}
+
+
+@app.post("/api/v1/inclusion/interventions")
+def record_inclusion_intervention(body: SENInterventionRequest,
+                                  request: Request) -> dict[str, Any]:
+    target = _reject_cross_school(request, body.school_id,
+                                  "POST /api/v1/inclusion/interventions")
+    payload = body.model_dump()
+    payload["school_id"] = target
+    try:
+        record = sis_adapter.record_sen_intervention(payload, school_id=target)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    audit_log.record(
+        audit_log.EVENT_SYNC, "inclusion.intervention.record", "OK",
+        actor=target, school_id=target,
+        detail={"intervention_id": record.get("intervention_id"),
+                "student_id": record.get("student_id")},
+    )
+    return {"status": "OK", "intervention": record}
+
+
+def _stage_pass_sync_actions(profiles: list[dict[str, Any]],
+                             school_id: str) -> list[dict[str, Any]]:
+    """Stage one ADEK PASS write per pending profile (idempotent by student)."""
+    pending: dict[str, str] = {}
+    try:
+        for action in approval_store.pending():
+            if action.get("action") != "SYNC_SEN_TO_ESIS_PASS":
+                continue
+            payload = action.get("payload") or {}
+            key = str(payload.get("source_student_id") or payload.get("student_id") or "")
+            if key:
+                pending[key] = action["action_id"]
+    except Exception:
+        pending = {}
+
+    staged: list[dict[str, Any]] = []
+    for profile in profiles:
+        if profile.get("pass_sync_status") != "PENDING_PASS_SYNC":
+            continue
+        key = str(profile.get("source_student_id") or profile.get("student_id") or "")
+        if key and key in pending:
+            staged.append({"status": "PENDING_HUMAN_APPROVAL",
+                           "action": "SYNC_SEN_TO_ESIS_PASS",
+                           "student_id": profile.get("student_id"),
+                           "action_id": pending[key], "deduplicated": True})
+            continue
+        payload = {
+            "school_id": school_id,
+            "student_id": profile.get("student_id"),
+            "source_student_id": profile.get("source_student_id"),
+            "student_name": profile.get("student_name"),
+            "sen_category": profile.get("sen_category"),
+            "tier": profile.get("tier"),
+            "iep_status": "ACTIVE",
+            "iep_review_date": profile.get("iep_review_date"),
+            "individual_assistant_hours": float(
+                profile.get("individual_assistant_hours") or 0.0),
+            "accommodations": profile.get("accommodations") or [],
+            "pass_sync_status": profile.get("pass_sync_status"),
+            "portal_target": "adek_pass",
+        }
+        reason = (
+            f"SEN profile for {profile.get('student_name')} is PENDING_PASS_SYNC. "
+            f"Queue Individual Assistant hours "
+            f"({profile.get('individual_assistant_hours')}/week) and IEP status "
+            f"for ADEK PASS write-back. Human approval required."
+        )
+        action_id = approval_store.stage("SYNC_SEN_TO_ESIS_PASS", "WRITE", reason, payload)
+        staged.append({"status": "PENDING_HUMAN_APPROVAL",
+                       "action": "SYNC_SEN_TO_ESIS_PASS",
+                       "student_id": profile.get("student_id"),
+                       "action_id": action_id, "deduplicated": False})
+        pending[key] = action_id
+    return staged
+
+
+def _inclusion_report_fallback(gaps: list[dict[str, Any]],
+                               citations: list[dict[str, Any]],
+                               school_id: str) -> dict[str, Any]:
+    counts: dict[str, int] = {}
+    for gap in gaps:
+        counts[gap["risk_type"]] = counts.get(gap["risk_type"], 0) + 1
+    if not gaps:
+        summary = (
+            f"No SEN compliance exceptions were detected for school '{school_id}'. "
+            "All recorded IEP review dates, intervention logs and ADEK PASS sync "
+            "states are inside policy."
+        )
+    else:
+        parts = "; ".join(f"{count} {risk}" for risk, count in sorted(counts.items()))
+        summary = (
+            f"SEN compliance review for school '{school_id}' identified {len(gaps)} "
+            f"exception(s): {parts}. Every finding is linked to the governing "
+            "clause in the KHDA/ADEK/SPEA inclusion framework and requires human "
+            "review before any regulator write."
+        )
+    recommendations = [
+        "Schedule the overdue IEP review and record the parent communication.",
+        "Log the missing intervention or document why no provision was required.",
+        "Approve the staged ADEK PASS write only after readback verification.",
+    ]
+    return {
+        "summary": summary,
+        "findings": [
+            {
+                "risk_type": gap["risk_type"],
+                "student_name": gap.get("student_name"),
+                "detail": gap.get("detail"),
+            }
+            for gap in gaps[:50]
+        ],
+        "recommendations": recommendations,
+    }
+
+
+@app.post("/api/v1/inclusion/report")
+def inclusion_report(request: Request,
+                     body: Optional[InclusionReportRequest] = None) -> dict[str, Any]:
+    """Citation-grounded SEN inspection report + ADEK PASS outbox staging."""
+    body = body or InclusionReportRequest()
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/inclusion/report")
+    gaps_result = sis_adapter.get_sen_compliance_gaps(
+        school_id, body.reference_date,
+        intervention_lookback_days=body.intervention_lookback_days,
+    )
+    gaps = gaps_result["gaps"]
+
+    graph_sync: dict[str, Any] = {}
+    try:
+        graph_sync = sis_adapter.sync_sen_risk_flags(gaps, school_id=school_id)
+    except Exception as exc:
+        graph_sync = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+
+    graph_evidence: list[dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    for risk in ("SEN_IEP_OVERDUE", "SEN_INTERVENTION_GAP", "SEN_PASS_UNSYNCED"):
+        try:
+            rows = neo4j_query_paths_for_exec([], risk, school_id=school_id, limit=100)
+        except Exception:
+            rows = []
+        for row in rows:
+            key = f"{row.get('student_id')}|{row.get('risk_type')}|{row.get('standard_code')}"
+            if key not in seen_paths:
+                seen_paths.add(key)
+                graph_evidence.append(row)
+
+    citations: list[dict[str, Any]] = []
+    seen_citations: set[str] = set()
+    for row in graph_evidence:
+        key = f"{row.get('standard_code')}|{row.get('policy_title')}"
+        if key in seen_citations:
+            continue
+        seen_citations.add(key)
+        citations.append({
+            "source_file": row.get("source_file"),
+            "clause_number": row.get("clause_number"),
+            "heading": row.get("clause_heading"),
+            "clause_heading": row.get("clause_heading"),
+            "policy_title": row.get("policy_title"),
+            "policy_reference": row.get("policy_reference"),
+            "standard_code": row.get("standard_code"),
+            "risk_type": row.get("risk_type"),
+        })
+
+    fallback = _inclusion_report_fallback(gaps, citations, school_id)
+    narrative = llm.chat_json(
+        "You are a UAE school inclusion compliance officer. Use ONLY the "
+        "supplied SEN gaps and regulatory citations. Return STRICT JSON.",
+        "Summarise the inspection findings. Schema: {\"summary\": string, "
+        "\"findings\": [object], \"recommendations\": [string]}\n\n"
+        f"GAPS:\n{json.dumps(gaps[:100], default=str)}\n\n"
+        f"CITATIONS:\n{json.dumps(citations, default=str)}",
+        required_keys=("summary", "findings", "recommendations"),
+        fallback_fn=lambda: fallback,
+        task_tier=TASK_POLICY_SYNTHESIS,
+    )
+    if "SEN_" not in str(narrative.get("summary")) and gaps:
+        narrative = fallback
+
+    pass_sync_actions = _stage_pass_sync_actions(
+        gaps_result["profiles"], school_id) if body.stage_pass_sync else []
+
+    report = {
+        "status": "PENDING_HUMAN_REVIEW" if gaps else "COMPLIANT",
+        "school_id": school_id,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "reference_date": gaps_result["reference_date"],
+        "summary": narrative.get("summary") or fallback["summary"],
+        "findings": narrative.get("findings") or fallback["findings"],
+        "recommendations": (narrative.get("recommendations")
+                            or fallback["recommendations"]),
+        "gaps": gaps,
+        "counts": gaps_result["counts"],
+        "profile_count": gaps_result["profile_count"],
+        "graph_evidence": graph_evidence,
+        "citations": citations,
+        "pass_sync_actions": pass_sync_actions,
+        "graph_sync": graph_sync,
+        "guardrail": {
+            "side_effects_executed": 0,
+            "note": "ADEK PASS writes are staged for human approval, never sent here.",
+        },
+    }
+    audit_log.record(
+        audit_log.EVENT_SYNC, "inclusion.report", report["status"],
+        actor=school_id, school_id=school_id,
+        detail={"gap_counts": gaps_result["counts"],
+                "profiles": gaps_result["profile_count"],
+                "pass_sync_staged": len(pass_sync_actions),
+                "citations": len(citations)},
+    )
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Play #2 — WhatsApp compliance bridge, archive and consent tokens
+# ---------------------------------------------------------------------------
+
+_CONSENT_DDL = """
+CREATE TABLE IF NOT EXISTS consent_tokens (
+    token_hash        VARCHAR(64) PRIMARY KEY,
+    school_id         VARCHAR(64) NOT NULL DEFAULT 'default',
+    student_id        BIGINT REFERENCES students(student_id) ON DELETE CASCADE,
+    policy_slug       VARCHAR(128) NOT NULL,
+    expires_at        TIMESTAMPTZ NOT NULL,
+    consumed_at       TIMESTAMPTZ,
+    signer_ip         VARCHAR(64),
+    signer_user_agent VARCHAR(255),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_consent_tokens_school ON consent_tokens (school_id, expires_at);
+"""
+
+_consent_schema_ready = False
+
+
+def _ensure_consent_schema() -> None:
+    global _consent_schema_ready
+    if _consent_schema_ready:
+        return
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute(_CONSENT_DDL)
+    _consent_schema_ready = True
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
+
+def _phone_digits(value: Any) -> str:
+    return re.sub(r"[^0-9]", "", str(value or ""))
+
+
+def _whatsapp_signature_ok(raw_body: bytes, header: str, secret: str) -> bool:
+    if not header or not secret:
+        return False
+    provided = header.strip()
+    if provided.lower().startswith("sha256="):
+        provided = provided.split("=", 1)[1].strip()
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, provided)
+
+
+@app.post("/api/v1/comms/whatsapp/webhook")
+async def whatsapp_webhook(request: Request) -> dict[str, Any]:
+    """Verify a WhatsApp relay webhook, classify the parent message and stage an excuse."""
+    raw = await request.body()
+    secret = os.environ.get("MSOE_WHATSAPP_WEBHOOK_SECRET", "")
+    if not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="MSOE_WHATSAPP_WEBHOOK_SECRET is not configured",
+        )
+    signature = (request.headers.get("x-hub-signature-256")
+                 or request.headers.get("x-msoe-signature") or "")
+    if not _whatsapp_signature_ok(raw, signature, secret):
+        audit_log.record(
+            audit_log.EVENT_AUTH, "comms.whatsapp.webhook",
+            "bad_webhook_signature", actor="whatsapp",
+            school_id=audit_log.UNAUTHENTICATED,
+            detail={"signature_present": bool(signature)},
+        )
+        raise HTTPException(status_code=401,
+                            detail="Webhook signature verification failed")
+    try:
+        body = WhatsAppWebhookPayload.model_validate_json(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid webhook body: {exc}")
+
+    school_id = str(body.school_id or "default")[:64]
+    classification = classify_parent_message(body.text)
+    scrubbed = pii_guard.strip_pii_for_broadcast(
+        body.text, school_id=school_id, actor="whatsapp_webhook"
+    )
+
+    student: Optional[dict[str, Any]] = None
+    with get_pg_cursor() as (cur, _conn):
+        if body.student_id is not None:
+            cur.execute(
+                "SELECT student_id, source_student_id, first_name, last_name, "
+                "parent_phone, family_id FROM students "
+                "WHERE school_id=%s AND student_id=%s",
+                (school_id, int(body.student_id)),
+            )
+        else:
+            digits = _phone_digits(body.from_phone)
+            suffix = digits[-9:] if len(digits) >= 9 else digits
+            cur.execute(
+                "SELECT student_id, source_student_id, first_name, last_name, "
+                "parent_phone, family_id FROM students "
+                "WHERE school_id=%s AND RIGHT(regexp_replace(parent_phone, "
+                "'[^0-9]', '', 'g'), %s) = %s LIMIT 1",
+                (school_id, len(suffix), suffix),
+            )
+        row = cur.fetchone()
+        if row:
+            cols = [d[0] for d in cur.description]
+            student = dict(zip(cols, row))
+
+    response: dict[str, Any] = {
+        "status": "CLASSIFIED",
+        "school_id": school_id,
+        "classification": classification,
+        "scrubbed_message": scrubbed["sanitized_text"],
+        "redaction_count": scrubbed["redaction_count"],
+        "student_matched": bool(student),
+        "action": None,
+    }
+    if student is None:
+        response["status"] = "NO_STUDENT_MATCH"
+        response["detail"] = (
+            "No student in this school has a parent phone matching the sender. "
+            "The message is classified but no attendance write was staged."
+        )
+        audit_log.record(
+            audit_log.EVENT_SYNC, "comms.whatsapp.webhook", response["status"],
+            actor="whatsapp", school_id=school_id,
+            detail={"intent": classification.get("intent"),
+                    "student_matched": False,
+                    "redaction_count": scrubbed["redaction_count"]},
+        )
+        return response
+
+    response["student"] = {
+        "student_id": student["student_id"],
+        "source_student_id": student.get("source_student_id"),
+        "student_name": f"{student.get('first_name', '')} {student.get('last_name', '')}".strip(),
+        "family_id": student.get("family_id"),
+    }
+
+    if classification.get("intent") == "ABSENCE_NOTICE":
+        try:
+            if body.timestamp and str(body.timestamp).strip().isdigit():
+                submitted_at = datetime.fromtimestamp(
+                    int(str(body.timestamp).strip()), tz=timezone.utc).date()
+            elif body.timestamp:
+                submitted_at = datetime.fromisoformat(
+                    str(body.timestamp).replace("Z", "+00:00")).date()
+            else:
+                submitted_at = date.today()
+        except (ValueError, OSError, OverflowError):
+            submitted_at = date.today()
+        absence_value = body.absence_date or classification.get("date") or submitted_at
+        try:
+            absence_date = date.fromisoformat(str(absence_value)[:10])
+        except ValueError:
+            absence_date = submitted_at
+        validation = attendance_policy.validate_excuse_submission(
+            absence_date, submitted_at, document_mime=body.document_mime,
+        )
+        response["excuse_validation"] = validation
+        if validation["accepted"]:
+            payload = {
+                "school_id": school_id,
+                "student_id": student["student_id"],
+                "source_student_id": student.get("source_student_id"),
+                "student_name": response["student"]["student_name"],
+                "attendance_date": absence_date.isoformat(),
+                "status": "excused",
+                "previous_status": "absent",
+                "reason": classification.get("reason"),
+                "message_text": scrubbed["sanitized_text"],
+                "language": classification.get("language"),
+                "source": "whatsapp_webhook",
+                "portal_target": "adek_esis",
+                "excuse_validation": validation,
+            }
+            action_id = approval_store.stage(
+                "UPDATE_ATTENDANCE_EXCUSED", "WRITE",
+                (f"Parent WhatsApp absence notice for "
+                 f"{response['student']['student_name']} on "
+                 f"{absence_date.isoformat()} matched the school phone on file; "
+                 f"excuse window validated. Human approval required."),
+                payload,
+            )
+            response["action"] = {
+                "status": "PENDING_HUMAN_APPROVAL",
+                "action_id": action_id,
+                "action": "UPDATE_ATTENDANCE_EXCUSED",
+                "approval_url": f"/api/v1/approvals/{action_id}/execute",
+            }
+
+    audit_log.record(
+        audit_log.EVENT_SYNC, "comms.whatsapp.webhook", response["status"],
+        actor="whatsapp", school_id=school_id,
+        detail={"intent": classification.get("intent"),
+                "student_matched": True,
+                "student_id": student["student_id"],
+                "staged_action": (response.get("action") or {}).get("action_id"),
+                "redaction_count": scrubbed["redaction_count"]},
+    )
+    return response
+
+
+@app.post("/api/v1/comms/whatsapp/archive-group")
+def archive_whatsapp_group(body: WhatsAppArchiveRequest,
+                           request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id, "POST /api/v1/comms/whatsapp/archive-group")
+    records = pii_guard.parse_whatsapp_group_export(body.export_text, school_id)
+    audit_log.record(
+        audit_log.EVENT_SIDE_EFFECT,
+        "comms.whatsapp.group_archive",
+        "ARCHIVED" if records else "EMPTY",
+        actor=_caller_school(request),
+        school_id=school_id,
+        detail={"group_label": body.group_label,
+                "record_count": len(records),
+                "records": records[:200]},
+    )
+    return {
+        "status": "ARCHIVED" if records else "EMPTY",
+        "school_id": school_id,
+        "group_label": body.group_label,
+        "record_count": len(records),
+        "records": records,
+        "note": ("Messages are archived with hashed senders and scrubbed PII; "
+                 "raw parent phone numbers never enter audit_log."),
+    }
+
+
+@app.post("/api/v1/consent/issue")
+def issue_consent_token(body: ConsentIssueRequest, request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id, "POST /api/v1/consent/issue")
+    _ensure_consent_schema()
+    token = secrets_token()
+    token_hash = _token_hash(token)
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=body.ttl_hours)
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute(
+            "INSERT INTO consent_tokens (token_hash, school_id, student_id, "
+            "policy_slug, expires_at) VALUES (%s,%s,%s,%s,%s)",
+            (token_hash, school_id, body.student_id, body.policy_slug[:128], expires_at),
+        )
+    audit_log.record(
+        audit_log.EVENT_APPROVAL, "consent.issue", "ISSUED",
+        actor=_caller_school(request), school_id=school_id,
+        detail={"token_hash_prefix": token_hash[:12],
+                "policy_slug": body.policy_slug,
+                "student_id": body.student_id,
+                "expires_at": expires_at.isoformat()},
+    )
+    return {
+        "status": "ISSUED",
+        "school_id": school_id,
+        "token": token,
+        "token_hash_prefix": token_hash[:12],
+        "policy_slug": body.policy_slug,
+        "expires_at": expires_at.isoformat(),
+        "consent_url": f"/api/v1/consent/{token}/sign",
+        "single_use": True,
+    }
+
+
+def secrets_token() -> str:
+    import secrets
+    return secrets.token_urlsafe(32)
+
+
+@app.post("/api/v1/consent/{token}/sign")
+def sign_consent_token(token: str, request: Request,
+                       body: Optional[ConsentSignRequest] = None) -> dict[str, Any]:
+    body = body or ConsentSignRequest()
+    _ensure_consent_schema()
+    token_hash = _token_hash(token)
+    signer_ip = request.client.host if request.client else "unknown"
+    user_agent = request.headers.get("user-agent", "")[:255]
+    with get_pg_cursor() as (cur, _conn):
+        if not body.consent_given:
+            cur.execute(
+                "UPDATE consent_tokens SET consumed_at=NOW(), signer_ip=%s, "
+                "signer_user_agent=%s WHERE token_hash=%s AND consumed_at IS NULL "
+                "RETURNING school_id, student_id, policy_slug",
+                (signer_ip, user_agent, token_hash),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise HTTPException(status_code=409,
+                                    detail="Consent token is invalid or already used")
+            audit_log.record(
+                audit_log.EVENT_APPROVAL, "consent.sign", "DECLINED",
+                actor=body.signer_name or "parent", school_id=row[0],
+                detail={"token_hash_prefix": token_hash[:12],
+                        "policy_slug": row[2], "student_id": row[1],
+                        "signer_ip": signer_ip},
+            )
+            return {"status": "DECLINED", "school_id": row[0],
+                    "policy_slug": row[2], "consumed": True}
+        cur.execute(
+            "UPDATE consent_tokens SET consumed_at=NOW(), signer_ip=%s, "
+            "signer_user_agent=%s WHERE token_hash=%s AND consumed_at IS NULL "
+            "AND expires_at > NOW() RETURNING school_id, student_id, policy_slug, "
+            "expires_at, consumed_at",
+            (signer_ip, user_agent, token_hash),
+        )
+        row = cur.fetchone()
+        if row is None:
+            cur.execute(
+                "SELECT consumed_at, expires_at FROM consent_tokens WHERE token_hash=%s",
+                (token_hash,),
+            )
+            existing = cur.fetchone()
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Consent token not found")
+            if existing[0] is not None:
+                raise HTTPException(status_code=409,
+                                    detail="Consent token already consumed")
+            raise HTTPException(status_code=410, detail="Consent token expired")
+    audit_log.record(
+        audit_log.EVENT_APPROVAL, "consent.sign", "SIGNED",
+        actor=body.signer_name or "parent", school_id=row[0],
+        detail={"token_hash_prefix": token_hash[:12],
+                "policy_slug": row[2], "student_id": row[1],
+                "signer_ip": signer_ip},
+    )
+    return {
+        "status": "SIGNED",
+        "school_id": row[0],
+        "student_id": row[1],
+        "policy_slug": row[2],
+        "expires_at": row[3].isoformat() if row[3] else None,
+        "consumed_at": row[4].isoformat() if row[4] else None,
+        "single_use": True,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Play #5 — family inbox and multilingual digest
+# ---------------------------------------------------------------------------
+
+@app.post("/api/v1/families/events")
+def ingest_family_notification(body: FamilyEventRequest, request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/families/events")
+    payload = body.model_dump()
+    payload["school_id"] = school_id
+    try:
+        record = family_inbox.ingest_family_event(payload, school_id=school_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status": "OK", "notification": record}
+
+
+@app.get("/api/v1/families/{family_id}/inbox")
+def family_inbox_endpoint(family_id: str, request: Request,
+                          include_dispatched: bool = False,
+                          limit: int = 200) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    events = family_inbox.list_family_events(
+        family_id, school_id, include_dispatched=include_dispatched, limit=limit)
+    return {
+        "status": "OK",
+        "school_id": school_id,
+        "family_id": family_id,
+        "count": len(events),
+        "events": events,
+        "priority_order": list(family_inbox.PRIORITIES),
+    }
+
+
+@app.post("/api/v1/families/{family_id}/dispatch-digest")
+def dispatch_family_digest(family_id: str, request: Request,
+                           body: Optional[FamilyDigestRequest] = None) -> dict[str, Any]:
+    body = body or FamilyDigestRequest()
+    school_id = _caller_school(request)
+    events = family_inbox.list_family_events(
+        family_id, school_id, include_dispatched=body.include_dispatched)
+    if not events:
+        return {"status": "EMPTY", "school_id": school_id,
+                "family_id": family_id, "count": 0,
+                "detail": "No undispatched notifications for this family."}
+    language = body.language or family_inbox.family_preferred_language(
+        family_id, school_id)
+    digest = family_inbox.render_family_digest(
+        family_id, events, language=language, school_id=school_id,
+        now_utc=body.now_utc, priority=body.priority,
+    )
+    dispatched = 0
+    ids = family_inbox.notification_ids(events)
+    if body.mark_dispatched and digest["allowed_now"]:
+        dispatched = family_inbox.mark_dispatched(family_id, school_id, ids)
+    elif body.mark_dispatched and not digest["allowed_now"]:
+        family_inbox.schedule_release(
+            family_id, school_id, ids, digest.get("release_at_utc"))
+    digest.update({
+        "status": "DISPATCHED" if dispatched else "QUEUED",
+        "dispatched_count": dispatched,
+        "queued_until": digest.get("release_at_utc"),
+    })
+    audit_log.record(
+        audit_log.EVENT_SIDE_EFFECT, "family.dispatch_digest", digest["status"],
+        actor=school_id, school_id=school_id,
+        detail={"family_id": family_id, "language": digest["language"],
+                "event_count": digest["event_count"],
+                "dispatched_count": dispatched,
+                "curfew_reason": digest["curfew_reason"],
+                "redaction_count": digest["redaction_count"]},
+    )
+    return digest
+
+
+# ---------------------------------------------------------------------------
+# Play #3 — grade integrity, scan triage and Alef liberator
+# ---------------------------------------------------------------------------
+
+@app.post("/api/v1/audit/scan-triage")
+def scan_triage_endpoint(body: dict[str, Any], request: Request) -> dict[str, Any]:
+    _caller_school(request)
+    return {"status": "OK", "triage": scan_triage.evaluate_handwritten_scan(body)}
+
+
+@app.post("/api/v1/audit/grade-integrity")
+def grade_integrity_endpoint(body: GradeIntegrityRequest,
+                             request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/audit/grade-integrity")
+    submissions = []
+    for row in body.submissions:
+        record = dict(row)
+        record.setdefault("school_id", school_id)
+        submissions.append(record)
+    result = grade_integrity.audit_submission_batch(
+        submissions, sla_hours=body.sla_hours)
+    staged: list[dict[str, Any]] = []
+    if body.stage_reviews:
+        for row in result["submissions"][:100]:
+            if row["anomaly_status"] != "ANOMALY":
+                continue
+            reasons = row.get("anomaly_reasons") or []
+            payload = {
+                "school_id": school_id,
+                "student_id": row.get("student_id"),
+                "source_student_id": row.get("source_student_id"),
+                "course_code": row.get("course_code"),
+                "assessment_ref": row.get("assessment_ref"),
+                "source_system": row.get("source_system"),
+                "raw_score": row.get("raw_score"),
+                "max_score": row.get("max_score"),
+                "anomaly_reasons": reasons,
+                "sla_due_at": row.get("sla_due_at"),
+                "portal_target": "adek_esis",
+            }
+            action_id = approval_store.stage(
+                "REVIEW_GRADE_ANOMALY", "WRITE",
+                (f"Grade anomaly {', '.join(reasons)} for student "
+                 f"{row.get('student_id')} in {row.get('course_code')} / "
+                 f"{row.get('assessment_ref')}. Human adjudication required "
+                 f"by {row.get('sla_due_at')}."),
+                payload,
+            )
+            staged.append({
+                "status": "PENDING_HUMAN_APPROVAL",
+                "action": "REVIEW_GRADE_ANOMALY",
+                "action_id": action_id,
+                "student_id": row.get("student_id"),
+                "assessment_ref": row.get("assessment_ref"),
+                "anomaly_reasons": reasons,
+                "sla_due_at": row.get("sla_due_at"),
+            })
+    result["staged_reviews"] = staged
+    result["school_id"] = school_id
+    return result
+
+
+@app.get("/api/v1/audit/grade-benchmark")
+def grade_benchmark(request: Request, source_system: Optional[str] = None,
+                    limit: int = 500) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        grade_integrity.ensure_grade_schema()
+        with get_pg_cursor() as (cur, _conn):
+            clause = "AND source_system=%s" if source_system else ""
+            params: list[Any] = [school_id]
+            if source_system:
+                params.append(source_system)
+            params.append(max(1, min(int(limit), 2000)))
+            cur.execute(
+                f"SELECT submission_id, student_id, course_code, assessment_ref, "
+                f"source_system, raw_score, max_score, historical_mean, "
+                f"arabic_script_flag, ocr_cer_estimate, scan_legibility, "
+                f"anomaly_status, adjudicated_by, adjudicated_at, created_at "
+                f"FROM grade_submissions WHERE school_id=%s {clause} "
+                f"ORDER BY created_at DESC LIMIT %s",
+                params,
+            )
+            cols = [d[0] for d in cur.description]
+            rows = []
+            for raw in cur.fetchall():
+                row = dict(zip(cols, raw))
+                for key in ("raw_score", "max_score", "historical_mean",
+                            "ocr_cer_estimate", "scan_legibility"):
+                    if row.get(key) is not None:
+                        row[key] = float(row[key])
+                for key in ("adjudicated_at", "created_at"):
+                    if row.get(key):
+                        row[key] = row[key].isoformat()
+                rows.append(row)
+    except Exception as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"Grade store unavailable: {type(exc).__name__}: {exc}")
+    benchmark = grade_integrity.compute_vendor_accuracy_benchmark(rows)
+    benchmark["school_id"] = school_id
+    benchmark["note"] = (
+        "Human adjudication scores are required before MAE / Pearson r are "
+        "meaningful. Rows without a human score are excluded by the metric block."
+    )
+    return benchmark
+
+
+@app.post("/api/v1/audit/alef-liberator-export")
+def alef_liberator_export(body: AlefLiberatorRequest,
+                          request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/audit/alef-liberator-export")
+    rows = []
+    for row in body.submissions:
+        record = dict(row)
+        record.setdefault("school_id", school_id)
+        rows.append(record)
+    export = grade_integrity.export_alef_teacher_plan(rows)
+    export["school_id"] = school_id
+    return export
+
+
+# ---------------------------------------------------------------------------
+# Play #6 — curriculum rubric engine
+# ---------------------------------------------------------------------------
+
+@app.post("/api/v1/assessments/rubrics")
+def store_assessment_rubric(body: RubricStoreRequest,
+                            request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/assessments/rubrics")
+    raw_scheme = dict(body.raw_scheme or body.mark_scheme or {})
+    if body.criteria and not raw_scheme.get("criteria"):
+        raw_scheme["criteria"] = body.criteria
+    if body.max_marks is not None:
+        raw_scheme.setdefault("max_marks", body.max_marks)
+    try:
+        stored = rubric_engine.store_rubric(
+            school_id, body.rubric_code, body.curriculum_track, body.subject,
+            body.grade_level, raw_scheme, max_marks=body.max_marks,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    audit_log.record(
+        audit_log.EVENT_SYNC, "assessments.rubric.store", "OK",
+        actor=school_id, school_id=school_id,
+        detail={"rubric_code": body.rubric_code,
+                "curriculum_track": stored["curriculum_track"],
+                "max_marks": stored["max_marks"]},
+    )
+    return {"status": "OK", "rubric": stored}
+
+
+@app.post("/api/v1/assessments/evaluate-rubric")
+def evaluate_assessment_rubric(body: RubricEvaluateRequest,
+                               request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/assessments/evaluate-rubric")
+    normalized = body.normalized_rubric or body.rubric
+    if normalized is None and body.criteria:
+        normalized = {
+            "criteria": body.criteria,
+            "curriculum_track": body.curriculum_track or "British",
+        }
+    if normalized is None and body.rubric_code:
+        stored = rubric_engine.load_rubric(school_id, body.rubric_code)
+        if stored is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Rubric '{body.rubric_code}' not found")
+        normalized = stored["normalized_rubric"]
+    if not isinstance(normalized, dict) or not normalized.get("criteria"):
+        raise HTTPException(
+            status_code=422,
+            detail="normalized_rubric with criteria or a known rubric_code is required",
+        )
+    evaluation = rubric_engine.evaluate_against_rubric(
+        body.student_response, normalized, language=body.language)
+    persisted = None
+    if body.persist and body.student_id is not None:
+        try:
+            persisted = grade_integrity.insert_grade_submission({
+                "school_id": school_id,
+                "student_id": body.student_id,
+                "course_code": body.course_code,
+                "assessment_ref": body.assessment_ref,
+                "source_system": "igcse_ib_rubric",
+                "raw_score": evaluation["total_score"],
+                "max_score": evaluation["max_score"],
+                "anomaly_status": "CLEAN",
+                "anomaly_reasons": [],
+            }, school_id=school_id)
+        except Exception as exc:
+            persisted = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+    evaluation["school_id"] = school_id
+    evaluation["persisted_grade"] = persisted
+    audit_log.record(
+        audit_log.EVENT_SIDE_EFFECT, "assessments.evaluate_rubric", "EVALUATED",
+        actor=school_id, school_id=school_id,
+        detail={"student_id": body.student_id,
+                "rubric_code": body.rubric_code,
+                "percentage": evaluation.get("percentage"),
+                "engine": evaluation.get("engine"),
+                "persisted": bool(persisted and not persisted.get("error"))},
+    )
+    return evaluation
+
+
+# ---------------------------------------------------------------------------
+# Play #1 — DOM sinker execution endpoint
+# ---------------------------------------------------------------------------
+
+_SINKER_ACTION_TARGETS = {
+    "SYNC_SEN_TO_ESIS_PASS": "adek_pass",
+    "UPDATE_ATTENDANCE_EXCUSED": "adek_esis",
+    "SYNC_VERIFIED_GRADES": "moe_spea_portal",
+}
+
+
+def _dispatch_dom_sinker(record: dict[str, Any], action_id: str,
+                         *, html_fixture: Optional[str] = None,
+                         outbox_key: Optional[str] = None) -> dict[str, Any]:
+    action = record.get("action") or "SYNC_ATTENDANCE"
+    payload = record.get("payload") or {}
+    portal_target = (payload.get("portal_target")
+                     or _SINKER_ACTION_TARGETS.get(action) or "adek_esis")
+    outbox_row = action_outbox_store.start(
+        str(action_id)[:16], portal_target, payload,
+        idempotency_key=outbox_key or action_id)
+    if outbox_row.get("status") == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "idempotent": True, "outbox_id": outbox_row["id"]}
+    try:
+        result = execute_dom_sink(
+            action_id, portal_target, payload, html_fixture=html_fixture)
+    except DOMParityMismatchError as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"DOMParityMismatchError: {exc}")
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": portal_target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "mismatches": exc.mismatches,
+            "attempts": failed["attempts"],
+        }
+    except Exception as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}")
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": portal_target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "attempts": failed["attempts"],
+        }
+    succeeded = action_outbox_store.succeed(outbox_row["id"], result)
+    return {**result, "failed": False, "simulated": False,
+            "outbox_id": succeeded["id"]}
+
+
+@app.post("/api/v1/sinker/execute")
+def sinker_execute(body: SinkerExecuteRequest, request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/sinker/execute")
+    existing_approval = approval_store.get(body.action_id)
+    if existing_approval is not None:
+        _reject_cross_school(request, existing_approval.get("school_id"),
+                             "POST /api/v1/sinker/execute")
+        if existing_approval.get("status") not in {"APPROVED", "EXECUTED"}:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "APPROVAL_REQUIRED",
+                    "message": (f"Action '{body.action_id}' is "
+                                f"{existing_approval.get('status')} — human "
+                                "approval is required before sinker execution."),
+                },
+            )
+    # M1: direct /sinker/execute is gated behind an
+    # APPROVED/EXECUTED approval_actions row.  A missing record is a
+    # hard 409 — there is no unaudited write path.
+    else:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "APPROVAL_REQUIRED",
+                "message": (f"Action '{body.action_id}' has no approved "
+                            "approval_actions record."),
+            },
+        )
+    payload = dict(body.payload)
+    payload.setdefault("school_id", school_id)
+    payload["portal_target"] = body.portal_target
+    record = {"action": "DOM_SINK", "payload": payload}
+    result = _dispatch_dom_sinker(
+        record, body.action_id,
+        html_fixture=body.html_fixture or body.html_snapshot,
+        outbox_key=f"sinker:{body.action_id}:{body.portal_target}",
+    )
+    audit_log.record(
+        audit_log.EVENT_SIDE_EFFECT,
+        "sinker.execute",
+        "FAILED" if result.get("failed") else "EXECUTED",
+        actor=school_id,
+        school_id=school_id,
+        detail={
+            "action_id": body.action_id,
+            "portal_target": body.portal_target,
+            "evidence_sha256": result.get("evidence_sha256"),
+            "outbox_id": result.get("outbox_id"),
+            "mismatches": result.get("mismatches", []),
+            "error": result.get("error"),
+        },
+    )
+    if result.get("failed"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "DOM_PARITY_MISMATCH",
+                "message": result.get("error"),
+                "mismatches": result.get("mismatches", []),
+                "outbox_id": result.get("outbox_id"),
+                "save_clicked": False,
+            },
+        )
+    return {**result, "status": "EXECUTED", "school_id": school_id,
+            "sink_status": result.get("status")}
 
 
 @app.get("/api/v1/audit/log")

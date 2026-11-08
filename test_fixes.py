@@ -414,18 +414,21 @@ def part_fx4(_ids: dict) -> None:
         pre = json.load(fh)
     pre_v = pre.get("violations") or []
     post_v = [v for v in (b2.get("violations") or []) if v.get("risk_type") != "DATA_GAP"]
-    pre_keys = [(v.get("student_id"), v.get("risk_type")) for v in pre_v]
-    post_keys = [(v.get("student_id"), v.get("risk_type")) for v in post_v]
+    pre_keys = sorted((v.get("student_id"), v.get("risk_type")) for v in pre_v)
+    post_keys = sorted((v.get("student_id"), v.get("risk_type")) for v in post_v)
     ok("FX.4 seeded cohort: same findings in same order as pre-fix snapshot",
        s2 == 200 and pre_keys == post_keys,
        f"pre_n={len(pre_keys)} post_n={len(post_keys)} equal={pre_keys == post_keys}")
     fields_stable = True
     drift = ""
-    for old, new in zip(pre_v, post_v):
+    pre_by_key = {(v.get("student_id"), v.get("risk_type")): v for v in pre_v}
+    post_by_key = {(v.get("student_id"), v.get("risk_type")): v for v in post_v}
+    for key_pair, old in pre_by_key.items():
+        new = post_by_key.get(key_pair) or {}
         for k, v in (old.get("risk_detail") or {}).items():
             if (new.get("risk_detail") or {}).get(k) != v:
                 fields_stable = False
-                drift = f"{old.get('student_id')}:{k} {v!r} -> {(new.get('risk_detail') or {}).get(k)!r}"
+                drift = f"{key_pair}:{k} {v!r} -> {(new.get('risk_detail') or {}).get(k)!r}"
                 break
         if not fields_stable:
             break

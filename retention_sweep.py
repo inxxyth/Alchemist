@@ -1,9 +1,10 @@
 """Retention sweep (Phase 6 / K.6) — delete only what is past its horizon.
 
-Sweeps two tables, and only these two:
+Sweeps only these three tables:
 
     attendance_logs  (attendance_date)
     audit_log        (occurred_at)
+    agent_runs       (started_at)
 
 Rows older than the configured horizon are deleted. **Students are never
 deleted** — not by this script, not under any retention rule. The sweep
@@ -13,9 +14,13 @@ Usage (run inside the API container):
 
     python retention_sweep.py              # DRY-RUN: lists candidates, deletes nothing
     python retention_sweep.py --apply      # deletes over-horizon rows only
+    python retention_sweep.py --school-id <id> --apply  # one tenant only
 
 Horizon: ``MSOE_RETENTION_DAYS`` (default 365), overridable with ``--days N``.
 ``--apply`` refuses horizons under 30 days as a footgun guard.
+
+M1: ``--school-id`` scopes the sweep to one tenant (all three tables carry
+``school_id``); without it the sweep spans every tenant as before.
 
 The retention policy per data category is documented in
 ``docs/compliance/DATA-RESIDENCY.md``.
@@ -47,6 +52,7 @@ MIN_APPLY_DAYS = 30  # footgun guard: --apply refuses anything shorter
 ALLOWED_TABLES: dict[str, tuple[str, str]] = {
     "attendance_logs": ("attendance_date", "date"),
     "audit_log": ("occurred_at", "timestamptz"),
+    "agent_runs": ("started_at", "timestamptz"),
 }
 
 SAMPLE_LIMIT = 5
@@ -75,21 +81,40 @@ def cutoff_for(kind: str, days: int, now: datetime | None = None):
     return now - timedelta(days=days)
 
 
-def _candidates(cur, table: str, column: str, kind: str, cutoff) -> tuple[int, list[tuple]]:
+def _candidates(cur, table: str, column: str, kind: str, cutoff,
+                school_id: str | None = None) -> tuple[int, list[tuple]]:
     """Count over-horizon rows and sample a few for the dry-run listing."""
-    cur.execute(
-        f"SELECT COUNT(*) FROM {table} WHERE {column} < %s",
-        (cutoff,),
-    )
+    if school_id:
+        cur.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE {column} < %s AND school_id = %s",
+            (cutoff, school_id),
+        )
+    else:
+        cur.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE {column} < %s",
+            (cutoff,),
+        )
     count = cur.fetchone()[0]
     sample: list[tuple] = []
     if count:
-        id_col = "attendance_id" if table == "attendance_logs" else "id"
-        cur.execute(
-            f"SELECT {id_col}, {column} FROM {table} WHERE {column} < %s "
-            f"ORDER BY {column} ASC LIMIT {SAMPLE_LIMIT}",
-            (cutoff,),
-        )
+        if table == "attendance_logs":
+            id_col = "attendance_id"
+        elif table == "agent_runs":
+            id_col = "run_id"
+        else:
+            id_col = "id"
+        if school_id:
+            cur.execute(
+                f"SELECT {id_col}, {column} FROM {table} WHERE {column} < %s "
+                f"AND school_id = %s ORDER BY {column} ASC LIMIT {SAMPLE_LIMIT}",
+                (cutoff, school_id),
+            )
+        else:
+            cur.execute(
+                f"SELECT {id_col}, {column} FROM {table} WHERE {column} < %s "
+                f"ORDER BY {column} ASC LIMIT {SAMPLE_LIMIT}",
+                (cutoff,),
+            )
         sample = cur.fetchall()
     return count, sample
 
@@ -104,6 +129,8 @@ def main() -> int:
     parser.add_argument("--days", type=int, default=None,
                         help=f"horizon in days (default: {RETENTION_ENV} env, "
                              f"then {DEFAULT_RETENTION_DAYS})")
+    parser.add_argument("--school-id", type=str, default=None,
+                        help="scope the sweep to one school_id (default: all tenants)")
     args = parser.parse_args()
 
     try:
@@ -112,8 +139,10 @@ def main() -> int:
         print(f"ERROR: invalid horizon value (check --days / {RETENTION_ENV})", file=sys.stderr)
         return 2
 
+    school_id = (args.school_id or "").strip() or None
     mode = "APPLY" if args.apply else "DRY-RUN"
-    print(f"retention_sweep mode={mode}  horizon_days={days}  env={RETENTION_ENV}")
+    print(f"retention_sweep mode={mode}  horizon_days={days}  env={RETENTION_ENV}  "
+          f"school_id={school_id or '*'}")
     if args.apply and days < MIN_APPLY_DAYS:
         print(
             f"ERROR: refusing --apply with horizon {days}d — minimum is {MIN_APPLY_DAYS}d. "
@@ -133,8 +162,15 @@ def main() -> int:
             # FX.6 — one clock for every cutoff in this run.
             now = datetime.now(timezone.utc)
             for table, (column, kind) in ALLOWED_TABLES.items():
+                # A newer table may not exist in an older DB yet; skip, never fail.
+                if table == "agent_runs":
+                    cur.execute("SELECT to_regclass('public.agent_runs')")
+                    if cur.fetchone()[0] is None:
+                        print("\n[agent_runs] table not present; skipping")
+                        continue
                 cutoff = cutoff_for(kind, days, now=now)
-                count, sample = _candidates(cur, table, column, kind, cutoff)
+                count, sample = _candidates(
+                    cur, table, column, kind, cutoff, school_id=school_id)
                 print(f"\n[{table}] column={column}  cutoff={cutoff}  over_horizon_rows={count}")
                 for row_id, when in sample:
                     print(f"    candidate id={row_id}  {column}={when}")
@@ -142,10 +178,16 @@ def main() -> int:
                     print(f"    … and {count - len(sample)} more")
 
                 if args.apply and count:
-                    cur.execute(
-                        f"DELETE FROM {table} WHERE {column} < %s",
-                        (cutoff,),
-                    )
+                    if school_id:
+                        cur.execute(
+                            f"DELETE FROM {table} WHERE {column} < %s AND school_id = %s",
+                            (cutoff, school_id),
+                        )
+                    else:
+                        cur.execute(
+                            f"DELETE FROM {table} WHERE {column} < %s",
+                            (cutoff,),
+                        )
                     deleted = cur.rowcount
                     deleted_total += deleted
                     print(f"    DELETED {deleted} row(s) from {table}")

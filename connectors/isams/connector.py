@@ -282,6 +282,29 @@ def map_isams_objects(
             "enrollment_date": as_optional_date(mapped.get("enrollment_date")),
             "is_active": _is_active_from(raw, mapped),
         })
+        sen_cat = (raw.get("SENCategory") or raw.get("SENNeed")
+                   or raw.get("SENDNeed") or raw.get("SENStatus"))
+        if sen_cat and str(sen_cat).strip().lower() not in {"none", "no", "n", "false", "0"}:
+            sen_list = batch.meta.setdefault("sen_profiles", [])
+            try:
+                tier_num = min(3, max(1, int(raw.get("SENTier") or raw.get("SENStage") or 1)))
+            except (TypeError, ValueError):
+                tier_num = 1
+            acc = raw.get("Accommodations") or raw.get("AccessArrangements") or []
+            if isinstance(acc, str):
+                acc = [part.strip() for part in acc.split(",") if part.strip()]
+            review_dt = as_optional_date(raw.get("IEPReviewDate"))
+            sen_list.append({
+                "school_id": resolve_school(raw.get("SchoolId") or raw.get("schoolId")),
+                "source_student_id": sid,
+                "sen_category": str(sen_cat).strip()[:64],
+                "tier": tier_num,
+                "iep_review_date": review_dt.isoformat() if review_dt else "2026-06-01",
+                "individual_assistant_hours": float(raw.get("IndividualAssistantHours") or 0.0),
+                "accommodations": list(acc) if isinstance(acc, list) else [],
+                "attendance_exempt": _as_bool(raw.get("AttendanceExempt"), default=tier_num >= 3),
+                "pass_sync_status": str(raw.get("PASSSyncStatus") or "PENDING_PASS_SYNC"),
+            })
 
     # -- staff ---------------------------------------------------------------
     for raw in staff:

@@ -21,6 +21,17 @@ web/playwright-report/
 web/node_modules/
 web/dist/
 
+# LLM orchestration state — local only, never ship to judges (M1).
+.claude/
+.scratch/
+scratch/
 # Bounded local command output
 .claude/state/spool-*
 .claude/state/openrouter-models.json
+
+# Logs and local probes
+*.log
+*.err
+!evidence/g6/*.log
+headers_root.txt
+.scratch/

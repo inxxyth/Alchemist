@@ -78,6 +78,7 @@ RISK_QUERIES: dict[str, str] = {
                                       THEN 1 ELSE 0 END) / COUNT(*), 2) AS attendance_rate
         FROM students s
         JOIN attendance_logs a ON a.student_id = s.student_id
+        WHERE s.school_id = %s AND a.school_id = %s
         GROUP BY s.student_id, s.emirates_id, s.first_name, s.last_name,
                  s.grade_level, s.curriculum_track, s.school_name, s.emirate,
                  s.parent_email
@@ -91,7 +92,7 @@ RISK_QUERIES: dict[str, str] = {
                s.parent_email,
                s.vaccination_status, s.vaccination_expiry
         FROM students s
-        WHERE s.vaccination_status IN ('expired', 'missing')
+        WHERE s.school_id = %s AND s.vaccination_status IN ('expired', 'missing')
         ORDER BY s.student_id
     """,
     "FEE_OVERDUE": """
@@ -101,7 +102,7 @@ RISK_QUERIES: dict[str, str] = {
                MAX(f.days_overdue) OVER (PARTITION BY s.student_id) AS max_days_overdue
         FROM students s
         JOIN fee_ledgers f ON f.student_id = s.student_id
-        WHERE f.status = 'overdue' AND f.days_overdue > 60
+        WHERE s.school_id = %s AND f.school_id = %s AND f.status = 'overdue' AND f.days_overdue > 60
         ORDER BY s.student_id
     """,
 }
@@ -522,7 +523,7 @@ def ingest_policies(driver: Any, policies: list[ParsedPolicy], config: PackConfi
 # SIS bridge
 # ---------------------------------------------------------------------------
 
-def fetch_flagged_students() -> list[StudentRisk]:
+def fetch_flagged_students(school_id: str = "default") -> list[StudentRisk]:
     """Fetch one StudentRisk per (student, risk_type) pair from PostgreSQL."""
     try:
         conn = psycopg2.connect(**PG_CONFIG)
@@ -533,7 +534,8 @@ def fetch_flagged_students() -> list[StudentRisk]:
     try:
         with conn.cursor() as cur:
             for risk_type, sql in RISK_QUERIES.items():
-                cur.execute(sql)
+                params = (school_id,) if sql.count("%s") == 1 else (school_id, school_id)
+                cur.execute(sql, params)
                 cols = [d[0] for d in cur.description]
                 for row in cur.fetchall():
                     data = dict(zip(cols, row))
@@ -862,7 +864,7 @@ def main() -> int:
 
         # --- SIS bridge ----------------------------------------------------
         print("[5/6] Bridging SIS risk-flagged students ...")
-        risks = fetch_flagged_students()
+        risks = fetch_flagged_students(school_id=school_id)
         print(f"  Fetched {len(risks)} student-risk records from PostgreSQL")
         stud_n, rf_n, hr_r = ingest_students(driver, risks, school_id=school_id)
 

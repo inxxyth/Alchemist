@@ -66,8 +66,8 @@ student_count="$(podman exec gibbon_db mysql -N -B -uroot -pmsoe_gibbon_root_202
 if [[ "$table_count" -lt 200 || "$student_count" -eq 0 ]]; then
   echo "[restore-db] Loading gibbon.sql and gibbon_demo.sql into gibbon_db (tables=$table_count, students=$student_count)..."
   podman exec gibbon_db mysql -uroot -pmsoe_gibbon_root_2026 -e "DROP DATABASE IF EXISTS gibbon; CREATE DATABASE gibbon DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON gibbon.* TO 'gibbon'@'%'; FLUSH PRIVILEGES;"
-  podman exec -i gibbon_db mysql --init-command="SET SESSION sql_mode='';" -uroot -pmsoe_gibbon_root_2026 gibbon < "$ROOT_DIR/gibbon.sql"
-  podman exec -i gibbon_db mysql --init-command="SET SESSION sql_mode='';" -uroot -pmsoe_gibbon_root_2026 gibbon < "$ROOT_DIR/gibbon_demo.sql"
+  podman exec -i gibbon_db mysql --init-command="SET SESSION sql_mode='';" -uroot -pmsoe_gibbon_root_2026 gibbon < "$ROOT_DIR/fixtures/gibbon/gibbon.sql"
+  podman exec -i gibbon_db mysql --init-command="SET SESSION sql_mode='';" -uroot -pmsoe_gibbon_root_2026 gibbon < "$ROOT_DIR/fixtures/gibbon/gibbon_demo.sql"
 else
   echo "[restore-db] gibbon_db already has $table_count tables and $student_count enrolments; skipping base SQL import."
 fi

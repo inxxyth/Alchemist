@@ -16,6 +16,7 @@ pack_id: "msoe-uae-reference"
 DEPARTMENTS:
   - {name: "KHDA", full_name: "Knowledge and Human Development Authority", jurisdiction: "Dubai"}
   - {name: "ADEK", full_name: "Abu Dhabi Department of Education and Knowledge", jurisdiction: "Abu Dhabi"}
+  - {name: "SPEA", full_name: "Sharjah Private Education Authority", jurisdiction: "Sharjah"}
   - {name: "MoHAP", full_name: "Ministry of Health and Prevention", jurisdiction: "UAE Federal"}
   - {name: "MoE", full_name: "UAE Ministry of Education", jurisdiction: "UAE Federal"}
   - {name: "Civil Defence", full_name: "UAE Civil Defence", jurisdiction: "UAE Federal"}
@@ -35,6 +36,14 @@ POLICY_DEPT_RULES:
   - {match: "Health", dept: "MoHAP"}
   - {match: "Health", dept: "Civil Defence"}
   - {match: "AI Curriculum", dept: "MoE"}
+  - {match: "Inclusion", dept: "KHDA"}
+  - {match: "Inclusion", dept: "ADEK"}
+  - {match: "Inclusion", dept: "SPEA"}
+  - {match: "Inclusion", dept: "Student Welfare"}
+  - {match: "Attendance", dept: "MoE"}
+  - {match: "Attendance", dept: "ADEK"}
+  - {match: "Attendance", dept: "KHDA"}
+  - {match: "Attendance", dept: "SPEA"}
 
 # --- RISK_POLICY_MAP -------------------------------------------------------
 # risk type -> governing policy document + the clause heading keyword that
@@ -58,3 +67,15 @@ RISK_POLICY_MAP:
   FEE_OVERDUE:
     policy_file: "staff_safeguarding_handbook"
     clause_keyword: "Purpose"
+  SEN_IEP_OVERDUE:
+    policy_file: "khda_adek_spea_inclusion_framework"
+    clause_keyword: "IEP Review"
+  SEN_INTERVENTION_GAP:
+    policy_file: "khda_adek_spea_inclusion_framework"
+    clause_keyword: "Intervention Logging"
+  SEN_PASS_UNSYNCED:
+    policy_file: "khda_adek_spea_inclusion_framework"
+    clause_keyword: "eSIS and PASS Provision"
+  ATTENDANCE_STAGE_ESCALATION:
+    policy_file: "uae_attendance_policy_2025_2026"
+    clause_keyword: "Staged Warning"

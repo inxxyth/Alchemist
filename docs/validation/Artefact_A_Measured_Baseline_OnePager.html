@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alchemist — 1-Week Attendance &amp; Inclusion Compliance Audit | Confidential — UAE Only</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#EDEEEA; --surface:#FFFFFF; --surface-2:#F5F6F2; --fg:#161B1A; --fg-2:#4A5452; --fg-3:#737D7A;
+  --line:#D4D8D1; --line-soft:#E4E7E1; --accent:#2E6B63; --accent-ink:#1F4A45; --accent-soft:#DCEAE7; --hold:#8A6B2E; --hold-soft:#F2E9D2;
+  --font-display:"Fraunces","Iowan Old Style",Palatino,Georgia,serif; --font-body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; --font-data:"IBM Plex Mono",Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+@page{size:A4;margin:12mm}
+@media print{
+  body{background:#fff;font-size:11pt}
+  .sheet{box-shadow:none!important;margin:0!important;border-radius:0!important}
+  .no-print{display:none!important}
+}
+.sheet{max-width:190mm;margin:24px auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.hd{padding:16px 20px 12px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
+.brand{font-family:var(--font-display);font-weight:700;font-size:1.3rem;letter-spacing:-0.02em}
+.brand-tag{font-size:0.68rem;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:var(--fg-3)}
+.title{font-family:var(--font-display);font-weight:700;font-size:1.45rem;letter-spacing:-0.015em;line-height:1.15;margin:4px 0 0}
+.stamp{display:inline-flex;align-items:center;gap:7px;font-family:var(--font-data);font-size:0.7rem;color:var(--fg-2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
+.stamp-dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.col{padding:14px 20px;min-width:0}
+.col:first-child{border-right:1px solid var(--line-soft)}
+.eyebrow{font-size:0.68rem;font-weight:600;letter-spacing:0.13em;text-transform:uppercase;color:var(--accent-ink);margin:0 0 8px}
+ul.tight{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:0.86rem;color:var(--fg-2)}
+ul.tight li{display:grid;grid-template-columns:16px 1fr;gap:8px}
+ul.tight .mk{color:var(--accent);font-family:var(--font-data);text-align:center}
+.bignum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px 11px;background:var(--surface)}
+.tile-k{font-size:0.64rem;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:var(--fg-3)}
+.tile-v{font-family:var(--font-display);font-size:1.6rem;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.tile-s{font-size:0.72rem;color:var(--fg-2);margin-top:4px}
+.mid{padding:12px 20px 14px;border-top:1px solid var(--line)}
+.mid h2{font-family:var(--font-display);font-size:1.1rem;margin:0 0 8px}
+table{width:100%;border-collapse:collapse;font-size:0.74rem}
+th,td{text-align:left;padding:5px 6px 5px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+th{font-family:var(--font-data);font-size:0.62rem;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;color:var(--fg-3)}
+td{color:var(--fg-2)}
+.mono{font-family:var(--font-data);font-size:0.7rem;white-space:nowrap}
+.num{font-variant-numeric:tabular-nums}
+.foot{padding:14px 20px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.sig{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin-top:10px}
+.sig div{border-top:1px solid var(--line);padding-top:6px;font-size:0.74rem;color:var(--fg-3)}
+.note{border:1px solid color-mix(in srgb,var(--hold) 34%,var(--line));background:var(--hold-soft);border-radius:8px;padding:10px 12px;font-size:0.78rem;margin-top:12px}
+.note strong{color:var(--hold)}
+small.tiny{font-size:0.72rem;color:var(--fg-3)}
+@media (max-width:720px){.cols,.sig{grid-template-columns:1fr}.col:first-child{border-right:0;border-bottom:1px solid var(--line-soft)}.bignum{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main class="sheet" aria-label="Alchemist measured baseline one pager">
+  <header class="hd">
+    <div>
+      <div><span class="brand">Alchemist</span> <span class="brand-tag">Measured Baseline · Audit M2</span></div>
+      <h1 class="title">1-Week Attendance &amp; Inclusion Compliance Audit</h1>
+      <small class="tiny">Confidential — UAE Only · Synthetic demonstration data only · 07 Nov 2026</small>
+    </div>
+    <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live run · 48 routes · 32/32 proof tests PASS</div>
+  </header>
+
+  <section class="cols">
+    <div class="col">
+      <p class="eyebrow">What we run</p>
+      <ul class="tight">
+        <li><span class="mk">✓</span><span>Offline first: <code class="mono">MSOE_LLM_EXTERNAL=off</code>, deterministic engine — same run repeated with external on for comparison.</span></li>
+        <li><span class="mk">✓</span><span><code class="mono">csv_drop</code> intake; read-only triage + approval gate — every write staged <code class="mono">PENDING_HUMAN_APPROVAL</code>.</span></li>
+        <li><span class="mk">✓</span><span>0 bytes outside UAE in the offline run; 0 unapproved messages sent (<code class="mono">actions_executed: 0</code>).</span></li>
+        <li><span class="mk">✓</span><span>50 students examined · 74 risk cases · 74/74 clause coverage · 2 policies · 25 graph evidence rows.</span></li>
+      </ul>
+    </div>
+    <div class="col">
+      <p class="eyebrow">What's in it for you</p>
+      <div class="bignum">
+        <div class="tile"><div class="tile-k">Hours returned</div><div class="tile-v">7.8</div><div class="tile-s">engagement ledger</div></div>
+        <div class="tile"><div class="tile-k">AED value</div><div class="tile-v">940</div><div class="tile-s">est. (see method)</div></div>
+        <div class="tile"><div class="tile-k">Clause coverage</div><div class="tile-v">74/74</div><div class="tile-s">100% with clause</div></div>
+      </div>
+      <p style="font-size:0.78rem;color:var(--fg-2);margin:10px 0 0">This audit alone: 6.8h / AED 690. + 2 executive briefings: 1.0h / AED 250. Source: <code class="mono">GET /api/v1/roi/report?engagement_id=proofbook-v2-20261107</code>, <code class="mono">GET /api/v1/roi/assumptions</code>. No real school data.</p>
+    </div>
+  </section>
+
+  <section class="mid" aria-label="ROI unit table">
+    <h2>Units: minutes removed × qty → hours &amp; AED (live quantities)</h2>
+    <table>
+      <thead><tr><th>Unit</th><th>Min</th><th>Role / Rate</th><th>Qty</th><th>Minutes</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">parent_notification_drafted</td><td class="num">4</td><td>admin · 100 AED/h</td><td class="num">74</td><td class="num">296</td><td class="num">493.33</td></tr>
+        <tr><td class="mono">executive_briefing_composed</td><td class="num">30</td><td>leadership · 250 AED/h</td><td class="num">2</td><td class="num">60</td><td class="num">250.00</td></tr>
+        <tr><td class="mono">student_risk_reviewed</td><td class="num">2</td><td>admin · 100 AED/h</td><td class="num">50</td><td class="num">100</td><td class="num">166.67</td></tr>
+        <tr><td class="mono">policy_clause_matched</td><td class="num">6</td><td>compliance · 150 AED/h</td><td class="num">2</td><td class="num">12</td><td class="num">30.00</td></tr>
+        <tr><td class="mono">lesson_gap_analysis</td><td class="num">20</td><td>coordinator · 180 AED/h</td><td class="num">0</td><td class="num">0</td><td class="num">0.00</td></tr>
+        <tr><td class="mono">substitute_cover_coordinated</td><td class="num">12</td><td>admin · 100 AED/h</td><td class="num">0</td><td class="num">0</td><td class="num">0.00</td></tr>
+      </tbody>
+    </table>
+    <small class="tiny">Method: <code class="mono">hours_returned = SUM(qty × minutes)/60</code>; <code class="mono">estimated_value = hours × rate</code> (editable). Rates illustrative, per <code class="mono">roi_model.py TASK_UNITS</code> + <code class="mono">/api/v1/roi/assumptions</code>. Totals 468 min = 7.8h · 128 unit events. Substitute note: coordination time only — the school still pays the substitute.</small>
+  </section>
+
+  <footer class="foot">
+    <p class="eyebrow">Sign-off (print)</p>
+    <p style="font-size:0.84rem;margin:0">Tested on <strong>50</strong> anonymized records; baseline manual triage = <strong>[X]</strong> hrs/week; Alchemist audit time = <strong>[Y]</strong> mins; <strong>0</strong> unapproved messages sent.</p>
+    <div class="sig">
+      <div>Name / Title</div>
+      <div>Signature / Date</div>
+    </div>
+    <p style="font-size:0.84rem;margin:14px 0 0">☐ <strong>LOI checkbox:</strong> pilot one grade next month, zero data leaves UAE. &nbsp;·&nbsp; Full evidence: <code class="mono">ALCHEMIST-PROOF-BOOK-v2.html</code> (local file — no external URL).</p>
+    <div class="note"><strong>What this does NOT claim:</strong> no wages/penalties avoided. No PDPL/ISO/SOC certifications. Estimates are marked; only ledger figures above are measured.</div>
+  </footer>
+</main>
+<p class="no-print" style="text-align:center;color:#737D7A;font-size:0.8rem">A4 1-page · Print via browser · All numbers match Proof Book v2</p>
+</body>
+</html>

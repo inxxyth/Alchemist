@@ -32,8 +32,9 @@ graph builder produces, so executive RAG paths keep working.
 
 from __future__ import annotations
 
+import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
 
 from contextlib import contextmanager
@@ -101,7 +102,61 @@ def get_pg_cursor():
 #           max_periods, assigned
 
 
-RISK_TYPES = ("VACCINATION_EXPIRED", "CHRONIC_ATTENDANCE", "FEE_OVERDUE")
+RISK_TYPES = (
+    "VACCINATION_EXPIRED",
+    "CHRONIC_ATTENDANCE",
+    "FEE_OVERDUE",
+    "SEN_IEP_OVERDUE",
+    "SEN_INTERVENTION_GAP",
+    "SEN_PASS_UNSYNCED",
+    "ATTENDANCE_STAGE_ESCALATION",
+)
+
+# Runtime mirror of the idempotent schema.sql block. Modules that connect
+# directly to PostgreSQL call ensure_sen_schema() before first use so a fresh
+# database can serve the endpoint without a manual migration step.
+_SEN_DDL = """
+CREATE TABLE IF NOT EXISTS sen_profiles (
+    sen_id                      BIGSERIAL PRIMARY KEY,
+    school_id                   VARCHAR(64) NOT NULL DEFAULT 'default',
+    student_id                  BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    sen_category                VARCHAR(64) NOT NULL,
+    tier                        SMALLINT NOT NULL DEFAULT 1,
+    iep_review_date             DATE NOT NULL,
+    individual_assistant_hours  NUMERIC(5,2) NOT NULL DEFAULT 0.00,
+    accommodations              JSONB NOT NULL DEFAULT '[]',
+    attendance_exempt           BOOLEAN NOT NULL DEFAULT FALSE,
+    pass_sync_status            VARCHAR(24) NOT NULL DEFAULT 'PENDING_PASS_SYNC',
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT sen_profiles_tier_check CHECK (tier BETWEEN 1 AND 3),
+    CONSTRAINT sen_profiles_pass_status_check CHECK (pass_sync_status IN ('PENDING_PASS_SYNC','SYNCED','EXEMPT'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sen_profiles_school_student_uidx ON sen_profiles (school_id, student_id);
+CREATE TABLE IF NOT EXISTS sen_interventions (
+    intervention_id   BIGSERIAL PRIMARY KEY,
+    school_id         VARCHAR(64) NOT NULL DEFAULT 'default',
+    student_id        BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    staff_id          INTEGER REFERENCES staff(staff_id),
+    intervention_date DATE NOT NULL,
+    domain            VARCHAR(64) NOT NULL DEFAULT 'academic',
+    notes             TEXT NOT NULL,
+    outcome_metric    VARCHAR(128),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sen_interventions_student ON sen_interventions (school_id, student_id, intervention_date);
+"""
+
+_sen_schema_ready = False
+
+
+def ensure_sen_schema(force: bool = False) -> None:
+    """Create the SEN tables/indexes idempotently on first use."""
+    global _sen_schema_ready
+    if _sen_schema_ready and not force:
+        return
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute(_SEN_DDL)
+    _sen_schema_ready = True
 
 # ---------------------------------------------------------------------------
 # Dialect field maps — source key → canonical key
@@ -334,10 +389,26 @@ def map_student(row: dict[str, Any], dialect: Optional[str] = None,
     legacy_sid = canon.get("student_id") or row.get("student_id")
     if source_student_id is None and legacy_sid is not None:
         source_student_id = str(legacy_sid)[:64]
+    # M1: never fabricate a date of birth.  A missing DOB is NULL (nullable
+    # column); the old date(2015, 1, 1) default silently corrupted age-based
+    # rules and audit trails.
     dob = _as_date(canon.get("date_of_birth") or row.get("date_of_birth") or row.get("dob"))
-    if dob is None:
-        dob = date(2015, 1, 1)
     enrollment = _as_date(canon.get("enrollment_date") or row.get("enrollment_date")) or date.today()
+    raw_phone = canon.get("parent_phone") or row.get("parent_phone")
+    phone = str(raw_phone or DEFAULT_PARENT_PHONE)[:20]
+    family_id = canon.get("family_id") or row.get("family_id")
+    sid_str = str(canon.get("school_id") or row.get("school_id") or school_id)[:64]
+    if not family_id:
+        digits = "".join(ch for ch in str(raw_phone or "") if ch.isdigit())
+        if raw_phone and "*" not in str(raw_phone) and len(digits) >= 7:
+            family_id = f"{sid_str}:{digits}"
+        elif source_student_id:
+            family_id = f"{sid_str}:student:{source_student_id}"
+        else:
+            family_id = None
+    preferred_language = str(
+        canon.get("preferred_language") or row.get("preferred_language") or "en"
+    ).strip().lower()[:8] or "en"
     return {
         "school_id": str(canon.get("school_id") or row.get("school_id") or school_id)[:64],
         "source_student_id": source_student_id,
@@ -353,7 +424,9 @@ def map_student(row: dict[str, Any], dialect: Optional[str] = None,
         "nationality": str(canon.get("nationality") or row.get("nationality") or "UAE")[:64],
         "parent_full_name": str(canon.get("parent_full_name") or "Parent/Guardian")[:128],
         "parent_email": str(canon.get("parent_email") or DEFAULT_PARENT_EMAIL)[:128],
-        "parent_phone": str(canon.get("parent_phone") or row.get("parent_phone") or DEFAULT_PARENT_PHONE)[:20],
+        "parent_phone": phone,
+        "family_id": str(family_id)[:64] if family_id else None,
+        "preferred_language": preferred_language,
         "vaccination_status": _normalize_vaccination(canon.get("vaccination_status")),
         "vaccination_expiry": _as_date(canon.get("vaccination_expiry")),
         "enrollment_date": enrollment,
@@ -552,8 +625,8 @@ def sync_students(rows: Iterable[dict[str, Any]],
                     gender, date_of_birth, grade_level, curriculum_track, school_name,
                     emirate, nationality, parent_full_name, parent_email,
                     parent_phone, vaccination_status, vaccination_expiry,
-                    enrollment_date, is_active
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    enrollment_date, is_active, family_id, preferred_language
+                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (school_id, source_student_id) DO UPDATE SET
                     emirates_id = EXCLUDED.emirates_id,
                     first_name = EXCLUDED.first_name,
@@ -571,7 +644,13 @@ def sync_students(rows: Iterable[dict[str, Any]],
                     vaccination_status = EXCLUDED.vaccination_status,
                     vaccination_expiry = EXCLUDED.vaccination_expiry,
                     enrollment_date = EXCLUDED.enrollment_date,
-                    is_active = EXCLUDED.is_active
+                    is_active = EXCLUDED.is_active,
+                    family_id = COALESCE(students.family_id, EXCLUDED.family_id),
+                    preferred_language = CASE
+                        WHEN EXCLUDED.preferred_language <> 'en'
+                        THEN EXCLUDED.preferred_language
+                        ELSE students.preferred_language
+                    END
                 RETURNING student_id
                 """,
                 (
@@ -581,6 +660,7 @@ def sync_students(rows: Iterable[dict[str, Any]],
                     m["emirate"], m["nationality"], m["parent_full_name"],
                     m["parent_email"], m["parent_phone"], m["vaccination_status"],
                     m["vaccination_expiry"], m["enrollment_date"], m["is_active"],
+                    m["family_id"], m["preferred_language"],
                 ),
             )
             row = cur.fetchone()
@@ -809,6 +889,259 @@ def sync_leave_requests(rows: Iterable[dict[str, Any]],
                 )
             inserted += 1
     return {"upserted": inserted, "table": "leave_requests"}
+
+
+# ---------------------------------------------------------------------------
+# SEN / inclusion canonical store (Play #4)
+# ---------------------------------------------------------------------------
+
+def _resolve_student_pk_any(cur, school_id: str, row: dict[str, Any]) -> Optional[int]:
+    """Resolve a surrogate student_id from either id shape."""
+    if row.get("student_id") not in (None, ""):
+        try:
+            pk = int(row["student_id"])
+            cur.execute(
+                "SELECT student_id FROM students WHERE student_id=%s AND school_id=%s",
+                (pk, school_id),
+            )
+            if cur.fetchone():
+                return pk
+        except (TypeError, ValueError):
+            pass
+    source = row.get("source_student_id")
+    if source not in (None, ""):
+        cur.execute(
+            "SELECT student_id FROM students WHERE school_id=%s AND source_student_id=%s",
+            (school_id, str(source)[:64]),
+        )
+        found = cur.fetchone()
+        if found:
+            return int(found[0])
+    return None
+
+
+def upsert_sen_profile(profile: dict[str, Any],
+                       school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
+    """Idempotently upsert one Students of Determination profile.
+
+    Accepts either ``student_id`` (surrogate) or ``source_student_id`` so an
+    intake form can work without leaking database keys. The uniqueness key is
+    ``(school_id, student_id)``; nothing is ever deleted.
+    """
+    ensure_sen_schema()
+    sid = str(profile.get("school_id") or school_id)[:64]
+    category = str(profile.get("sen_category") or "").strip()
+    if not category:
+        raise ValueError("sen_category is required")
+    review = profile.get("iep_review_date")
+    review_date = _as_date(review)
+    if review_date is None:
+        raise ValueError("iep_review_date must be a valid ISO date")
+    tier = int(profile.get("tier") or 1)
+    if tier < 1 or tier > 3:
+        raise ValueError("tier must be between 1 and 3")
+    try:
+        ia_hours = float(profile.get("individual_assistant_hours") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("individual_assistant_hours must be numeric")
+    accommodations = profile.get("accommodations") or []
+    if not isinstance(accommodations, list):
+        accommodations = [str(accommodations)]
+    pass_status = str(profile.get("pass_sync_status") or "PENDING_PASS_SYNC")
+    if pass_status not in {"PENDING_PASS_SYNC", "SYNCED", "EXEMPT"}:
+        raise ValueError("pass_sync_status must be PENDING_PASS_SYNC, SYNCED or EXEMPT")
+
+    with get_pg_cursor() as (cur, _conn):
+        pk = _resolve_student_pk_any(cur, sid, profile)
+        if pk is None:
+            raise ValueError("student not found for this school")
+        cur.execute(
+            """
+            INSERT INTO sen_profiles (
+                school_id, student_id, sen_category, tier, iep_review_date,
+                individual_assistant_hours, accommodations, attendance_exempt,
+                pass_sync_status, updated_at
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,NOW())
+            ON CONFLICT (school_id, student_id) DO UPDATE SET
+                sen_category = EXCLUDED.sen_category,
+                tier = EXCLUDED.tier,
+                iep_review_date = EXCLUDED.iep_review_date,
+                individual_assistant_hours = EXCLUDED.individual_assistant_hours,
+                accommodations = EXCLUDED.accommodations,
+                attendance_exempt = EXCLUDED.attendance_exempt,
+                pass_sync_status = EXCLUDED.pass_sync_status,
+                updated_at = NOW()
+            RETURNING sen_id, school_id, student_id, sen_category, tier,
+                      iep_review_date, individual_assistant_hours, accommodations,
+                      attendance_exempt, pass_sync_status, updated_at
+            """,
+            (
+                sid, pk, category, tier, review_date, ia_hours,
+                json.dumps(accommodations),
+                bool(profile.get("attendance_exempt", False)), pass_status,
+            ),
+        )
+        cols = [d[0] for d in cur.description]
+        record = dict(zip(cols, cur.fetchone()))
+    record["iep_review_date"] = str(record["iep_review_date"])
+    record["updated_at"] = record["updated_at"].isoformat()
+    return record
+
+
+def record_sen_intervention(intervention: dict[str, Any],
+                            school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
+    """Append one dated SEN intervention log row."""
+    ensure_sen_schema()
+    sid = str(intervention.get("school_id") or school_id)[:64]
+    notes = str(intervention.get("notes") or "").strip()
+    if not notes:
+        raise ValueError("notes is required")
+    when = _as_date(intervention.get("intervention_date"))
+    if when is None:
+        raise ValueError("intervention_date must be a valid ISO date")
+    with get_pg_cursor() as (cur, _conn):
+        pk = _resolve_student_pk_any(cur, sid, intervention)
+        if pk is None:
+            raise ValueError("student not found for this school")
+        staff_pk = intervention.get("staff_id")
+        if staff_pk in (None, ""):
+            staff_pk = None
+        else:
+            try:
+                staff_pk = int(staff_pk)
+            except (TypeError, ValueError):
+                staff_pk = None
+        cur.execute(
+            """
+            INSERT INTO sen_interventions (
+                school_id, student_id, staff_id, intervention_date, domain,
+                notes, outcome_metric
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s)
+            RETURNING intervention_id, school_id, student_id, staff_id,
+                      intervention_date, domain, notes, outcome_metric, created_at
+            """,
+            (
+                sid, pk, staff_pk, when,
+                str(intervention.get("domain") or "academic")[:64], notes,
+                (str(intervention.get("outcome_metric"))[:128]
+                 if intervention.get("outcome_metric") else None),
+            ),
+        )
+        cols = [d[0] for d in cur.description]
+        row = dict(zip(cols, cur.fetchone()))
+    row["intervention_date"] = str(row["intervention_date"])
+    row["created_at"] = row["created_at"].isoformat()
+    return row
+
+
+def get_sen_compliance_gaps(school_id: str = DEFAULT_SCHOOL_ID,
+                            reference_date: Optional[date] = None,
+                            *, intervention_lookback_days: int = 90) -> dict[str, Any]:
+    """Return SEN profiles and the three regulator-visible exception classes."""
+    ensure_sen_schema()
+    ref = _as_date(reference_date) or date.today()
+    lookback = max(1, int(intervention_lookback_days))
+    cutoff = ref - timedelta(days=lookback)
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute(
+            """
+            SELECT p.sen_id, p.school_id, p.student_id, s.source_student_id,
+                   s.first_name, s.last_name, s.grade_level, s.curriculum_track,
+                   p.sen_category, p.tier, p.iep_review_date,
+                   p.individual_assistant_hours, p.accommodations,
+                   p.attendance_exempt, p.pass_sync_status, p.updated_at,
+                   (SELECT MAX(i.intervention_date) FROM sen_interventions i
+                     WHERE i.school_id = p.school_id AND i.student_id = p.student_id)
+                       AS last_intervention_date
+            FROM sen_profiles p
+            JOIN students s ON s.student_id = p.student_id AND s.school_id = p.school_id
+            WHERE p.school_id = %s
+            ORDER BY p.iep_review_date, s.grade_level, s.last_name
+            """,
+            (str(school_id)[:64],),
+        )
+        cols = [d[0] for d in cur.description]
+        profiles = []
+        for raw in cur.fetchall():
+            row = dict(zip(cols, raw))
+            row["iep_review_date"] = str(row["iep_review_date"])
+            row["updated_at"] = row["updated_at"].isoformat()
+            row["last_intervention_date"] = (str(row["last_intervention_date"])
+                                              if row["last_intervention_date"] else None)
+            row["individual_assistant_hours"] = float(row["individual_assistant_hours"])
+            row["student_name"] = f"{row['first_name']} {row['last_name']}".strip()
+            profiles.append(row)
+
+    gaps: list[dict[str, Any]] = []
+    for row in profiles:
+        base = {
+            "student_id": row["student_id"],
+            "source_student_id": row.get("source_student_id"),
+            "student_name": row["student_name"],
+            "grade_level": row["grade_level"],
+            "curriculum_track": row.get("curriculum_track"),
+            "sen_category": row["sen_category"],
+            "tier": row["tier"],
+            "iep_review_date": row["iep_review_date"],
+            "individual_assistant_hours": float(row["individual_assistant_hours"]),
+            "attendance_exempt": bool(row["attendance_exempt"]),
+            "pass_sync_status": row["pass_sync_status"],
+        }
+        review = _as_date(row["iep_review_date"])
+        if review is not None and review < ref:
+            gaps.append({**base, "risk_type": "SEN_IEP_OVERDUE",
+                         "detail": {"days_overdue": (ref - review).days}})
+        last_log = _as_date(row.get("last_intervention_date"))
+        if last_log is None or last_log < cutoff:
+            gaps.append({**base, "risk_type": "SEN_INTERVENTION_GAP",
+                         "detail": {"last_intervention_date": row.get("last_intervention_date"),
+                                    "lookback_days": lookback}})
+        if row["pass_sync_status"] == "PENDING_PASS_SYNC":
+            gaps.append({**base, "risk_type": "SEN_PASS_UNSYNCED",
+                         "detail": {"pass_sync_status": row["pass_sync_status"]}})
+
+    counts: dict[str, int] = {}
+    for gap in gaps:
+        counts[gap["risk_type"]] = counts.get(gap["risk_type"], 0) + 1
+    return {
+        "status": "OK",
+        "school_id": str(school_id)[:64],
+        "reference_date": ref.isoformat(),
+        "profiles": profiles,
+        "gaps": gaps,
+        "counts": counts,
+        "profile_count": len(profiles),
+    }
+
+
+def sync_sen_risk_flags(gaps: list[dict[str, Any]],
+                        students: Optional[list[dict[str, Any]]] = None,
+                        school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
+    """Mirror SEN exception flags into the same graph shape as other risks."""
+    risk_by_student: dict[str, list[str]] = {}
+    for gap in gaps:
+        key = str(gap.get("source_student_id") or gap.get("student_id") or "")
+        if not key:
+            continue
+        risk_by_student.setdefault(key, [])
+        if gap["risk_type"] not in risk_by_student[key]:
+            risk_by_student[key].append(gap["risk_type"])
+    rows = students or [
+        {
+            "source_student_id": gap.get("source_student_id"),
+            "student_id": gap.get("student_id"),
+            "first_name": (gap.get("student_name") or "Student").split(" ")[0],
+            "last_name": (gap.get("student_name") or "Student").split(" ")[-1],
+            "grade_level": gap.get("grade_level") or 1,
+            "school_id": gap.get("school_id") or school_id,
+            "curriculum_track": gap.get("curriculum_track"),
+        }
+        for gap in gaps
+        if gap.get("source_student_id")
+    ]
+    if not rows:
+        return {"students_upserted": 0, "risk_edges": 0}
+    return sync_students_to_graph(rows, risk_by_student, school_id=school_id)
 
 
 # ---------------------------------------------------------------------------
@@ -1053,6 +1386,19 @@ def ingest_batch(batch: "Any", sync_graph: bool = True) -> dict[str, Any]:
     vanished_staff = [str(i) for i in meta.get("vanished_staff_source_ids") or []]
     if vanished_staff:
         summary["syncs"]["deactivated_staff"] = deactivate_staff_members(sid, vanished_staff)
+
+    sen_rows = list(meta.get("sen_profiles") or [])
+    if sen_rows:
+        sen_upserted = 0
+        for sen_row in sen_rows:
+            if not isinstance(sen_row, dict):
+                continue
+            try:
+                upsert_sen_profile(sen_row, school_id=sid)
+                sen_upserted += 1
+            except Exception as exc:
+                summary["connector_errors"].append(f"sen_profiles: {exc}")
+        summary["syncs"]["sen_profiles"] = {"upserted": sen_upserted, "table": "sen_profiles"}
 
     summary["finished_at"] = datetime.utcnow().isoformat() + "Z"
     return summary

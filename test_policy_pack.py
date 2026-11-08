@@ -81,8 +81,10 @@ def part1() -> None:
     ok("pack glob is flat + sorted, minus pack documentation",
        [p.name for p in docs] == sorted([
            "khda_adek_health_safety_protocols.md",
+           "khda_adek_spea_inclusion_framework.md",
            "moe_ai_curriculum_framework.md",
            "staff_safeguarding_handbook.md",
+           "uae_attendance_policy_2025_2026.md",
        ]),
        f"{[p.name for p in docs]}")
     ok("README.md / FORMAT.md are never parsed as policy documents",
@@ -227,21 +229,30 @@ def part3() -> None:
     section("3 — RISK_POLICY_MAP / POLICY_DEPT_RULES / DEPARTMENTS come from config")
 
     cfg = load_pack_config(MSOE_PACK)
-    ok("pack.config.yml loads DEPARTMENTS", len(cfg.departments) == 8,
+    ok("pack.config.yml loads DEPARTMENTS", len(cfg.departments) == 9,
        f"{len(cfg.departments)} departments")
-    ok("pack.config.yml loads POLICY_DEPT_RULES", len(cfg.policy_dept_rules) == 9,
+    ok("pack.config.yml loads POLICY_DEPT_RULES", len(cfg.policy_dept_rules) == 17,
        f"{len(cfg.policy_dept_rules)} rules")
 
     # The exact values that used to be hardcoded in build_knowledge_graph.
+    expected_risk_map = {
+        "VACCINATION_EXPIRED": {"policy_file": "khda_adek_health_safety_protocols",
+                                "clause_keyword": "Campus Health"},
+        "CHRONIC_ATTENDANCE": {"policy_file": "khda_adek_health_safety_protocols",
+                               "clause_keyword": "Campus Health"},
+        "FEE_OVERDUE": {"policy_file": "staff_safeguarding_handbook",
+                        "clause_keyword": "Purpose"},
+        "SEN_IEP_OVERDUE": {"policy_file": "khda_adek_spea_inclusion_framework",
+                            "clause_keyword": "IEP Review"},
+        "SEN_INTERVENTION_GAP": {"policy_file": "khda_adek_spea_inclusion_framework",
+                                 "clause_keyword": "Intervention Logging"},
+        "SEN_PASS_UNSYNCED": {"policy_file": "khda_adek_spea_inclusion_framework",
+                              "clause_keyword": "eSIS and PASS Provision"},
+        "ATTENDANCE_STAGE_ESCALATION": {"policy_file": "uae_attendance_policy_2025_2026",
+                                        "clause_keyword": "Staged Warning"},
+    }
     ok("RISK_POLICY_MAP preserved across the extraction",
-       cfg.risk_policy_map == {
-           "VACCINATION_EXPIRED": {"policy_file": "khda_adek_health_safety_protocols",
-                                   "clause_keyword": "Campus Health"},
-           "CHRONIC_ATTENDANCE": {"policy_file": "khda_adek_health_safety_protocols",
-                                  "clause_keyword": "Campus Health"},
-           "FEE_OVERDUE": {"policy_file": "staff_safeguarding_handbook",
-                           "clause_keyword": "Purpose"},
-       },
+       cfg.risk_policy_map == expected_risk_map,
        f"{sorted(cfg.risk_policy_map)}")
 
     import build_knowledge_graph as bkg
@@ -653,3 +664,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def test_policy_pack_suite():
+    """Pytest entrypoint for the script-style suite (also runnable directly)."""
+    assert main() == 0
