@@ -1,7 +1,7 @@
 # AgentRun / AgentStep — planner trace specification
 
 **Status:** design, ready to implement (est. 1.5 days)
-**Motivation:** the Championship defines an AI Agent as something that *"can plan
+**Motivation:** the Championship (Best Youth AI Agent) defines an AI Agent as something that *"can plan
 multiple steps, connect with other systems, learn from results and keep working
 towards an outcome."* Alchemist today has tools, decisions, an action gate and a
 full audit trail — but no persisted record of *planning*. This adds the plan and

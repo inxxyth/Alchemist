@@ -1,6 +1,6 @@
 # Alchemist — submission inventory
 
-**Create AI Agents Championship · Best Business AI Agent**
+**Create AI Agents Championship · Best Youth AI Agent**
 
 This file exists so a reviewer can separate our work from the repository's
 dependencies in under two minutes. For the third-party inventory, read
@@ -133,8 +133,9 @@ Proof run with figures, screenshots and logs: `ALCHEMIST-PROOF-BOOK.html`,
 | **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP, no MySQL, no Neo4j. Demo script in `RUNBOOK.md`. |
 
 **Stage:** early MVP. One demo tenant, synthetic data, no paying customers.
-**Entry:** Best Business AI Agent — public-sector use is explicitly in scope, and
-school operations with measurable ROI is the cleanest fit.
+**Entry:** Best Youth AI Agent — student-built under-21 entry for the Dubai
+AI Agent Championship; school operations with measurable ROI is the evidence
+of impact.
 **Language:** all code, docs, tests and demo material are English.
 
 ---
