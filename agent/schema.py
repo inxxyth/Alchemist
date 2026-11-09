@@ -18,3 +18,6 @@ class AgentServices:
     approval_store: Any
     outbox: Any
     llm: Any
+    #: Optional graph facade (``main.GRAPH_BACKEND``). ``None`` keeps the M3
+    #: behaviour: the tool tries Neo4j and falls back to ``graph_fallback``.
+    graph: Any = None

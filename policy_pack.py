@@ -307,6 +307,52 @@ def clause_keyword_for_risk(school_id: str | None, risk_type: str) -> str | None
     return entry["clause_keyword"] if entry else None
 
 
+def clause_for_risk(school_id: str | None, risk_type: str) -> dict[str, Any] | None:
+    """Resolve one risk type to its governing clause from the pack document.
+
+    Single source of truth for the agent tool and the Python/SQL graph
+    fallback: ``RISK_POLICY_MAP`` picks the document and a heading keyword; a
+    keyword that matches nothing returns ``None`` instead of borrowing the
+    first clause (the M1 no-fallback rule).
+    """
+    entry = risk_policy_entry(school_id, risk_type)
+    pack_dir = pack_dir_for_school(school_id)
+    if not entry or pack_dir is None:
+        return None
+    path = pack_dir / f"{entry['policy_file']}.md"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    title_match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+    reference_match = DOC_REFERENCE_RE.search(text)
+    matches = list(CLAUSE_H2_RE.finditer(text))
+    keyword = entry["clause_keyword"].casefold()
+    chosen = next(
+        (m for m in matches if keyword in (m.group(2) or "").casefold()), None
+    )
+    if chosen is None:
+        return None
+    next_start = next(
+        (m.start() for m in matches if m.start() > chosen.start()), len(text)
+    )
+    body = text[chosen.end():next_start].strip()
+    title = title_match.group(1).strip() if title_match else path.stem
+    clause_number = chosen.group(1).strip()
+    reference = (reference_match.group(1).strip()
+                 if reference_match else "")
+    return {
+        "risk_type": risk_type,
+        "source_file": path.name,
+        "policy_title": title,
+        "policy_reference": reference,
+        "clause_number": clause_number,
+        "heading": chosen.group(2).strip(),
+        "text_content": body[:TEXT_CONTENT_LIMIT],
+        "clause_id": f"{path.name}:{clause_number}",
+        "standard_code": f"{reference or title}§{clause_number}",
+    }
+
+
 # ---------------------------------------------------------------------------
 # The ADDRESSED_BY link — one query, used by both call sites
 # ---------------------------------------------------------------------------

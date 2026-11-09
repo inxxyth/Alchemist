@@ -8,12 +8,12 @@ existing approval store; execution remains the human approval path.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Literal, Optional
 
 import attendance_policy
+import graph_fallback
 import policy_pack
 import roi_model
 import rubric_engine
@@ -116,38 +116,7 @@ def policy_clause(school_id: str, risk_type: str) -> Optional[dict[str, Any]]:
     Same resolution as the graph linker: ``RISK_POLICY_MAP`` picks the
     document and a heading keyword, never a silent first-clause fallback.
     """
-    entry = policy_pack.risk_policy_entry(school_id, risk_type)
-    pack_dir = policy_pack.pack_dir_for_school(school_id)
-    if not entry or pack_dir is None:
-        return None
-    path = pack_dir / f"{entry['policy_file']}.md"
-    if not path.is_file():
-        return None
-    text = path.read_text(encoding="utf-8")
-    title_match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
-    reference_match = policy_pack.DOC_REFERENCE_RE.search(text)
-    matches = list(policy_pack.CLAUSE_H2_RE.finditer(text))
-    keyword = entry["clause_keyword"].casefold()
-    chosen = next(
-        (m for m in matches if keyword in (m.group(2) or "").casefold()), None
-    )
-    if chosen is None:
-        return None
-    next_start = next(
-        (m.start() for m in matches if m.start() > chosen.start()), len(text)
-    )
-    body = text[chosen.end():next_start].strip()
-    return {
-        "risk_type": risk_type,
-        "source_file": path.name,
-        "policy_title": title_match.group(1).strip() if title_match else path.stem,
-        "policy_reference": (reference_match.group(1).strip()
-                             if reference_match else ""),
-        "clause_number": chosen.group(1).strip(),
-        "heading": chosen.group(2).strip(),
-        "text_content": body[: policy_pack.TEXT_CONTENT_LIMIT],
-        "clause_id": f"{path.name}:{chosen.group(1).strip()}",
-    }
+    return policy_pack.clause_for_risk(school_id, risk_type)
 
 
 def _risk_rows(ctx: ToolContext, grade_level: Optional[int],
@@ -199,6 +168,21 @@ def _risk_rows(ctx: ToolContext, grade_level: Optional[int],
 
 def _graph_rows(ctx: ToolContext, grades: list[int], risk_type: str,
                 limit: int) -> list[dict[str, Any]]:
+    graph = getattr(ctx.services, "graph", None)
+    if graph is not None:
+        return graph.query_paths_for_exec(
+            grades, risk_type, ctx.school_id, limit)
+    if graph_fallback.configured_backend() != "python":
+        try:
+            return _neo4j_graph_rows(ctx, grades, risk_type, limit)
+        except Exception:
+            pass
+    return graph_fallback.query_paths_for_exec(
+        _risk_rows(ctx, None, 500), grades, risk_type, ctx.school_id, limit)
+
+
+def _neo4j_graph_rows(ctx: ToolContext, grades: list[int], risk_type: str,
+                      limit: int) -> list[dict[str, Any]]:
     if grades:
         grade_filter = "WHERE s.grade_level IN $grades AND s.school_id = $school_id"
     else:

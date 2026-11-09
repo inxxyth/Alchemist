@@ -5,7 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY main.py llm_client.py sis_adapter.py gibbon_bridge.py start_msoe.py \
      gibbon_bootstrap_settings.py gibbon_seed_demo_ops.py gibbon_install_msoe_module.py \
      roi_model.py build_knowledge_graph.py schema.sql \
-     policy_pack.py validate_policy_pack.py \
+     policy_pack.py validate_policy_pack.py graph_fallback.py \
      audit_log.py retention_sweep.py residency_check.py auth_gibbon.py \
      action_outbox.py security.py approval_preflight.py \
      attendance_policy.py family_inbox.py grade_integrity.py pii_guard.py \

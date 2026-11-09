@@ -23,6 +23,7 @@ import hashlib
 import hmac
 import json
 import re
+import threading as _threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -49,6 +50,7 @@ from llm_client import (
     parse_grade_scope,
 )
 import audit_log
+import graph_fallback
 import roi_model
 import security
 import substitute_ranking
@@ -506,9 +508,19 @@ def _startup() -> None:
         max_connection_pool_size=NEO4J_POOL_SIZE,
         connection_acquisition_timeout=NEO4J_ACQUIRE_TIMEOUT,
     )
-    # Lightweight connectivity probe (NOT verify_connectivity — that can block)
-    with neo4j_session() as session:
-        session.run("RETURN 1 AS ok").single()
+    # Lightweight connectivity probe (NOT verify_connectivity — that can block).
+    # M4: a missing Neo4j must not stop the API — the Python/SQL graph fallback
+    # takes over and /health names it. An explicit MSOE_GRAPH_BACKEND=neo4j
+    # still fails loudly.
+    try:
+        with neo4j_session() as session:
+            session.run("RETURN 1 AS ok").single()
+    except Exception as exc:
+        _mark_graph_backend("python", "unavailable", type(exc).__name__)
+        print(f"[startup] Neo4j unavailable ({type(exc).__name__}); "
+              "Python/SQL graph fallback active", flush=True)
+        if graph_fallback.configured_backend() == "neo4j":
+            raise
 
 
 @app.on_event("shutdown")
@@ -778,7 +790,7 @@ def pg_risk_students(school_id: str = "default", limit: int = 500) -> list[dict[
         return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
-def neo4j_policy_for_risk(risk_type: str, school_id: str = "default") -> list[dict[str, Any]]:
+def _neo4j_policy_for_risk(risk_type: str, school_id: str = "default") -> list[dict[str, Any]]:
     """Traverse Neo4j RiskFlag → Standard → Policy for a given risk type.
 
     Only the **current** revision of a policy is consulted
@@ -822,7 +834,7 @@ def neo4j_all_competencies(school_id: str = "default") -> list[dict[str, Any]]:
         return [dict(r) for r in session.run(cypher, school_id=school_id)]
 
 
-def neo4j_student_risk_paths(school_id: str = "default", limit: int = 100) -> list[dict[str, Any]]:
+def _neo4j_student_risk_paths(school_id: str = "default", limit: int = 100) -> list[dict[str, Any]]:
     cypher = """
         MATCH path = (s:Student)-[:HAS_RISK]->(rf:RiskFlag)-[:ADDRESSED_BY]->(std:Standard)-[:PART_OF]->(p:Policy)
         WHERE s.school_id = $school_id
@@ -850,7 +862,7 @@ def neo4j_student_risk_paths(school_id: str = "default", limit: int = 100) -> li
         return [dict(r) for r in session.run(cypher, school_id=school_id, limit=limit)]
 
 
-def neo4j_query_paths_for_exec(grades: list[int], risk_type: str,
+def _neo4j_query_paths_for_exec(grades: list[int], risk_type: str,
                                school_id: str = "default",
                                limit: int = 25) -> list[dict[str, Any]]:
     if grades:
@@ -884,6 +896,124 @@ def neo4j_query_paths_for_exec(grades: list[int], risk_type: str,
         params["grades"] = grades
     with neo4j_session() as session:
         return [dict(r) for r in session.run(cypher, **params)]
+
+
+# ---------------------------------------------------------------------------
+# Graph backend (M4) — Neo4j first, Python/SQL fallback when it is down
+# ---------------------------------------------------------------------------
+
+_GRAPH_BACKEND_STATE: dict[str, str] = {
+    "backend": "neo4j",
+    "neo4j": "unknown",
+    "reason": "",
+}
+_GRAPH_BACKEND_LOCK = _threading.Lock()
+
+
+def reset_graph_backend() -> None:
+    """Forget the last backend observation (tests / `/health`)."""
+    with _GRAPH_BACKEND_LOCK:
+        _GRAPH_BACKEND_STATE.update(backend="neo4j", neo4j="unknown", reason="")
+
+
+def _mark_graph_backend(backend: str, neo4j: str, reason: str = "") -> None:
+    with _GRAPH_BACKEND_LOCK:
+        _GRAPH_BACKEND_STATE.update(
+            backend=backend, neo4j=neo4j, reason=str(reason)[:200])
+
+
+def graph_backend_status() -> dict[str, str]:
+    """Which graph backend last answered, and Neo4j's last observed state."""
+    with _GRAPH_BACKEND_LOCK:
+        return {**_GRAPH_BACKEND_STATE,
+                "mode": graph_fallback.configured_backend()}
+
+
+def _fallback_students(school_id: str) -> list[dict[str, Any]]:
+    # LIMIT 500 mirrors pg_risk_students' default; a demo tenant is far below.
+    return pg_risk_students(school_id=school_id, limit=500)
+
+
+def neo4j_policy_for_risk(risk_type: str, school_id: str = "default") -> list[dict[str, Any]]:
+    """RiskFlag → Standard → Policy, from Neo4j or the Python/SQL fallback."""
+    mode = graph_fallback.configured_backend()
+    if mode != "python":
+        try:
+            rows = _neo4j_policy_for_risk(risk_type, school_id=school_id)
+            for row in rows:
+                # collect(DISTINCT …) has no order contract; sort so the two
+                # backends answer identically.
+                row["departments"] = sorted(row.get("departments") or [])
+            _mark_graph_backend("neo4j", "connected")
+            return rows
+        except Exception as exc:
+            _mark_graph_backend("python", "unavailable", type(exc).__name__)
+            if mode == "neo4j":
+                raise
+    else:
+        _mark_graph_backend("python", "skipped")
+    return graph_fallback.policy_for_risk(
+        risk_type, school_id, _fallback_students(school_id))
+
+
+def neo4j_student_risk_paths(school_id: str = "default", limit: int = 100) -> list[dict[str, Any]]:
+    """All four-hop student paths, from Neo4j or the Python/SQL fallback."""
+    mode = graph_fallback.configured_backend()
+    if mode != "python":
+        try:
+            rows = _neo4j_student_risk_paths(school_id=school_id, limit=limit)
+            _mark_graph_backend("neo4j", "connected")
+            return rows
+        except Exception as exc:
+            _mark_graph_backend("python", "unavailable", type(exc).__name__)
+            if mode == "neo4j":
+                raise
+    else:
+        _mark_graph_backend("python", "skipped")
+    return graph_fallback.student_risk_paths(
+        _fallback_students(school_id), school_id, limit)
+
+
+def neo4j_query_paths_for_exec(grades: list[int], risk_type: str,
+                               school_id: str = "default",
+                               limit: int = 25) -> list[dict[str, Any]]:
+    """Graded four-hop paths, from Neo4j or the Python/SQL fallback."""
+    mode = graph_fallback.configured_backend()
+    if mode != "python":
+        try:
+            rows = _neo4j_query_paths_for_exec(
+                grades, risk_type, school_id=school_id, limit=limit)
+            _mark_graph_backend("neo4j", "connected")
+            return rows
+        except Exception as exc:
+            _mark_graph_backend("python", "unavailable", type(exc).__name__)
+            if mode == "neo4j":
+                raise
+    else:
+        _mark_graph_backend("python", "skipped")
+    return graph_fallback.query_paths_for_exec(
+        _fallback_students(school_id), grades, risk_type, school_id, limit)
+
+
+class _GraphBackendFacade:
+    """The agent-facing seam; same selection rules as the functions above."""
+
+    def policy_for_risk(self, risk_type: str,
+                        school_id: str = "default") -> list[dict[str, Any]]:
+        return neo4j_policy_for_risk(risk_type, school_id=school_id)
+
+    def student_risk_paths(self, school_id: str = "default",
+                           limit: int = 100) -> list[dict[str, Any]]:
+        return neo4j_student_risk_paths(school_id=school_id, limit=limit)
+
+    def query_paths_for_exec(self, grades: list[int], risk_type: str,
+                             school_id: str = "default",
+                             limit: int = 25) -> list[dict[str, Any]]:
+        return neo4j_query_paths_for_exec(
+            grades, risk_type, school_id=school_id, limit=limit)
+
+
+GRAPH_BACKEND = _GraphBackendFacade()
 
 
 # ---------------------------------------------------------------------------
@@ -1703,7 +1833,6 @@ def root() -> JSONResponse:
 # computation, only the DB round-trips.
 _HEALTH_CACHE: dict[str, Any] = {"at": 0.0, "body": None}
 _HEALTH_CACHE_TTL_S = 5.0
-import threading as _threading
 
 _HEALTH_CACHE_LOCK = _threading.Lock()
 
@@ -1743,10 +1872,29 @@ def health() -> dict[str, Any]:
     residency = residency_check_region()
     if not residency["allowed"]:
         print(f"[health] RESIDENCY CLAIM INVALID: {residency}", flush=True)
+    graph_mode = graph_fallback.configured_backend()
+    if graph_mode == "python":
+        graph_backend = "python"
+    elif graph_mode == "neo4j":
+        graph_backend = "neo4j"
+    else:
+        graph_backend = "neo4j" if neo_ok else "python"
+    graph_ok = neo_ok or (graph_backend == "python" and graph_mode != "neo4j")
+    _mark_graph_backend(
+        graph_backend,
+        "connected" if neo_ok else "unavailable",
+        "" if graph_ok else "no graph backend available",
+    )
     body = {
-        "status": "healthy" if (pg_ok and neo_ok and residency["allowed"]) else "degraded",
+        "status": ("healthy" if (pg_ok and graph_ok and residency["allowed"])
+                   else "degraded"),
         "postgres": "connected" if pg_ok else "unavailable",
         "neo4j": "connected" if neo_ok else "unavailable",
+        "graph": {
+            "backend": graph_backend,
+            "neo4j": "connected" if neo_ok else "unavailable",
+            "mode": graph_mode,
+        },
         "data_region": residency["value"],
         "residency": residency,
         "llm": llm.status(),
@@ -3945,6 +4093,7 @@ def _agent_services() -> AgentServices:
         approval_store=approval_store,
         outbox=action_outbox_store,
         llm=llm,
+        graph=GRAPH_BACKEND,
     )
 
 
