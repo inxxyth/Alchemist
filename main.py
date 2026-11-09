@@ -934,6 +934,8 @@ def graph_backend_status() -> dict[str, str]:
 
 def _fallback_students(school_id: str) -> list[dict[str, Any]]:
     # LIMIT 500 mirrors pg_risk_students' default; a demo tenant is far below.
+    # On a very large tenant a rare risk could fall outside this window, which
+    # yields NO_EVIDENCE (a safe refusal), never a wrong path.
     return pg_risk_students(school_id=school_id, limit=500)
 
 

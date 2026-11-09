@@ -105,6 +105,19 @@ cover:
 - **Fixtures**: `fixtures/gibbon/` is synthetic (`is_synthetic: true`) and
   contains no real PII. Do not load production exports into test fixtures.
 
+## Known gaps (scheduled hardening)
+
+- **WhatsApp webhook tenant scope (M7).**
+  `/api/v1/comms/whatsapp/webhook` is public by design (Meta cannot present a
+  school API key) and authenticates one global
+  `MSOE_WHATSAPP_WEBHOOK_SECRET`; the `school_id` in the body selects the
+  tenant. A per-school secret or a signed school claim is the correct fix — it
+  is a redesign, not an allowlist, because a holder of the global secret could
+  still name another configured tenant. Until then, deploy one webhook
+  endpoint/secret per school (reverse-proxy separation) if a multi-tenant
+  instance accepts external WhatsApp traffic. `test_whatsapp_bridge.py`
+  documents the current behaviour.
+
 ## License check
 
 - **Gibbon** is GPLv3. It runs as a separate PHP/Apache service and is reached

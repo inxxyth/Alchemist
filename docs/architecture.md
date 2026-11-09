@@ -123,6 +123,20 @@ paragraph.
 `LLMPlanner` is an optimisation: a timeout or transport failure switches the
 run to the deterministic planner and records that fact in the trace.
 
+## Graph backend (M4)
+
+Neo4j is the primary graph. `graph_fallback.py` rebuilds the **same four-hop
+shape** (`Student → RiskFlag → Standard → Policy`, with node ids) from
+`policy_pack` + `pg_risk_students` when Neo4j is unavailable. The public
+`neo4j_policy_for_risk` / `neo4j_student_risk_paths` /
+`neo4j_query_paths_for_exec` functions try Neo4j first and fall back on a
+driver error; `/health` reports `graph.backend` (`neo4j` or `python`) and
+`graph.neo4j`. `MSOE_GRAPH_BACKEND=neo4j|python` forces a path for tests and
+the M7 offline profile. Node ids are Neo4j `elementId()` values, or
+deterministic `sql:<label>:<school>:<key>` strings from the fallback. A risk
+that no student carries yields no path, and a clause keyword that matches
+nothing yields no clause — the fallback never invents evidence.
+
 ## Frontend hosting
 
 `web/dist` is served both by FastAPI at `/app/` and by the Gibbon Apache
@@ -130,3 +144,10 @@ reverse proxy at `/alchemist/app/`. Asset and API paths are relative or derived
 at runtime (`apiRoot()`/`appBase()`), so one build serves both mounts. No host
 name appears in `web/src`; host-specific copy comes from the manifest/branding
 or the host config response.
+
+`web/src/pages/Agent.tsx` renders the AgentRun trace: the plan with its
+`plan_version`, every ACT/OBSERVE/VERIFY/REVISE row, the PROPOSE step, a
+visible `REFUSED / <code>` banner, the verified evidence path, and the
+invariant gate. Its approval link is `/approvals#ACT-xxxxx`; the approvals page
+scrolls to and expands that row. The default demo manifest is synthetic;
+`fixtures/host/gibbon.manifest.yml` selects the full Gibbon profile.
