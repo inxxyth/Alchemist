@@ -112,6 +112,10 @@ def _decode_verified(token: str, secret: Optional[str] = None) -> dict[str, Any]
 
 def normalize_role(role: Any) -> str:
     text = str(role or "").strip().lower().replace("-", " ").replace("_", " ")
+    if text == "service":
+        # `/api/v1/auth/session` already validated an X-API-Key; a service
+        # session keeps the full permission set ROLE_PERMISSIONS grants it.
+        return "service"
     if text in {"admin", "administrator", "system administrator", "superadmin"}:
         return "admin"
     if text in {"principal", "head", "headteacher", "head teacher", "vice principal"}:

@@ -18,6 +18,7 @@ from pathlib import Path
 
 os.environ.setdefault("MSOE_API_KEYS", "default:demo-api-key-2026")
 os.environ.setdefault("MSOE_GIBBON_SHARED_SECRET", "msoe-gibbon-hmac-2026-dev")
+os.environ.setdefault("MSOE_SYNTHETIC_SHARED_SECRET", "msoe-synthetic-hmac-2026-dev")
 
 import auth_gibbon  # noqa: E402  (env must be set first)
 
@@ -68,7 +69,7 @@ def _call(
         )
 
 
-def assertion(**overrides: object) -> str:
+def assertion(*, secret: str | None = None, **overrides: object) -> str:
     payload = {
         "person_id": "0000000001",
         "role": "teacher",
@@ -77,7 +78,9 @@ def assertion(**overrides: object) -> str:
         "nonce": "nonce-%d" % time.time_ns(),
     }
     payload.update(overrides)
-    return auth_gibbon.sign_payload(payload, os.environ["MSOE_GIBBON_SHARED_SECRET"])
+    return auth_gibbon.sign_payload(
+        payload, secret or os.environ["MSOE_GIBBON_SHARED_SECRET"]
+    )
 
 
 class AssertionTests(unittest.TestCase):
@@ -119,6 +122,16 @@ class AssertionTests(unittest.TestCase):
         auth_gibbon.verify_assertion(token)
         with self.assertRaises(auth_gibbon.AuthError):
             auth_gibbon.verify_assertion(token)
+
+    def test_service_role_keeps_its_full_permission_set(self) -> None:
+        # `/api/v1/auth/session` issues role="service"; normalize_role used to
+        # fall through to the teacher default, hiding executive/approvals pages
+        # from a local service-key session.
+        self.assertEqual(auth_gibbon.normalize_role("service"), "service")
+        self.assertEqual(
+            set(auth_gibbon.permissions_for_role("service")),
+            set(auth_gibbon.ALL_PERMISSIONS),
+        )
 
     def test_missing_claim_rejected(self) -> None:
         token = auth_gibbon.sign_payload(
@@ -178,9 +191,21 @@ class MiddlewareTests(unittest.TestCase):
     def setUp(self) -> None:
         auth_gibbon.reset_replay_cache()
 
+    def api_secret(self) -> str:
+        """Sign with the host the API is actually configured for (Q-HOST)."""
+        status, _headers, host = _call("GET", "/api/v1/host")
+        self.assertEqual(status, 200, host)
+        env_name = (
+            "MSOE_SYNTHETIC_SHARED_SECRET"
+            if host.get("adapter") == "synthetic"
+            else "MSOE_GIBBON_SHARED_SECRET"
+        )
+        return os.environ[env_name]
+
     def exchange(self, role: str, nonce: str) -> dict:
         token = assertion(
-            role=role, nonce=f"{nonce}-{time.time_ns()}-{os.urandom(4).hex()}"
+            role=role, nonce=f"{nonce}-{time.time_ns()}-{os.urandom(4).hex()}",
+            secret=self.api_secret(),
         )
         status, _headers, body = _call("POST", "/api/v1/auth/gibbon", {"assertion": token})
         self.assertEqual(status, 200, body)
@@ -242,13 +267,14 @@ class MiddlewareTests(unittest.TestCase):
         body = self.exchange("compliance", "middleware-exchange-1")
         self.assertTrue(body["token"])
         self.assertEqual(body["user"]["role"], "compliance")
-        session = auth_gibbon.verify_session(body["token"])
+        session = auth_gibbon.verify_session(body["token"], self.api_secret())
         self.assertEqual(session["person_id"], "0000000001")
         self.assertEqual(session["typ"], "session")
 
     def test_exchange_sets_httponly_cookie(self) -> None:
         token = assertion(
-            role="admin", nonce=f"middleware-cookie-{time.time_ns()}"
+            role="admin", nonce=f"middleware-cookie-{time.time_ns()}",
+            secret=self.api_secret(),
         )
         status, headers, _body = _call(
             "POST", "/api/v1/auth/gibbon", {"assertion": token}
@@ -260,7 +286,10 @@ class MiddlewareTests(unittest.TestCase):
         self.assertIn("SameSite=lax", cookie)
 
     def test_replayed_exchange_rejected(self) -> None:
-        token = assertion(nonce=f"middleware-replay-{time.time_ns()}")
+        token = assertion(
+            nonce=f"middleware-replay-{time.time_ns()}",
+            secret=self.api_secret(),
+        )
         first_status, _headers, _body = _call(
             "POST", "/api/v1/auth/gibbon", {"assertion": token}
         )
