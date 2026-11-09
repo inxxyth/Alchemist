@@ -47,3 +47,36 @@ See `docs/first-run.md` for prerequisites, the one-command setup, the
 reviewer click-through, and troubleshooting. The dashboard module source is
 installed by `scripts/gibbon/bootstrap.sh` from `scripts/gibbon/module/`; that
 source is the SSO version, not the older status-page iframe.
+
+## M4 — Agent run on the synthetic stage (2026-11-09)
+
+Reproduce with:
+
+```bash
+make demo-fast      # synthetic host, offline, no Gibbon containers
+make e2e-agent      # Agent beat only (no PHP/MySQL/Apache in the path)
+```
+
+`playwright-agent.log` records the green run of
+`web/e2e/agent-demo.spec.ts`, which:
+
+1. signs into the SPA at `/app/` with the demo service key
+2. runs the attendance goal and asserts the measured request is **< 300 ms**
+   with `100% offline (MSOE_LLM_EXTERNAL=off)`
+3. runs the ungrounded carbon-footprint goal and asserts the visible
+   `REFUSED / NO_EVIDENCE` banner
+4. follows the invariant gate's approval link to
+   `/approvals#ACT-…`, approves it, and verifies
+   `approval_decision/APPROVED` + `side_effect/EXECUTED` in `audit_log`
+
+Screenshots: `agent.png` (hero trace + refusal banner + invariant gate) and
+`agent-approval.png` (approval inbox after the decision).
+`agent-result.json` is the machine-readable result for the captured run:
+`4e14f602d78e44a1bc97f825` → `AWAITING_HUMAN`, measured `267.5 ms`,
+approval `ACT-07381`, audit entries `3056`/`3057`.
+
+The portal half of the invariant gate (`DOM Readback: 6/6 fields`,
+`save_clicked: FALSE`, approval `ACT-07382`) comes from the real runtime trace
+`7fceb01b6d654ce1baafc070`; the deterministic planner does not yet select
+`portal.sink` (M7 split-screen work), so that trace was captured with a
+scripted planner through the same runtime/tool/approval path.

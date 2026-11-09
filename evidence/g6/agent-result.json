@@ -1,0 +1,18 @@
+{
+  "verified_at": "2026-11-09T13:58:41.068Z",
+  "hero_run_id": "4e14f602d78e44a1bc97f825",
+  "hero_status": "AWAITING_HUMAN",
+  "measured_elapsed_ms": 267.5,
+  "first_hero_elapsed_ms": 285.8999999994412,
+  "offline": "MSOE_LLM_EXTERNAL=off",
+  "refusal": {
+    "goal": "What is our carbon footprint?",
+    "status": "REFUSED",
+    "code": "NO_EVIDENCE"
+  },
+  "approval_id": "ACT-07381",
+  "audit": {
+    "approval_entry_id": 3056,
+    "side_effect_entry_id": 3057
+  }
+}

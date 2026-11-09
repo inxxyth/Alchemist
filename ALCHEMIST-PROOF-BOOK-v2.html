@@ -760,6 +760,49 @@ hr.rule {
     scroll-behavior: auto !important;
   }
 }
+
+/* M4 — Agent.tsx trace / invariant-gate panels */
+.m4-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.m4-trace {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.9rem;
+}
+.m4-trace li { line-height: 1.45; }
+.m4-trace code { font-size: 0.85em; }
+.m4-gate {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.m4-gate li {
+  display: grid;
+  grid-template-columns: minmax(126px, 0.8fr) minmax(0, 1.7fr);
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.m4-gate li:last-child { border-bottom: none; }
+.m4-gate .k { color: var(--fg-3); font-size: 0.82rem; }
+.m4-gate .v { font-family: var(--font-data); font-size: 0.84rem; overflow-wrap: anywhere; }
+.m4-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
 </style>
 
 <!-- ============================= MASTHEAD ============================= -->
@@ -770,7 +813,7 @@ hr.rule {
         <span class="brand-name">Alchemist</span>
         <span class="brand-tag">Proof Book · K-12 Automation</span>
       </div>
-      <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live engine run · 07 Nov 2026 · v2</div>
+      <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live engine runs · 07–09 Nov 2026 · v2</div>
     </div>
 
     <p class="eyebrow">What this is</p>
@@ -782,10 +825,10 @@ hr.rule {
     </p>
 
     <div class="chip-row" style="margin-top:22px">
-      <span class="chip chip--plain">Engine: MSOE · 48 routes</span>
-      <span class="chip chip--plain">Tests: 162 collected · proof subset 32 PASS</span>
-      <span class="chip chip--plain">Graph: Neo4j</span>
-      <span class="chip chip--plain">SIS: Gibbon</span>
+      <span class="chip chip--plain">Engine: MSOE · 53 routes</span>
+      <span class="chip chip--plain">Tests: 220 collected · make test 196 PASS</span>
+      <span class="chip chip--plain">Graph: Neo4j + Python/SQL fallback</span>
+      <span class="chip chip--plain">Host: synthetic stage · Gibbon profile selectable</span>
       <span class="chip chip--good">LLM: deterministic (offline) + OpenRouter on</span>
       <span class="chip chip--plain">Dataset: synthetic demo · 50 students</span>
     </div>
@@ -972,7 +1015,7 @@ hr.rule {
           <p>Based on verified knowledge-graph paths for Grade 1, 5, 6: 25 student(s) are flagged under [CHRONIC_ATTENDANCE] and linked to governing policy clauses. Examples: Ahmed Al Ameri; Ahmed Al Ameri; Ahmed Al Ameri; Hassen Al Ameri; Hassen Al Ameri. Every claim below is backed by an explicit Neo4j node path and policy clause citation.</p>
           <p>Intervention is governed by KHDA / ADEK Health &amp; Safety Protocols, clause 4 (Campus Health Services), policy reference MSOE-HS-2026-02.</p>
         </div>
-        <p class="tiny">Answer as returned by the engine in offline/deterministic mode (<code class="mono">MSOE_LLM_EXTERNAL=off</code>). The same query with external inference on returned the same 25 paths and citation (node ids above) with LLM-synthesised prose. Endpoint: <code class="mono">POST /api/v1/executive/query</code>. Label: <strong>pre-AgentRun (M2.x pending)</strong> — <code class="mono">agent/trace.py</code> + <code class="mono">agent/policy.py</code> exist but the AgentRun runtime (<code class="mono">runtime.py/planner.py/tools.py</code>) is not yet live, so this uses the existing graph-grounded endpoint.</p>
+        <p class="tiny">Answer as returned by the engine in offline/deterministic mode (<code class="mono">MSOE_LLM_EXTERNAL=off</code>). The same query with external inference on returned the same 25 paths and citation (node ids above) with LLM-synthesised prose. Endpoint: <code class="mono">POST /api/v1/executive/query</code>. The AgentRun loop is live (see the M4 panels below); this card shows the pre-loop graph-grounded endpoint that the loop now calls through <code class="mono">graph.evidence_path</code>.</p>
       </div>
 
       <div class="card card--refuse">
@@ -987,6 +1030,94 @@ hr.rule {
         <div class="reason">refusal_reason: Grounded-answer policy: zero verified Neo4j paths and zero scoped PostgreSQL roster rows. Hallucination is not permitted. data_sufficiency: INSUFFICIENT</div>
         <p class="tiny">A workflow would have produced a confident paragraph here. This engine returns nothing it cannot cite.</p>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================= AGENT RUN (M4) ============================= -->
+<section class="band band--ink" id="m4-agent">
+  <div class="wrap">
+    <p class="eyebrow">M4 · Agent run · synthetic stage</p>
+    <h2>One goal. Five steps. A human decision. Nothing sent.</h2>
+    <p class="measure lede">
+      This is the agent loop from <code class="mono">agent/runtime.py</code>, driven
+      through <code class="mono">web/src/pages/Agent.tsx</code> on the synthetic host.
+      The values below are copied from the captured run rows — not from a mock-up.
+      Hero run <code class="mono">4e14f602d78e44a1bc97f825</code>, measured
+      <strong>267.5 ms</strong> end-to-end in the browser with
+      <code class="mono">MSOE_LLM_EXTERNAL=off</code>.
+    </p>
+
+    <div class="m4-grid" style="margin-top:24px">
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--plain">[PLAN] 5 steps (v1)</span>
+          <span class="chip chip--good">100% offline (MSOE_LLM_EXTERNAL=off)</span>
+        </div>
+        <h3>Multi-step plan &amp; tool trace</h3>
+        <ol class="m4-trace">
+          <li><code>[ACT]</code> attendance.classify → Grade 7: 29 student(s) examined; 11 had unexcused absences. Highest case (student 7) has 36.0 effective absence day(s) with 6 Friday/holiday double-counted date(s), stage <code>DAY_15_REGULATOR_REFERRAL_ESIS</code>.</li>
+          <li><code>[ACT]</code> policy.lookup → UAE 2025–26 Attendance Policy and Escalation Framework clause 4 (Staged Warning Escalation) governs <code>ATTENDANCE_STAGE_ESCALATION</code>.</li>
+          <li><code>[ACT]</code> graph.evidence_path → verified 19 four-hop evidence path(s) for <code>CHRONIC_ATTENDANCE</code>: Student → RiskFlag → Standard → Policy.</li>
+          <li><code>[ACT]</code> substitute.rank → 22 candidate(s) for any subject; top staff 3 is internal cover with capacity 6.</li>
+          <li><code>[PROPOSE]</code> notification.draft → #ACT-07381</li>
+        </ol>
+        <p class="tiny" style="margin-top:12px">Every ACT is preceded by its <code class="mono">OBSERVE</code> and followed by <code class="mono">VERIFY</code> row in the trace. The proposal stops the loop: no <code class="mono">next_step</code> after a propose.</p>
+      </div>
+
+      <div class="card">
+        <h3>Verified evidence path</h3>
+        <p class="mono tiny" style="line-height:1.7">
+          (:Student {id, Grade}) -[:HAS_RISK]-&gt; (:RiskFlag {…})
+          -[:ADDRESSED_BY]-&gt; (:Standard {Clause …})
+          -[:PART_OF]-&gt; (:Policy {…})
+        </p>
+        <div class="card-quote" style="margin-top:12px">
+          <p class="mono">Student:302 → RiskFlag:CHRONIC_ATTENDANCE → Standard:4 Campus Health Services → Policy:KHDA / ADEK Health &amp; Safety Protocols</p>
+        </div>
+        <p class="tiny">
+          Node ids from the run: Standard
+          <code class="mono">4:2bc27bbc-8da3-4792-9568-133942dcc9fb:12</code>,
+          Policy <code class="mono">4:2bc27bbc-8da3-4792-9568-133942dcc9fb:8</code>.
+          19 paths returned; the UI shows the first five.
+        </p>
+        <p><strong>Every number maps to row/node ID — or refuses.</strong></p>
+      </div>
+
+      <div class="card">
+        <h3>The invariant gate</h3>
+        <ul class="m4-gate">
+          <li><span class="k">Staged</span><span class="v">Approval #ACT-07381 (parent) · Approval #ACT-07382 (ADEK eSIS)</span></li>
+          <li><span class="k">Target</span><span class="v">ADEK eSIS + Parent</span></li>
+          <li><span class="k">Curfew</span><span class="v">Clear now (window 20:00–07:00 GST)</span></li>
+          <li><span class="k">PII Scrubbed</span><span class="v">Email (parent payload) · none in portal payload</span></li>
+          <li><span class="k">DOM Readback</span><span class="v">6/6 fields</span></li>
+          <li><span class="k">save_clicked</span><span class="v">FALSE</span></li>
+          <li><span class="k">Status</span><span class="v">AWAITING_HUMAN</span></li>
+          <li><span class="k">Unapproved Writes</span><span class="v">0</span></li>
+          <li><span class="k">Ungrounded</span><span class="v">("What is our carbon footprint?") → REFUSED / NO_EVIDENCE</span></li>
+        </ul>
+        <p class="tiny">
+          Parent gate from hero run <code class="mono">4e14f602d78e44a1bc97f825</code>;
+          portal gate from the real runtime trace <code class="mono">7fceb01b6d654ce1baafc070</code>
+          (portal staging captured with a scripted planner because the deterministic
+          planner does not yet select <code class="mono">portal.sink</code> — M7 work).
+          Refusal run <code class="mono">dc1af689650a4bf3a22914be</code>.
+          The JSON evidence is <code class="mono">evidence/g6/agent-result.json</code>.
+        </p>
+      </div>
+    </div>
+
+    <div class="m4-shot" style="margin-top:28px">
+      <img src="evidence/g6/agent.png" alt="Agent run page: a five-step plan and tool trace, a visible REFUSED / NO_EVIDENCE banner for the ungrounded question, the verified four-hop evidence path, and the invariant gate with approval #ACT-07381 staged and zero unapproved writes.">
+      <p class="tiny" style="margin-top:10px">
+        Playwright capture (<code class="mono">web/e2e/agent-demo.spec.ts</code>):
+        the hero trace and the refusal banner coexist, then the approval jump opens
+        <code class="mono">/approvals#ACT-07381</code>; approving it produces
+        <code class="mono">approval_decision/APPROVED</code> and
+        <code class="mono">side_effect/EXECUTED</code> for the same action in
+        <code class="mono">audit_log</code>.
+      </p>
     </div>
   </div>
 </section>
