@@ -92,6 +92,27 @@ class DeterministicPlanner:
                        "Stage a parent notification for human approval."),
         ]
 
+    def _portal_plan(self) -> list[dict[str, Any]]:
+        # M7.0: the split-screen demo stages a real ADEK eSIS excusal from
+        # the top absence the run just measured. student_id / the absence
+        # date are resolved from history at execution time; nothing is
+        # invented (see _decision_at_cursor).
+        grade = self.grades[0] if self.grades else None
+        grade_args = {"grade_level": grade} if grade is not None else {}
+        return [
+            _plan_step(1, "attendance.classify", grade_args,
+                       "Measure effective absence days for the requested cohort."),
+            _plan_step(2, "policy.lookup",
+                       {"risk_type": "ATTENDANCE_STAGE_ESCALATION"},
+                       "Find the staged-warning clause that governs the finding."),
+            _plan_step(3, "portal.sink",
+                       {"portal_target": "adek_esis",
+                        "student_id": None,
+                        "fields": {"attendance_date": None, "status": "absent",
+                                   "minutes_present": 0}},
+                       "Stage the ADEK eSIS absence excusal for human approval."),
+        ]
+
     def _risk_plan(self, risk_type: str, policy_risk: str,
                    propose: bool = True) -> list[dict[str, Any]]:
         grade = self.grades[0] if self.grades else None
@@ -115,6 +136,8 @@ class DeterministicPlanner:
         return steps
 
     def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "portal":
+            return self._portal_plan()
         if self.intent == "attendance":
             return self._attendance_plan()
         if self.intent == "fees":
@@ -198,6 +221,15 @@ class DeterministicPlanner:
                     continue
         return None
 
+    def _resolve_absence_date(self, history: list[dict[str, Any]]):
+        for item in reversed(history):
+            if item.get("tool") != "attendance.classify":
+                continue
+            value = (item.get("observation") or {}).get("top_absence_date")
+            if value:
+                return str(value)
+        return None
+
     def _compose_answer(self, history: list[dict[str, Any]]) -> str:
         parts: list[str] = []
         for item in history:
@@ -227,6 +259,25 @@ class DeterministicPlanner:
                     thought="No PostgreSQL student id to propose against.",
                 )
             args["student_id"] = student_id
+        if step["tool"] == "portal.sink":
+            # M7.0: only stage when the run actually observed a student and
+            # their latest absence. Missing evidence is a refusal, never a
+            # made-up student or a hardcoded demo date.
+            student_id = self._resolve_student_id(history)
+            absence_date = self._resolve_absence_date(history)
+            if student_id is None or not absence_date:
+                return Decision(
+                    done=True,
+                    thought=("No observed student absence to stage in the "
+                             "portal; refusing rather than inventing one."),
+                    refusal_code=policy.REFUSAL_NO_EVIDENCE,
+                )
+            fields = dict(args.get("fields") or {})
+            fields.update(attendance_date=absence_date, status="absent",
+                          minutes_present=0)
+            args["student_id"] = student_id
+            args["portal_target"] = args.get("portal_target") or "adek_esis"
+            args["fields"] = fields
         if step["tool"] == "substitute.rank" and not args.get("subject_needed"):
             args.setdefault("periods", 1)
         return Decision(

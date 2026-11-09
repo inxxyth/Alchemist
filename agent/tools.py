@@ -562,6 +562,9 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         stage = attendance_policy.resolve_escalation_stage(
             effective["effective_days"], is_sen_exempt=sen.get(student_id, False)
         )
+        # The portal plan (M7.0) stages the latest real absence, so expose
+        # it here — never a hardcoded demo date.
+        parsed = [d for d in (_parse_date(v) for v in dates) if d is not None]
         results.append({
             "student_id": student_id,
             "grade_level": grade_by_id[student_id],
@@ -570,6 +573,7 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "double_counted_dates": effective["double_counted_dates"],
             "stage": stage["stage"],
             "sen_exempt": sen.get(student_id, False),
+            "last_absence_date": max(parsed).isoformat() if parsed else None,
         })
     results.sort(key=lambda r: (-r["effective_days"], r["student_id"]))
     top = results[0]
@@ -581,6 +585,7 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "grade_level": r["grade_level"],
             "effective_days": r["effective_days"],
             "stage": r["stage"],
+            "last_absence_date": r["last_absence_date"],
         }
         for r in results[:50]
     ]
@@ -603,6 +608,7 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "top_effective_days": top["effective_days"],
             "top_double_counted": top["double_counted_dates"],
             "top_stage": top["stage"],
+            "top_absence_date": top["last_absence_date"],
             "by_stage": {
                 stage: sum(1 for r in results if r["stage"] == stage)
                 for stage in sorted({r["stage"] for r in results})

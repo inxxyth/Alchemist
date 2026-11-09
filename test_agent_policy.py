@@ -20,6 +20,40 @@ def _step(kind: str, observation: dict, **ids) -> dict:
     }
 
 
+def test_portal_intent_classifies_portal_terms_before_attendance():
+    assert policy.classify_intent(
+        "Fill the ADEK eSIS attendance excusal form in the portal for the "
+        "top Grade 7 case."
+    ) == "portal"
+    assert policy.classify_intent(
+        "Stage the adek pass excusal in the portal"
+    ) == "portal"
+    assert policy.classify_intent("Open the SPEA portal record") == "portal"
+    assert policy.classify_intent(
+        "Record an attendance excusal for the latest absence"
+    ) == "portal"
+    assert policy.classify_intent("Fill the form for the absence") == "portal"
+    # The hero goal names no portal term: it must stay the attendance run.
+    assert policy.classify_intent(
+        "Why did Grade 7 attendance drop this term, and what should we do?"
+    ) == "attendance"
+    # SEN phrasing keeps the existing inclusion intent (earlier entry wins).
+    assert policy.classify_intent(
+        "Audit inclusion IEP compliance for Students of Determination"
+    ) == "inclusion"
+    # Word-boundary guard: "sen" inside "absence"/"present" must not drift
+    # an absence goal to inclusion (M7.0); SEN as a word still does.
+    assert policy.classify_intent(
+        "Record the absence in the eSIS portal"
+    ) == "portal"
+    assert policy.classify_intent(
+        "Why did absences rise in Grade 7?"
+    ) == "attendance"
+    assert policy.classify_intent(
+        "SEN category sync status for Grade 7"
+    ) == "inclusion"
+
+
 def test_intent_classification_covers_demo_goals():
     assert policy.classify_intent(
         "Why did Grade 7 attendance drop this term, and what should we do?"

@@ -254,6 +254,19 @@ def test_attendance_classify_counts_friday_twice(seeded):
     assert result.observation["top_stage"] == "DAY_3_FIRST_WARNING"
 
 
+def test_attendance_classify_exposes_the_top_absence_date(seeded):
+    """M7.0: the portal plan reads a real absence date from the observation."""
+    result = TOOLS["attendance.classify"].handler(_ctx(seeded), {"grade_level": 7})
+    assert result.ok
+    # Student A was absent 2026-09-04 and 2026-09-11: the latest is exposed.
+    assert result.observation["top_absence_date"] == "2026-09-11"
+    top = next(
+        item for item in result.evidence
+        if item["student_id"] == seeded["student_a"]
+    )
+    assert top["last_absence_date"] == "2026-09-11"
+
+
 def test_graph_evidence_path_is_four_hops(seeded):
     result = TOOLS["graph.evidence_path"].handler(
         _ctx(seeded), {"risk_type": "CHRONIC_ATTENDANCE", "grades": [7]}

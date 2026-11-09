@@ -594,3 +594,136 @@ def test_trace_reuses_one_connection_per_thread():
     third = agent_trace._connect()
     assert third is not first
     agent_trace.close_thread_connection()
+
+
+# ---------------------------------------------------------------------------
+# M7.0 — deterministic portal staging intent
+# ---------------------------------------------------------------------------
+
+PORTAL_GOAL = ("Fill the ADEK eSIS attendance excusal form in the portal "
+               "for the top Grade 7 case.")
+
+
+def test_portal_goal_stages_adek_esis_proposal(seeded):
+    """M7.0: a portal goal runs the real loop and stops at the PROPOSE."""
+    before = _approval_count()
+    run = _run(PORTAL_GOAL)
+    assert run["status"] == "AWAITING_HUMAN", run
+    assert run["intent"] == "portal"
+    assert run["llm_calls"] == 0
+    tools = [s["tool"] for s in run["steps"] if s["phase"] == "ACT"]
+    assert tools == ["attendance.classify", "policy.lookup", "portal.sink"]
+    propose = [s for s in run["steps"] if s["phase"] == "PROPOSE"]
+    assert len(propose) == 1
+    proposal = propose[0]
+    assert proposal["tool"] == "portal.sink"
+    assert proposal["status"] == "PROPOSED"
+    assert proposal["outbox_id"] is None
+    observation = proposal["observation"]
+    assert observation["portal_target"] == "adek_esis"
+    assert observation["fields_resolved"] == observation["fields_total"] >= 1
+    assert observation["save_clicked"] is False
+    assert observation["guardrails"]["save_clicked"] is False
+    assert observation["guardrails"]["target"] == "ADEK eSIS"
+
+    approval_id = run["outcome"]["approval_id"]
+    assert proposal["approval_id"] == approval_id
+    approval = main.approval_store.get(approval_id)
+    assert approval["status"] == "PENDING_HUMAN_APPROVAL"
+    assert approval["action"] == "UPDATE_ATTENDANCE_EXCUSED"
+    payload = approval["payload"]
+    assert payload["portal_target"] == "adek_esis"
+    # The staged date is the seeded top absence (2026-09-11), never hardcoded.
+    assert payload["attendance_date"] == "2026-09-11"
+    assert payload["status"] == "absent"
+    assert payload["minutes_present"] == 0
+    assert payload["_save_clicked"] is False
+    assert _approval_count() == before + 1
+    with _conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM action_outbox WHERE action_id=%s",
+                        (approval_id,))
+            assert cur.fetchone()[0] == 0
+    audits = _audit_agent_rows(run["run_id"])
+    assert len(audits) == 1 and audits[0]["outcome"] == "AWAITING_HUMAN"
+
+
+def test_portal_goal_without_absence_evidence_refuses():
+    """M7.0: a portal goal with no seeded absence refuses, never invents."""
+    run = run_agent(
+        "Fill the ADEK eSIS attendance excusal form in the portal.",
+        school_id=f"{SCHOOL}-empty",
+        services=_services(),
+        actor="test", role="service", permissions=ALL_PERMISSIONS,
+        deadline_s=15.0,
+    )
+    assert run["status"] == "REFUSED"
+    assert run["refusal_code"] == "NO_EVIDENCE"
+    assert not [s for s in run["steps"]
+                if s["phase"] == "ACT" and s["tool"] == "portal.sink"]
+
+
+def test_portal_planner_never_invents_a_student_or_date():
+    """M7.0: portal.sink args come from history or the run refuses."""
+    planner = DeterministicPlanner(PORTAL_GOAL, "portal")
+    first = planner.first_plan(PORTAL_GOAL, [])
+    assert not first.done
+    assert [s["tool"] for s in first.plan] == [
+        "attendance.classify", "policy.lookup", "portal.sink"]
+
+    # Step 1 answered with no top student: the planner must refuse, not invent.
+    planner.next_step([], {"steps_used": 0})
+    refusal = planner.next_step(
+        [{"tool": "attendance.classify", "observation": {}, "evidence": []}],
+        {"steps_used": 1})
+    refusal = planner.next_step(
+        [{"tool": "attendance.classify", "observation": {}, "evidence": []},
+         {"tool": "policy.lookup", "observation": {}, "evidence": []}],
+        {"steps_used": 2})
+    assert refusal.done
+    assert refusal.refusal_code == "NO_EVIDENCE"
+
+    # A student but no absence date is still a refusal: no hardcoded demo date.
+    planner = DeterministicPlanner(PORTAL_GOAL, "portal")
+    planner.first_plan(PORTAL_GOAL, [])
+    history = [
+        {"tool": "attendance.classify",
+         "observation": {"top_student_id": 42}, "evidence": []},
+        {"tool": "policy.lookup", "observation": {}, "evidence": []},
+    ]
+    planner.next_step(history[:1], {"steps_used": 0})
+    planner.next_step(history, {"steps_used": 1})
+    decision = planner.next_step(history, {"steps_used": 2})
+    assert decision.done
+    assert decision.refusal_code == "NO_EVIDENCE"
+
+    # With real history the sink args resolve to the observed student + date.
+    planner = DeterministicPlanner(PORTAL_GOAL, "portal")
+    planner.first_plan(PORTAL_GOAL, [])
+    history = [
+        {"tool": "attendance.classify",
+         "observation": {"top_student_id": 42,
+                         "top_absence_date": "2026-09-11"},
+         "evidence": []},
+        {"tool": "policy.lookup", "observation": {}, "evidence": []},
+    ]
+    planner.next_step(history[:1], {"steps_used": 0})
+    planner.next_step(history, {"steps_used": 1})
+    decision = planner.next_step(history, {"steps_used": 2})
+    assert not decision.done
+    assert decision.next["tool"] == "portal.sink"
+    assert decision.next["args"] == {
+        "portal_target": "adek_esis",
+        "student_id": 42,
+        "fields": {"attendance_date": "2026-09-11", "status": "absent",
+                   "minutes_present": 0},
+    }
+
+
+def test_hero_attendance_goal_stays_the_notification_run(seeded):
+    """M7.0: the portal intent must not steal the M4 hero goal."""
+    run = _run("Why did Grade 7 attendance drop this term, and what should we do?")
+    assert run["intent"] == "attendance"
+    tools = [s["tool"] for s in run["steps"] if s["phase"] == "ACT"]
+    assert "portal.sink" not in tools
+    assert tools[-1] == "notification.draft"

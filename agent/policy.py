@@ -66,6 +66,8 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
     "coverage": frozenset({"substitute_candidate"}),
     "compliance": frozenset({"student_risk", "policy_clause",
                              "substitute_candidate"}),
+    "portal": frozenset({"attendance_stage", "policy_clause",
+                         "portal_staging"}),
     "roster": frozenset({"roster_count"}),
     "policy": frozenset({"policy_clause"}),
     "curriculum": frozenset({"rubric_evaluation", "policy_clause"}),
@@ -81,8 +83,14 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                       "immunization", "immunity", "health record")),
     ("fees", ("fee", "fees", "payment", "overdue", "invoice", "bursar",
               "tuition")),
-    ("attendance", ("attendance", "absent", "absence", "truant",
-                    "chronic absence", "attendance rate")),
+    # Portal staging sits before attendance so an explicit eSIS/PASS/excusal
+    # goal drives the sinker plan; a plain attendance question (the hero
+    # goal) still classifies as attendance. SEN phrasing such as "pass
+    # portal" keeps the earlier inclusion intent.
+    ("portal", ("esis", "spea", "pass portal", "adek pass", "portal",
+                 "attendance excusal", "excusal", "fill the form")),
+    ("attendance", ("attendance", "absent", "absence", "absences",
+                    "truant", "chronic absence", "attendance rate")),
     ("roster", ("roster", "enrolment count", "enrollment count",
                 "how many students", "how many active students",
                 "student count")),
@@ -91,6 +99,16 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("roi", ("roi", "time saved", "minutes saved", "hours saved")),
     ("policy", ("policy", "clause", "regulation", "compliance", "khda",
                 "adek", "moe")),
+)
+
+# Word-boundary patterns: a short keyword such as "sen" must not match inside
+# longer words ("absence", "absences", "present"). Without this, any portal
+# goal about a student absence drifts to the inclusion intent and stages a
+# parent notification instead of the portal fill (M7.0).
+_INTENT_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = tuple(
+    (intent, tuple(re.compile(rf"\b{re.escape(keyword)}\b")
+                   for keyword in keywords))
+    for intent, keywords in _INTENT_KEYWORDS
 )
 
 _CROSS_SCHOOL_GOAL_RE = re.compile(r"\bschool[_-]([a-z0-9][a-z0-9_-]{0,62})\b",
@@ -122,8 +140,8 @@ def classify_intent(goal: str) -> str:
     text = str(goal or "").lower()
     if not text.strip():
         return "unknown"
-    for intent, keywords in _INTENT_KEYWORDS:
-        if any(keyword in text for keyword in keywords):
+    for intent, patterns in _INTENT_PATTERNS:
+        if any(pattern.search(text) for pattern in patterns):
             return intent
     return "unknown"
 
