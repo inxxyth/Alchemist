@@ -9,6 +9,7 @@ import { Curriculum } from "./pages/Curriculum";
 import { Dashboard } from "./pages/Dashboard";
 import { Executive } from "./pages/Executive";
 import { Graph } from "./pages/Graph";
+import { Sinker } from "./pages/Sinker";
 import { Substitutes } from "./pages/Substitutes";
 
 function Routing() {
@@ -61,6 +62,14 @@ function Routing() {
             element={
               <RequirePermission permission="executive">
                 <Executive />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="sinker"
+            element={
+              <RequirePermission permission="approvals">
+                <Sinker />
               </RequirePermission>
             }
           />

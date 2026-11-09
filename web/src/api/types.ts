@@ -434,3 +434,32 @@ export interface AgentToolList {
   status: string;
   tools: AgentTool[];
 }
+
+export interface SinkerField {
+  key: string;
+  label: string;
+  selector: string;
+  value: string;
+  expected: string;
+  observed: string;
+  would_match: boolean;
+  match_strategy: string;
+  element_tag: string;
+  dom_name: string;
+  dom_id: string;
+}
+
+export interface SinkerPreview {
+  status: string;
+  approval_id: string;
+  action: string;
+  approval_status: string;
+  portal_target: string;
+  snapshot: string;
+  profile_version: string;
+  fields: SinkerField[];
+  unresolved: string[];
+  field_count: number;
+  save_clicked: boolean;
+  school_id: string;
+}

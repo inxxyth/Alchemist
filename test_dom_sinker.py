@@ -331,3 +331,170 @@ def test_vlm_vision_fallback_resolves_shifted_dom_selector(monkeypatch):
     assert resolved["fields"]["student_id"]["selector"] == "input[name='x99_obscure_field']"
     assert resolved["fields"]["student_id"]["match_strategy"] == "vlm_vision_fallback"
 
+
+
+# ---------------------------------------------------------------------------
+# M7.1 — split-screen read-only preview
+# ---------------------------------------------------------------------------
+
+_PORTAL_PAYLOAD = {
+    "student_id": "S-1", "source_student_id": "S-1", "grade_level": 7,
+    "attendance_date": "2026-09-11", "status": "absent", "minutes_present": 0,
+}
+
+
+def _stage_portal_approval(school, payload):
+    """Stage a PENDING_HUMAN_APPROVAL row like the M7.0 portal plan does."""
+    return main.approval_store.stage(
+        "UPDATE_ATTENDANCE_EXCUSED", "WRITE",
+        "Pytest staged portal payload.",
+        {"school_id": school, **payload},
+    )
+
+
+def test_preview_form_fields_returns_ordered_rows():
+    from integrations.dom_sinker.mapper import preview_form_fields
+
+    preview = preview_form_fields(
+        default_portal_html("adek_esis"), "adek_esis", _PORTAL_PAYLOAD)
+    assert preview["unresolved"] == []
+    assert preview["save_clicked"] is False
+    assert preview["field_count"] == len(preview["fields"]) >= 1
+    keys = [f["key"] for f in preview["fields"]]
+    # Fixture DOM order: studentId, emisId, attendanceDate, status, ...
+    assert keys[0] == "student_id"
+    assert keys.index("attendance_date") < keys.index("status")
+    assert keys.index("status") < keys.index("minutes_present")
+    by_key = {f["key"]: f for f in preview["fields"]}
+    assert by_key["student_id"]["label"] == "Student EMIS ID"
+    assert by_key["attendance_date"]["label"] == "Attendance Date"
+    assert by_key["attendance_date"]["expected"] == "2026-09-11"
+    assert by_key["minutes_present"]["expected"] == "0"
+    assert all(f["would_match"] for f in preview["fields"])
+    assert all(f["match_strategy"] for f in preview["fields"])
+
+
+def test_demo_drift_remove_field_makes_field_unresolved():
+    from integrations.dom_sinker.mapper import apply_demo_drift
+    from integrations.dom_sinker.mapper import preview_form_fields
+
+    drifted = apply_demo_drift(default_portal_html("adek_esis"), "remove-field")
+    preview = preview_form_fields(drifted, "adek_esis", _PORTAL_PAYLOAD)
+    assert preview["unresolved"] == ["minutes_present"]
+    assert "minutes_present" not in {f["key"] for f in preview["fields"]}
+
+
+def test_demo_drift_rename_field_makes_field_unresolved():
+    from integrations.dom_sinker.mapper import apply_demo_drift
+    from integrations.dom_sinker.mapper import preview_form_fields
+
+    drifted = apply_demo_drift(default_portal_html("adek_esis"), "rename-field")
+    preview = preview_form_fields(drifted, "adek_esis", _PORTAL_PAYLOAD)
+    assert preview["unresolved"] == ["minutes_present"]
+
+
+def test_demo_drift_stale_value_breaks_the_readback():
+    from integrations.dom_sinker.mapper import apply_demo_drift
+    from integrations.dom_sinker.mapper import preview_form_fields
+
+    drifted = apply_demo_drift(default_portal_html("adek_esis"), "stale-value")
+    preview = preview_form_fields(drifted, "adek_esis", _PORTAL_PAYLOAD)
+    assert preview["unresolved"] == []
+    date_field = next(
+        f for f in preview["fields"] if f["key"] == "attendance_date")
+    assert date_field["would_match"] is False
+    assert date_field["observed"] == "1999-12-31"
+    assert date_field["expected"] == "2026-09-11"
+
+
+def test_demo_drift_unknown_mode_fails_loudly():
+    from integrations.dom_sinker.mapper import apply_demo_drift
+
+    with pytest.raises(ValueError):
+        apply_demo_drift(default_portal_html("adek_esis"), "typo-drift")
+
+
+def test_preview_route_is_read_only(tmp_path, monkeypatch):
+    security.rate_limiter.reset()
+    monkeypatch.setenv("MSOE_EVIDENCE_DIR", str(tmp_path))
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _stage_portal_approval(school, {
+        "portal_target": "adek_esis", **_PORTAL_PAYLOAD})
+    client = TestClient(main.app)
+    response = client.get(
+        f"/api/v1/sinker/preview?approval_id={action_id}",
+        headers={"X-API-Key": "sinker-test-key"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["approval_id"] == action_id
+    assert body["approval_status"] == "PENDING_HUMAN_APPROVAL"
+    assert body["portal_target"] == "adek_esis"
+    assert body["snapshot"] == "reviewed-fixture"
+    assert body["save_clicked"] is False
+    assert len(body["fields"]) == body["field_count"] >= 1
+    assert body["unresolved"] == []
+    assert body["fields"][0]["key"] == "student_id"
+    # Read-only: the approval is untouched, no outbox row, no evidence file.
+    record = main.approval_store.get(action_id)
+    assert record["status"] == "PENDING_HUMAN_APPROVAL"
+    assert main.action_outbox_store.get_by_key(
+        f"sinker:{action_id}:adek_esis") is None
+    assert not any(tmp_path.iterdir())
+
+
+def test_preview_route_unknown_approval_is_404():
+    security.rate_limiter.reset()
+    main.API_KEYS = {"sinker_school": "sinker-test-key"}
+    client = TestClient(main.app)
+    response = client.get(
+        "/api/v1/sinker/preview?approval_id=ACT-NOPE", 
+        headers={"X-API-Key": "sinker-test-key"})
+    assert response.status_code == 404, response.text
+
+
+def test_preview_route_rejects_cross_school():
+    security.rate_limiter.reset()
+    main.API_KEYS = {
+        "sinker_school": "sinker-test-key",
+        "other_school": "other-test-key",
+    }
+    action_id = _stage_portal_approval("sinker_school", {
+        "portal_target": "adek_esis", **_PORTAL_PAYLOAD})
+    client = TestClient(main.app)
+    response = client.get(
+        f"/api/v1/sinker/preview?approval_id={action_id}",
+        headers={"X-API-Key": "other-test-key"})
+    assert response.status_code == 403, response.text
+    assert "Cross-school request refused" in response.json()["detail"]
+
+
+def test_preview_route_with_drift_returns_an_in_memory_mutation():
+    security.rate_limiter.reset()
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _stage_portal_approval(school, {
+        "portal_target": "adek_esis", **_PORTAL_PAYLOAD})
+    client = TestClient(main.app)
+    response = client.get(
+        f"/api/v1/sinker/preview?approval_id={action_id}&drift=remove-field",
+        headers={"X-API-Key": "sinker-test-key"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["snapshot"] == "demo-drift:remove-field"
+    assert body["unresolved"] == ["minutes_present"]
+    # The committed fixture is never mutated by the demo seam.
+    assert 'name="minutesPresent"' in default_portal_html("adek_esis")
+
+
+def test_preview_route_rejects_an_unknown_drift():
+    security.rate_limiter.reset()
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _stage_portal_approval(school, {
+        "portal_target": "adek_esis", **_PORTAL_PAYLOAD})
+    client = TestClient(main.app)
+    response = client.get(
+        f"/api/v1/sinker/preview?approval_id={action_id}&drift=typo-drift",
+        headers={"X-API-Key": "sinker-test-key"})
+    assert response.status_code == 422, response.text

@@ -2877,6 +2877,12 @@ from integrations.dom_sinker import (  # noqa: E402
     DOMParityMismatchError,
     execute_sink as execute_dom_sink,
 )
+from integrations.dom_sinker.mapper import (  # noqa: E402
+    DEMO_DRIFTS,
+    apply_demo_drift,
+    default_portal_html,
+    preview_form_fields,
+)
 
 
 @app.get("/api/v1/sis/status")
@@ -3882,6 +3888,65 @@ def _dispatch_dom_sinker(record: dict[str, Any], action_id: str,
     succeeded = action_outbox_store.succeed(outbox_row["id"], result)
     return {**result, "failed": False, "simulated": False,
             "outbox_id": succeeded["id"]}
+
+
+@app.get("/api/v1/sinker/preview")
+def sinker_preview(request: Request, approval_id: str,
+                   drift: Optional[str] = None) -> dict[str, Any]:
+    """Read-only split-screen preview of a staged portal approval (M7.1).
+
+    Resolves the staged payload against the reviewed HTML snapshot (or an
+    in-memory drifted copy when ``drift`` names an M7.2 demo mutation).
+    Read-only: no approval state change, no outbox row, no evidence write,
+    and the committed fixture is never mutated.
+    """
+    record = approval_store.get(approval_id)
+    if record is None:
+        raise HTTPException(status_code=404,
+                            detail=f"Action '{approval_id}' not found")
+    _reject_cross_school(request, record.get("school_id"),
+                         "GET /api/v1/sinker/preview")
+    if drift and drift not in DEMO_DRIFTS:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "INVALID_DRIFT",
+                "message": (f"Unknown demo drift '{drift}' "
+                            f"(known: {list(DEMO_DRIFTS)})."),
+            },
+        )
+    payload = dict(record.get("payload") or {})
+    portal_target = (payload.get("portal_target")
+                     or _SINKER_ACTION_TARGETS.get(record.get("action") or "")
+                     or "adek_esis")
+    html = default_portal_html(portal_target)
+    if not html.strip():
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "NO_PORTAL_SNAPSHOT",
+                "message": f"No reviewed HTML snapshot for '{portal_target}'.",
+            },
+        )
+    snapshot = "reviewed-fixture"
+    if drift:
+        html = apply_demo_drift(html, drift)
+        snapshot = f"demo-drift:{drift}"
+    preview = preview_form_fields(html, portal_target, payload)
+    return {
+        "status": "OK",
+        "approval_id": approval_id,
+        "action": record.get("action"),
+        "approval_status": record.get("status"),
+        "portal_target": portal_target,
+        "snapshot": snapshot,
+        "profile_version": preview["profile_version"],
+        "fields": preview["fields"],
+        "unresolved": preview["unresolved"],
+        "field_count": preview["field_count"],
+        "save_clicked": False,
+        "school_id": record.get("school_id"),
+    }
 
 
 @app.post("/api/v1/sinker/execute")

@@ -25,6 +25,7 @@ from integrations.dom_sinker.mapper import (
     DOMParityMismatchError,
     PORTAL_TARGETS,
     default_portal_html,
+    normalise_field_value,
     resolve_form_fields,
 )
 
@@ -34,15 +35,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_EVIDENCE_ROOT = _REPO_ROOT / "evidence" / "sinker"
 
 
-def _normalise(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        number = float(value)
-        return str(int(number)) if number.is_integer() else f"{number:.6f}".rstrip("0").rstrip(".")
-    if isinstance(value, (list, tuple, dict)):
-        return json.dumps(value, sort_keys=True, default=str, separators=(",", ":"))
-    return re.sub(r"\s+", " ", str(value or "")).strip()
+# Canonical field comparison shared with the split-screen preview (mapper).
+_normalise = normalise_field_value
 
 
 def _safe_action_id(action_id: str) -> str:

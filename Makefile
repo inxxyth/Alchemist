@@ -1,4 +1,4 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test test-gibbon test-full web e2e e2e-agent evidence first-run
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test test-gibbon test-full web e2e e2e-agent e2e-sinker evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -105,6 +105,13 @@ e2e:
 e2e-agent:
 	mkdir -p evidence/g6
 	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/agent-demo.spec.ts 2>&1 | tee ../evidence/g6/playwright-agent.log'
+
+# M7 split-screen sinker E2E (synthetic stage, offline): a real portal
+# goal stages an approval, the mock form fills field by field, save stays
+# disabled and the outbox is untouched.
+e2e-sinker:
+	mkdir -p evidence/g7
+	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/sinker-demo.spec.ts 2>&1 | tee ../evidence/g7/playwright-sinker.log'
 
 # Regenerate the committed G6 proof bundle: screenshots, JSON counts, logs.
 evidence: e2e

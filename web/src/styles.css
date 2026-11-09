@@ -1212,3 +1212,141 @@ tr:target {
   outline-offset: -2px;
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
+
+/* Portal sinker split-screen (M7.1): left = staged approval, right = mock form. */
+.sinker-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(0, 1.2fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .sinker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sinker-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.sinker-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.sinker-panel h2 {
+  font-size: 1.05rem;
+}
+
+.sinker-subhead {
+  margin: 1rem 0 0.5rem;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+
+.sinker-next {
+  margin: 0.75rem 0 0;
+  color: var(--ink-2);
+}
+
+.sinker-snapshot-note {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.sinker-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.sinker-checks li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  color: var(--ink-2);
+}
+
+.sinker-fields {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sinker-field {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.sinker-field[data-state="filled"] {
+  border-left: 3px solid var(--good);
+}
+
+.sinker-field[data-state="pending"] {
+  opacity: 0.65;
+}
+
+.sinker-position {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--muted);
+  min-width: 1.2ch;
+}
+
+.sinker-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sinker-selector {
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.sinker-field-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.2rem;
+}
+
+.sinker-save {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.sinker-unresolved {
+  margin-top: 0.75rem;
+  background: color-mix(in srgb, var(--critical) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--critical) 55%, var(--border));
+  border-left: 5px solid var(--critical);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+}

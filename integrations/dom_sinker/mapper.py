@@ -10,6 +10,7 @@ a Save click is ever allowed.
 
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -383,4 +384,118 @@ def resolve_form_fields(html_snapshot: str, portal_target: str,
         "selectors": {key: field["selector"] for key, field in fields.items()},
         "values": {key: field["value"] for key, field in fields.items()},
         "unresolved": unresolved,
+    }
+
+
+def normalise_field_value(value: Any) -> str:
+    """Canonical string form used for the 1:1 read-back comparison.
+
+    Shared by the sinker and the M7.1 split-screen preview so both agree on
+    what a field "holds" (bool → true/false, numbers without trailing
+    zeroes, whitespace collapsed).
+    """
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        number = float(value)
+        return str(int(number)) if number.is_integer() else f"{number:.6f}".rstrip("0").rstrip(".")
+    if isinstance(value, (list, tuple, dict)):
+        return json.dumps(value, sort_keys=True, default=str, separators=(",", ":"))
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+# M7.2 demo drift: in-memory mutations of the reviewed snapshot used to show
+# the parity refusal on stage. The committed fixture is never touched.
+DEMO_DRIFTS = ("remove-field", "rename-field", "stale-value")
+
+_DRIFT_SUBSTITUTIONS: dict[str, tuple[str, str]] = {
+    "remove-field": (
+        '<input name="minutesPresent" value="">', ""),
+    "rename-field": (
+        '<input name="minutesPresent" value="">',
+        '<input name="elapsedSeconds" value="">'),
+    "stale-value": (
+        'name="attendanceDate" value=""',
+        'name="attendanceDate" value="1999-12-31"'),
+}
+
+
+def apply_demo_drift(html_snapshot: str, drift: str) -> str:
+    """Return an in-memory copy of the snapshot with one demo mutation.
+
+    * ``remove-field`` — the minutes field vanished upstream, so the field
+      can no longer be resolved at all (FIELD_NOT_FOUND).
+    * ``rename-field`` — the vendor renamed the field to a name none of the
+      profile's heuristic tokens match (also FIELD_NOT_FOUND).
+    * ``stale-value`` — the form arrives pre-filled with an old date, so the
+      read-back differs from the approved payload (READBACK_VALUE_MISMATCH).
+
+    Unknown modes raise :class:`ValueError` — the demo must never silently
+    degrade to the clean snapshot.
+    """
+    mode = str(drift or "")
+    if mode not in _DRIFT_SUBSTITUTIONS:
+        raise ValueError(
+            f"unknown demo drift '{drift}' (known: {list(DEMO_DRIFTS)})")
+    old, new = _DRIFT_SUBSTITUTIONS[mode]
+    drifted, count = re.subn(re.escape(old), new, str(html_snapshot or ""))
+    if count == 0:
+        raise ValueError(
+            f"demo drift '{mode}' did not match the portal snapshot; "
+            "the reviewed fixture changed and the demo must be re-checked")
+    return drifted
+
+
+def preview_form_fields(html_snapshot: str, portal_target: str,
+                        payload: dict[str, Any]) -> dict[str, Any]:
+    """Read-only split-screen preview of a staged portal fill (M7.1).
+
+    Resolves ``payload`` against the snapshot exactly as the sinker would,
+    then reports the fields in fixture DOM order (fixture label where the
+    form provides one, otherwise the canonical key) plus the same 1:1
+    read-back comparison the sinker performs before a Save click. Pure:
+    no approval state, outbox row, or evidence file is touched.
+    """
+    resolved = resolve_form_fields(html_snapshot, portal_target, payload)
+    elements, labels = _parse_dom(html_snapshot)
+    position: dict[tuple[str, str], int] = {}
+    for index, element in enumerate(elements):
+        position.setdefault(
+            (element.get("name", ""), element.get("id", "")), index)
+
+    fields: list[dict[str, Any]] = []
+    for canonical, field in resolved["fields"].items():
+        expected = normalise_field_value(field["value"])
+        existing = field.get("existing_value") or ""
+        observed = (expected if str(existing).strip() == ""
+                    else normalise_field_value(existing))
+        dom_name = field.get("dom_name") or ""
+        dom_id = field.get("dom_id") or ""
+        fields.append({
+            "key": canonical,
+            "label": (labels.get(dom_id) or labels.get(dom_name)
+                      or canonical),
+            "selector": field["selector"],
+            "value": str(field["value"]),
+            "expected": expected,
+            "observed": observed,
+            "would_match": observed == expected,
+            "match_strategy": field["match_strategy"],
+            "element_tag": field["element_tag"],
+            "dom_name": dom_name,
+            "dom_id": dom_id,
+            "_pos": position.get((dom_name, dom_id), 1 << 30),
+        })
+    fields.sort(key=lambda item: item["_pos"])
+    for item in fields:
+        del item["_pos"]
+
+    return {
+        "portal_target": resolved["portal_target"],
+        "profile_version": resolved["profile_version"],
+        "dom_element_count": resolved["dom_element_count"],
+        "fields": fields,
+        "unresolved": resolved["unresolved"],
+        "field_count": len(fields),
+        "save_clicked": False,
     }

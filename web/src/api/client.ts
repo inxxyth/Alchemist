@@ -216,4 +216,8 @@ export const api = {
     ),
   agentTools: () =>
     request<import("./types").AgentToolList>("/api/v1/agent/tools"),
+  sinkerPreview: (approvalId: string, drift?: string) =>
+    request<import("./types").SinkerPreview>(
+      `/api/v1/sinker/preview${query({ approval_id: approvalId, drift })}`,
+    ),
 };
