@@ -1,4 +1,4 @@
-.PHONY: build up down bootstrap restore-db writeback-grants bridge probe sync demo test web e2e evidence first-run
+.PHONY: build up down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test web e2e evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -28,11 +28,19 @@ bridge:
 sync:
 	podman exec msoe_sync python scripts/gibbon/sync_loop.py --once
 
-# Bring the stack up without recreating already-running containers (a demo
-# must not depend on the image being rebuilt), wait for the API, and run one
-# sync cycle so no manual bridge command is needed.
+# Q-HOST (DECIDED): the demo default is synthetic. Bring up Postgres, Neo4j,
+# the API and MailHog only — no PHP/MySQL/Apache to install or break — without
+# recreating already-running containers (a demo must not depend on a rebuild).
 demo:
 	$(COMPOSE) up -d --no-recreate
+	timeout 180 podman wait --condition=healthy msoe_api
+
+# Alias for the fast, synthetic demo (kept for the stage runbook).
+demo-fast: demo
+
+# The full Gibbon stack stays selectable, just not on the default path.
+demo-gibbon:
+	MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml $(COMPOSE) --profile gibbon up -d --no-recreate
 	timeout 180 podman wait --condition=healthy msoe_api
 	podman exec msoe_sync python scripts/gibbon/sync_loop.py --once
 

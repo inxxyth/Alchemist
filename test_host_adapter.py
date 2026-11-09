@@ -16,7 +16,8 @@ from integrations.host import (
 )
 
 ROOT = Path(__file__).resolve().parent
-GIBBON_MANIFEST = ROOT / "client.manifest.yml"
+DEFAULT_MANIFEST = ROOT / "client.manifest.yml"
+GIBBON_MANIFEST = ROOT / "fixtures" / "host" / "gibbon.manifest.yml"
 SYNTHETIC_MANIFEST = ROOT / "fixtures" / "host" / "synthetic.manifest.yml"
 SYNTHETIC_SECRET = "synthetic-test-secret-0123456789"
 
@@ -31,6 +32,26 @@ class HostAdapterContractTest(unittest.TestCase):
                      "write_coverage", "write_message", "theme"):
             self.assertTrue(callable(getattr(gibbon, name)), name)
             self.assertTrue(callable(getattr(synthetic, name)), name)
+
+    def test_default_manifest_is_the_synthetic_stage(self):
+        # Q-HOST (DECIDED): a judge pressing `make demo` gets synthetic data
+        # with no PHP/MySQL/Apache to install or break.
+        config = load_host_config(DEFAULT_MANIFEST)
+        self.assertEqual(config.adapter, "synthetic")
+        self.assertEqual(config.display_name, "Synthetic SIS")
+        self.assertEqual(config.launch_param, "launch")
+        self.assertEqual(config.launch_secret_env, "MSOE_SYNTHETIC_SHARED_SECRET")
+        self.assertEqual(config.exchange_path, "/api/v1/auth/launch")
+        self.assertEqual(config.theme["mode"], "synthetic")
+        self.assertEqual(config.branding["product_name"], "MSOE Alchemist")
+        self.assertEqual(config.policy_pack_path, "policy_vault")
+
+    def test_gibbon_profile_stays_selectable(self):
+        config = load_host_config(GIBBON_MANIFEST)
+        self.assertEqual(config.adapter, "gibbon")
+        adapter = create_adapter(config)
+        self.assertIsInstance(adapter, HostAdapter)
+        self.assertEqual(adapter.name, "gibbon")
 
     def test_manifest_drives_host_settings(self):
         config = load_host_config(GIBBON_MANIFEST)

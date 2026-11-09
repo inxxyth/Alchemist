@@ -8,6 +8,7 @@ import time
 import unittest
 import uuid
 
+os.environ.setdefault("MSOE_SYNTHETIC_SHARED_SECRET", "g7-test-secret-0123456789")
 os.environ.setdefault("MSOE_GIBBON_SHARED_SECRET", "g7-test-secret-0123456789")
 
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ import auth_gibbon
 import main
 import security
 
-SECRET = os.environ["MSOE_GIBBON_SHARED_SECRET"]
+SECRET = os.environ[main.HOST_CONFIG.launch_secret_env]
 
 
 class RateLimiterTest(unittest.TestCase):
@@ -73,8 +74,8 @@ class ApiSecurityTest(unittest.TestCase):
         body = response.json()
         rendered = json.dumps(body)
         self.assertNotIn("secret", rendered.lower())
-        self.assertEqual(body["adapter"], "gibbon")
-        self.assertEqual(body["launch"]["param"], "gibbon")
+        self.assertEqual(body["adapter"], main.HOST_CONFIG.adapter)
+        self.assertEqual(body["launch"]["param"], main.HOST_CONFIG.launch_param)
 
     def test_cookie_mutation_without_csrf_is_rejected(self):
         self._login()

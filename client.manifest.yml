@@ -32,20 +32,23 @@ branding:
   default_locale: "en"                  # VITE_LOCALE (en | ar)
 
 # Host integration — the API and SPA read this block; no secret values here.
+# Q-HOST (DECIDED 2026-11-08): the demo default is the synthetic host, so
+# `make demo` needs no PHP/MySQL/Apache. Gibbon stays selectable with
+# `make demo-gibbon` and `MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml`.
 host:
-  adapter: "gibbon"
-  display_name: "Gibbon"
-  base_url: "http://127.0.0.1:8080"
+  adapter: "synthetic"
+  display_name: "Synthetic SIS"
+  base_url: "https://sis.example.test"
   launch:
-    param: "gibbon"
-    secret_env: "MSOE_GIBBON_SHARED_SECRET"
+    param: "launch"
+    secret_env: "MSOE_SYNTHETIC_SHARED_SECRET"
     exchange_path: "/api/v1/auth/launch"
   role_map:
-    "gibbon_admin": "admin"
+    "admin": "principal"
     "System Administrator": "admin"
     "Head Teacher": "principal"
     "Safeguarding Lead": "compliance"
   theme:
     primary: "#2a78d6"
-    mode: "gibbon"
+    mode: "synthetic"
 

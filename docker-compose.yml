@@ -105,6 +105,9 @@ services:
       # G3 Gibbon SSO. The shared secret lives only in process env on both
       # containers; the browser receives a short-lived HMAC assertion.
       MSOE_GIBBON_SHARED_SECRET: ${MSOE_GIBBON_SHARED_SECRET:-msoe-gibbon-hmac-2026-dev}
+      # Q-HOST: synthetic is the demo default; Gibbon is an explicit profile.
+      MSOE_SYNTHETIC_SHARED_SECRET: ${MSOE_SYNTHETIC_SHARED_SECRET:-msoe-synthetic-hmac-2026-dev}
+      MSOE_HOST_MANIFEST: ${MSOE_HOST_MANIFEST:-}
       MSOE_SESSION_TTL_S: ${MSOE_SESSION_TTL_S:-1800}
       MSOE_ALLOWED_ORIGINS: ${MSOE_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
       MSOE_FRAME_ANCESTORS: ${MSOE_FRAME_ANCESTORS:-http://127.0.0.1:8080 http://localhost:8080}
@@ -139,6 +142,7 @@ services:
     image: msoe-api:latest
     container_name: msoe_sync
     restart: unless-stopped
+    profiles: ["gibbon"]
     command: ["python", "scripts/gibbon/sync_loop.py", "--interval", "300"]
     environment:
       PGHOST: msoe_postgres
@@ -174,6 +178,7 @@ services:
     image: mysql:8.0
     container_name: gibbon_db
     restart: unless-stopped
+    profiles: ["gibbon"]
     environment:
       MYSQL_DATABASE: gibbon
       MYSQL_USER: gibbon
@@ -201,6 +206,7 @@ services:
     image: gibbon-app:latest
     container_name: gibbon_app
     restart: unless-stopped
+    profiles: ["gibbon"]
     ports:
       - "127.0.0.1:8080:80"
     volumes:
