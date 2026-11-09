@@ -156,17 +156,21 @@ function EvidencePanel({ run }: { run: AgentRun }) {
 }
 
 function GuardrailPanel({
-  run,
+  proposal,
+  fallback,
   refusal,
 }: {
-  run: AgentRun;
+  proposal: AgentRun | null;
+  fallback: AgentRun;
   refusal: AgentRun | null;
 }) {
-  const rows = guardrailRows(run, refusal);
+  const rows = guardrailRows(proposal ?? fallback, refusal);
   const approval =
-    [...(run.steps ?? [])]
-      .reverse()
-      .find((step) => step.phase === "PROPOSE")?.approval_id ?? null;
+    proposal
+      ? [...(proposal.steps ?? [])]
+          .reverse()
+          .find((step) => step.phase === "PROPOSE")?.approval_id ?? null
+      : null;
   return (
     <section
       className="card agent-panel"
@@ -180,7 +184,12 @@ function GuardrailPanel({
             <dt>{row.label}</dt>
             <dd>
               {row.label === "Staged" && approval ? (
-                <Link to={approvalHref(approval)}>{row.value}</Link>
+                <Link
+                  to={approvalHref(approval)}
+                  data-testid="agent-gate-approval"
+                >
+                  {row.value}
+                </Link>
               ) : (
                 row.value
               )}
@@ -197,9 +206,13 @@ function RefusalBanner({ run }: { run: AgentRun }) {
     <div className="agent-refusal" role="alert" data-testid="agent-refusal">
       <strong>REFUSED / {run.refusal_code ?? "NO_EVIDENCE"}</strong>
       <span>{run.refusal_reason ?? "No grounded evidence supported an answer."}</span>
+      <span className="muted">
+        Ungrounded goal: &ldquo;{run.goal}&rdquo; — nothing was drafted from it.
+      </span>
     </div>
   );
 }
+
 
 function RunSummary({
   run,
@@ -215,7 +228,12 @@ function RunSummary({
       .reverse()
       .find((step) => step.phase === "PROPOSE")?.approval_id ?? null;
   return (
-    <section className="card agent-summary">
+    <section
+      className="card agent-summary"
+      data-testid="agent-summary"
+      data-run-id={run.run_id}
+      data-run-status={run.status}
+    >
       <div className="agent-summary-head">
         <StatusBadge tone={statusTone(run.status)}>{run.status}</StatusBadge>
         <span className="muted">{run.intent ?? "intent unknown"}</span>
@@ -241,6 +259,7 @@ function RunSummary({
 export function Agent() {
   const [goal, setGoal] = useState(HERO_GOAL);
   const [run, setRun] = useState<AgentRun | null>(null);
+  const [proposalRun, setProposalRun] = useState<AgentRun | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -253,7 +272,7 @@ export function Agent() {
       const newest = history.data.runs[0];
       api
         .agentRun(newest.run_id)
-        .then(setRun)
+        .then((loaded) => setRun((current) => current ?? loaded))
         .catch(() => undefined);
     }
   }, [history.data, run]);
@@ -263,6 +282,28 @@ export function Agent() {
     if (run?.status === "REFUSED") candidates.unshift(run);
     return candidates.find((item) => item.status === "REFUSED") ?? null;
   }, [history.data, run]);
+
+  // Keep the staged proposal visible after a second (refused) run replaces the
+  // timeline: the invariant gate is the hero's, the refusal is the new run's.
+  useEffect(() => {
+    if (run === null) return;
+    const hasProposal = (run.steps ?? []).some(
+      (step) => step.phase === "PROPOSE" && step.approval_id,
+    );
+    if (hasProposal) {
+      setProposalRun(run);
+      return;
+    }
+    if (proposalRun) return;
+    const awaiting = history.data?.runs.find(
+      (candidate) => candidate.status === "AWAITING_HUMAN",
+    );
+    if (!awaiting) return;
+    api
+      .agentRun(awaiting.run_id)
+      .then(setProposalRun)
+      .catch(() => undefined);
+  }, [run, history.data, proposalRun]);
 
   async function submit(nextGoal: string) {
     setBusy(true);
@@ -363,11 +404,15 @@ export function Agent() {
       {run ? (
         <>
           <RunSummary run={run} health={health.data} elapsed={elapsed} />
-          {run.status === "REFUSED" ? <RefusalBanner run={run} /> : null}
+          {refusal ? <RefusalBanner run={refusal} /> : null}
           <div className="agent-grid">
             <Timeline run={run} />
             <div className="agent-column">
-              <GuardrailPanel run={run} refusal={refusal} />
+              <GuardrailPanel
+                proposal={proposalRun}
+                fallback={run}
+                refusal={refusal}
+              />
               <EvidencePanel run={run} />
             </div>
           </div>

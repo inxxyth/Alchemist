@@ -1,4 +1,4 @@
-.PHONY: build up down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test web e2e evidence first-run
+.PHONY: build up down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test web e2e e2e-agent evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -62,9 +62,16 @@ test:
 	podman exec msoe_api python -u test_sync_operational.py
 
 # Browser E2E against the running stack (requires `npx playwright install chromium`).
+# The full G6 suite needs the gibbon profile: `make demo-gibbon`.
 e2e:
 	mkdir -p evidence/g6
 	bash -c 'set -Eeuo pipefail; timeout 600 npm --prefix web run e2e 2>&1 | tee evidence/g6/playwright.log'
+
+# Synthetic-stage E2E (Q-HOST default): Agent trace → refusal → approval →
+# EVENT_SIDE_EFFECT, with no PHP/MySQL/Apache in the path.
+e2e-agent:
+	mkdir -p evidence/g6
+	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/agent-demo.spec.ts 2>&1 | tee ../evidence/g6/playwright-agent.log'
 
 # Regenerate the committed G6 proof bundle: screenshots, JSON counts, logs.
 evidence: e2e
