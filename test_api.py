@@ -48,6 +48,67 @@ if not API_KEY:
 RESULTS: list[tuple[str, bool, float, str]] = []
 
 
+def _pg_connect():
+    import psycopg2 as _pg
+    return _pg.connect(
+        host=os.environ.get("PGHOST", "localhost"),
+        port=int(os.environ.get("PGPORT", "5432")),
+        dbname=os.environ.get("PGDATABASE", "msoe_db"),
+        user=os.environ.get("PGUSER", "msoe_admin"),
+        password=os.environ.get("PGPASSWORD", "msoe_secure_2026"),
+        connect_timeout=5,
+    )
+
+
+def stage_blocked_action() -> str | None:
+    """Stage one deterministic blocked action for the 409 test.
+
+    The demo default is the synthetic host, whose only notification preflight
+    check is a present recipient — so historical seed rows no longer guarantee
+    a blocker in the first page of the inbox. This fixture makes the test
+    independent of prior data and is deleted after the assertions.
+    """
+    try:
+        conn = _pg_connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT nextval('approval_actions_seq')")
+                action_id = f"ACT-{cur.fetchone()[0]:05d}"
+                cur.execute(
+                    "INSERT INTO approval_actions "
+                    "(action_id, school_id, action, category, reason, payload) "
+                    "VALUES (%s, 'default', 'SEND_PARENT_NOTIFICATION', 'WRITE', "
+                    "        'Smoke-test fixture: no recipient is present.', %s)",
+                    (action_id, json.dumps({
+                        "channel": "email", "to": None, "student_id": -1,
+                        "risk_type": "SMOKE_TEST",
+                    })),
+                )
+            conn.commit()
+            return action_id
+        finally:
+            conn.close()
+    except Exception as exc:  # pragma: no cover - live-stack helper
+        print(f"[WARN] could not stage a blocked fixture: {exc}")
+        return None
+
+
+def delete_action(action_id: str) -> None:
+    try:
+        conn = _pg_connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM approval_actions WHERE action_id = %s",
+                    (action_id,),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:  # pragma: no cover - live-stack helper
+        print(f"[WARN] could not delete fixture {action_id}: {exc}")
+
+
 def call(method: str, path: str, payload: dict | None = None):
     data = json.dumps(payload).encode() if payload is not None else None
     # Connection: close avoids keep-alive sockets lingering after timeouts
@@ -199,6 +260,10 @@ def main() -> int:
         if status == 200 and not (detail.get("readiness") or {}).get("ready"):
             blocked_id = candidate
             break
+    fixture_id = None
+    if not blocked_id:
+        fixture_id = stage_blocked_action()
+        blocked_id = fixture_id
     if blocked_id:
         s, dt, b = call("POST", f"/api/v1/approvals/{blocked_id}/execute", {
             "decision": "approve", "reviewer": "principal",
@@ -209,8 +274,10 @@ def main() -> int:
         check("blocked approval stays pending", s, dt, b,
               expect_status=200, must_contain=["PENDING_HUMAN_APPROVAL"])
     else:
-        print("[WARN] no blocked action_id available for 409 test")
+        print("[FAIL] no blocked action_id available for 409 test")
         RESULTS.append(("POST /api/v1/approvals/{id}/execute (blocked)", False, 0, "no blocked action_id"))
+    if fixture_id:
+        delete_action(fixture_id)
 
     # 7 — execute an approval (approve). Pick an action whose preflight says it
     # can actually reach the host; seed-only demo rows are correctly blocked.
