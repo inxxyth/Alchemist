@@ -549,8 +549,8 @@ def test_20_llm_planner_happy_path(seeded):
     fake = FakeLLM()
     run = _run("How many active students are in Grade 7?", llm=fake)
     assert run["status"] == "SUCCEEDED", run
-    assert run["llm_calls"] == 2
-    assert fake.calls == 2
+    assert run["llm_calls"] == 3
+    assert fake.calls == 3
 
 
 # ---------------------------------------------------------------------------

@@ -198,12 +198,6 @@ class DeterministicPlanner:
                     continue
         return None
 
-    def _last_observation(self, history: list[dict[str, Any]]) -> dict[str, Any]:
-        for item in reversed(history):
-            if item.get("observation"):
-                return item["observation"]
-        return {}
-
     def _compose_answer(self, history: list[dict[str, Any]]) -> str:
         parts: list[str] = []
         for item in history:
@@ -215,36 +209,39 @@ class DeterministicPlanner:
             return ""
         return " ".join(parts)
 
+    def _decision_at_cursor(self, history: list[dict[str, Any]]) -> Decision:
+        if self._cursor >= len(self.plan):
+            return Decision(
+                done=True,
+                answer=self._compose_answer(history),
+                thought="Plan complete; answer composed from executed evidence.",
+            )
+        step = self.plan[self._cursor]
+        args = dict(step.get("args") or {})
+        if step["tool"] == "notification.draft" and args.get("student_id") is None:
+            student_id = self._resolve_student_id(history)
+            if student_id is None:
+                return Decision(
+                    done=True,
+                    answer=self._compose_answer(history),
+                    thought="No PostgreSQL student id to propose against.",
+                )
+            args["student_id"] = student_id
+        if step["tool"] == "substitute.rank" and not args.get("subject_needed"):
+            args.setdefault("periods", 1)
+        return Decision(
+            done=False,
+            next={"tool": step["tool"], "args": args,
+                  "why": step.get("why", "")},
+            thought=f"Next: {step['tool']}.",
+        )
+
     def next_step(self, history: list[dict[str, Any]],
                   budget: dict[str, Any]) -> Decision:
-        # A failed step is surfaced by the runtime as a refusal; a successful
-        # step advances the cursor.
-        while self._cursor < len(self.plan):
-            step = self.plan[self._cursor]
-            args = dict(step.get("args") or {})
-            if step["tool"] == "notification.draft" and args.get("student_id") is None:
-                student_id = self._resolve_student_id(history)
-                if student_id is None:
-                    self._cursor += 1
-                    continue
-                args["student_id"] = student_id
-            if step["tool"] == "substitute.rank" and not args.get("subject_needed"):
-                observation = self._last_observation(history)
-                # The demo's staffing gap is a Thursday attendance pattern;
-                # ranking without a subject is explicitly supported.
-                args.setdefault("periods", 1)
+        decision = self._decision_at_cursor(history)
+        if not decision.done:
             self._cursor += 1
-            return Decision(
-                done=False,
-                next={"tool": step["tool"], "args": args,
-                      "why": step.get("why", "")},
-                thought=f"Next: {step['tool']}.",
-            )
-        return Decision(
-            done=True,
-            answer=self._compose_answer(history),
-            thought="Plan complete; answer composed from executed evidence.",
-        )
+        return decision
 
 
 class LLMPlanner:
@@ -384,7 +381,7 @@ class LLMPlanner:
 
     def next_step(self, history: list[dict[str, Any]],
                   budget: dict[str, Any]) -> Decision:
-        fallback = self.deterministic.next_step(history, budget)
+        fallback = self.deterministic._decision_at_cursor(history)
         if fallback.done:
             return fallback
         try:
