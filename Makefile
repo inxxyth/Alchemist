@@ -1,4 +1,4 @@
-.PHONY: build up down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test web e2e e2e-agent evidence first-run
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test test-gibbon test-full web e2e e2e-agent evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -8,6 +8,10 @@ build:
 
 up:
 	$(COMPOSE) up -d
+
+# Full Gibbon profile (the explicit, non-default host).
+up-gibbon:
+	MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml $(COMPOSE) --profile gibbon up -d
 
 down:
 	$(COMPOSE) down
@@ -33,6 +37,8 @@ sync:
 # recreating already-running containers (a demo must not depend on a rebuild).
 demo:
 	@test -f web/dist/index.html || $(MAKE) web
+	@curl -sf http://127.0.0.1:8000/api/v1/host | grep -q '"adapter":"synthetic"' || podman rm -f msoe_api >/dev/null 2>&1 || true
+	@podman stop gibbon_db gibbon_app msoe_sync >/dev/null 2>&1 || true
 	$(COMPOSE) up -d --no-recreate
 	timeout 180 podman wait --condition=healthy msoe_api
 
@@ -42,6 +48,7 @@ demo-fast: demo
 # The full Gibbon stack stays selectable, just not on the default path.
 demo-gibbon:
 	@test -f web/dist/index.html || $(MAKE) web
+	@curl -sf http://127.0.0.1:8000/api/v1/host | grep -q '"adapter":"gibbon"' || podman rm -f msoe_api >/dev/null 2>&1 || true
 	MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml $(COMPOSE) --profile gibbon up -d --no-recreate
 	timeout 180 podman wait --condition=healthy msoe_api
 	podman exec msoe_sync python scripts/gibbon/sync_loop.py --once
@@ -49,9 +56,9 @@ demo-gibbon:
 probe:
 	timeout 120 python3 probe_dashboard.py
 
-# Full suite. The live Gibbon writeback/sync integration tests require the
-# `gibbon` profile (`make demo-gibbon` with the Gibbon host manifest). The
-# synthetic demo path is verified by `make demo-fast` + `make e2e-agent`.
+# Default-stack suite: everything that is valid with `make demo-fast`
+# (synthetic host, offline). The two live Gibbon integration suites are in
+# `test-gibbon`; `test-full` is the release gate and switches profiles itself.
 test:
 	python3 -u test_synthetic_dataset.py
 	python3 -u test_gibbon_mapping.py
@@ -63,8 +70,29 @@ test:
 	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
 	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
+
+# Live Gibbon writeback + sync integration. Requires the Gibbon profile and
+# the Gibbon host manifest: `make demo-gibbon` first (or use `make test-full`).
+test-gibbon:
 	podman exec msoe_api python -u test_gibbon_writeback.py
 	podman exec msoe_api python -u test_sync_operational.py
+
+# Release gate: default suite + Gibbon integration. Switches the API to the
+# Gibbon profile, runs everything, and always restores the synthetic demo
+# stack afterwards (even on failure) so `make demo-fast` stays the default.
+test-full:
+	bash -c 'set -Eeuo pipefail; \
+	  cleanup() { \
+	    podman rm -f msoe_api >/dev/null 2>&1 || true; \
+	    $(COMPOSE) up -d --no-recreate >/dev/null 2>&1 || true; \
+	    podman stop gibbon_db gibbon_app msoe_sync >/dev/null 2>&1 || true; \
+	  }; \
+	  trap cleanup EXIT; \
+	  podman rm -f msoe_api >/dev/null 2>&1 || true; \
+	  MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml $(COMPOSE) --profile gibbon up -d --no-recreate; \
+	  timeout 180 podman wait --condition=healthy msoe_api; \
+	  make test; \
+	  make test-gibbon'
 
 # Browser E2E against the running stack (requires `npx playwright install chromium`).
 # The full G6 suite needs the gibbon profile: `make demo-gibbon`.
@@ -87,4 +115,4 @@ web:
 	npm --prefix web run build
 	npm --prefix web test
 
-first-run: web build up restore-db writeback-grants bootstrap bridge probe test
+first-run: web build up-gibbon restore-db writeback-grants bootstrap bridge probe test-full

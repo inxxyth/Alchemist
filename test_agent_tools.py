@@ -416,3 +416,28 @@ def test_portal_sink_resolves_every_reviewed_fixture_without_saving(seeded):
         assert result.observation["save_clicked"] is False, target
         assert result.outbox_id is None, target
         assert result.observation["guardrails"]["save_clicked"] is False
+
+
+def test_notification_gate_reports_an_active_curfew(seeded, monkeypatch):
+    """The same real gate labels a held notification 'Held until 07:00'."""
+    import agent.tools as agent_tools
+
+    def active_curfew(now_utc=None, **kwargs):
+        return {
+            "allowed_now": False,
+            "curfew_active": True,
+            "release_at_gst": "2026-11-10T07:00:00+04:00",
+            "reason": "UAE_SCHOOL_CURFEW_2000_0700_GST",
+        }
+
+    monkeypatch.setattr(agent_tools.curfew_guard, "evaluate_curfew_window",
+                        active_curfew)
+    result = TOOLS["notification.draft"].handler(
+        _ctx(seeded),
+        {"student_id": seeded["student_b"], "risk_type": "VACCINATION_EXPIRED"},
+    )
+    assert result.ok, result.refusal_reason
+    gate = result.observation["guardrails"]
+    assert gate["curfew"]["active"] is True
+    assert gate["curfew"]["held_until"] == "07:00"
+    assert gate["curfew"]["window"] == "20:00-07:00 GST"
