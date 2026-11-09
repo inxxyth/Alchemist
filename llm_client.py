@@ -496,7 +496,10 @@ class DeterministicLLM:
     def chat_json(self, system_prompt: str, user_prompt: str, *,
                   required_keys: tuple[str, ...],
                   fallback_fn: Callable[[], dict[str, Any]],
-                  task_tier: str = TASK_FAST_JSON) -> dict[str, Any]:
+                  task_tier: str = TASK_FAST_JSON,
+                  timeout: Optional[float] = None,
+                  raise_on_error: bool = False,
+                  allow_fallback_model: bool = True) -> dict[str, Any]:
         """Deterministic JSON contract: return the caller-owned fallback."""
         return _normalise_fallback(fallback_fn, required_keys)
 
@@ -563,7 +566,8 @@ class LLMClient:
     # -- raw chat -----------------------------------------------------------
 
     def chat(self, system: str, user: str,
-             model: Optional[str] = None) -> dict[str, Any]:
+             model: Optional[str] = None,
+             timeout: Optional[float] = None) -> dict[str, Any]:
         """Call OpenRouter chat/completions. Raises on transport/API errors."""
         if not self.external_allowed or not external_inference_allowed():
             raise RuntimeError(
@@ -596,7 +600,9 @@ class LLMClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(
+                req, timeout=timeout if timeout is not None else self.timeout
+            ) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
             detail = ""
@@ -874,25 +880,38 @@ class LLMClient:
     def chat_json(self, system_prompt: str, user_prompt: str, *,
                   required_keys: tuple[str, ...],
                   fallback_fn: Callable[[], dict[str, Any]],
-                  task_tier: str = TASK_FAST_JSON) -> dict[str, Any]:
+                  task_tier: str = TASK_FAST_JSON,
+                  timeout: Optional[float] = None,
+                  raise_on_error: bool = False,
+                  allow_fallback_model: bool = True) -> dict[str, Any]:
         """Call the tier model and enforce a dict with every required key.
 
         Any transport error, fence/JSON failure, non-dict payload or missing
-        key immediately returns ``fallback_fn()``. With
-        ``MSOE_LLM_EXTERNAL=off`` no socket is ever opened.
+        key returns ``fallback_fn()``. With ``MSOE_LLM_EXTERNAL=off`` no socket
+        is ever opened. ``raise_on_error`` and ``allow_fallback_model`` are
+        used by the AgentRun planner so a timeout degrades deterministically
+        instead of being silently retried on a second model.
         """
         fallback = _normalise_fallback(fallback_fn, required_keys)
         if (not self.external_allowed or not external_inference_allowed()
                 or not self.has_api_key):
+            if raise_on_error:
+                raise RuntimeError("external inference is disabled or unconfigured")
             return fallback
         model = resolve_model_for_task(task_tier)
         candidates = [model]
-        if self.fallback_model and self.fallback_model != model:
+        if allow_fallback_model and self.fallback_model and self.fallback_model != model:
             candidates.append(self.fallback_model)
+        last_error: Optional[Exception] = None
         for candidate in candidates:
             try:
-                result = self.chat(system_prompt, user_prompt, model=candidate)
+                if timeout is None:
+                    result = self.chat(system_prompt, user_prompt, model=candidate)
+                else:
+                    result = self.chat(system_prompt, user_prompt, model=candidate,
+                                       timeout=timeout)
             except Exception as exc:
+                last_error = exc
                 with self._status_lock:
                     self.last_error = str(exc)[:400]
                     self.last_provider = "deterministic"
@@ -902,6 +921,9 @@ class LLMClient:
                 with self._status_lock:
                     self.last_model = candidate
                 return parsed
+            last_error = RuntimeError("model response was not valid JSON")
+        if raise_on_error and last_error is not None:
+            raise last_error
         return fallback
 
     def classify_parent_message(self, text: str) -> dict[str, Any]:

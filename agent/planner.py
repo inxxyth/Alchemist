@@ -1,0 +1,426 @@
+"""Planner implementations for AgentRun (M3).
+
+``DeterministicPlanner`` is the shipping planner: it produces the same contract
+with fixed per-intent templates and no network. ``LLMPlanner`` is the optional
+bonus; the first transport failure or timeout degrades the run to the
+deterministic planner for the rest of its life.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+import pii_guard
+from llm_client import TASK_POLICY_SYNTHESIS
+from substitute_ranking import SUBJECT_ALIASES
+
+from . import policy
+from .tools import catalogue_for
+
+
+class PlannerError(RuntimeError):
+    """Planner output could not be used."""
+
+
+class PlannerTimeout(PlannerError):
+    """The LLM planner failed or exceeded its per-call budget."""
+
+
+@dataclass
+class Decision:
+    done: bool
+    next: Optional[dict[str, Any]] = None
+    thought: str = ""
+    answer: str = ""
+    refusal_code: Optional[str] = None
+    revised_plan: Optional[list[dict[str, Any]]] = None
+    plan: Optional[list[dict[str, Any]]] = None
+    llm_calls: int = 0
+
+
+def _grade_scope(goal: str) -> list[int]:
+    from llm_client import parse_grade_scope
+    return list(parse_grade_scope(goal).get("grades") or [])
+
+
+def _subject_from_goal(goal: str) -> str:
+    text = str(goal or "").lower()
+    for alias in sorted(SUBJECT_ALIASES, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(alias)}\b", text):
+            return SUBJECT_ALIASES[alias]
+    return ""
+
+
+def _plan_step(no: int, tool: str, args: dict[str, Any], why: str) -> dict[str, Any]:
+    return {"step": no, "tool": tool, "args": args, "why": why}
+
+
+class DeterministicPlanner:
+    """Fixed intent→plan templates; behavioural parity with the LLM planner."""
+
+    def __init__(self, goal: str, intent: str) -> None:
+        self.goal = goal
+        self.intent = intent
+        self.grades = _grade_scope(goal)
+        self.subject = _subject_from_goal(goal)
+        self.plan: list[dict[str, Any]] = []
+        self._cursor = 0
+
+    # -- plan construction -------------------------------------------------
+
+    def _attendance_plan(self) -> list[dict[str, Any]]:
+        grade = self.grades[0] if self.grades else None
+        grade_args = {"grade_level": grade} if grade is not None else {}
+        return [
+            _plan_step(1, "attendance.classify", grade_args,
+                       "Measure effective absence days for the requested cohort."),
+            _plan_step(2, "policy.lookup",
+                       {"risk_type": "ATTENDANCE_STAGE_ESCALATION"},
+                       "Find the staged-warning clause that governs the finding."),
+            _plan_step(3, "graph.evidence_path",
+                       {"risk_type": "CHRONIC_ATTENDANCE",
+                        "grades": self.grades},
+                       "Prove the Student→RiskFlag→Standard→Policy path."),
+            _plan_step(4, "substitute.rank",
+                       {"periods": 1},
+                       "Check whether internal cover exists for the staffing gap."),
+            _plan_step(5, "notification.draft",
+                       {"student_id": None, "risk_type": "CHRONIC_ATTENDANCE"},
+                       "Stage a parent notification for human approval."),
+        ]
+
+    def _risk_plan(self, risk_type: str, policy_risk: str,
+                   propose: bool = True) -> list[dict[str, Any]]:
+        grade = self.grades[0] if self.grades else None
+        scan_args: dict[str, Any] = {}
+        if grade is not None:
+            scan_args["grade_level"] = grade
+        scan_args["risk_type"] = risk_type
+        steps = [
+            _plan_step(1, "risk.scan", scan_args,
+                       f"Read {risk_type} flags and their governing clauses."),
+            _plan_step(2, "policy.lookup", {"risk_type": policy_risk},
+                       "Resolve the governing clause without a fallback."),
+            _plan_step(3, "graph.evidence_path",
+                       {"risk_type": risk_type, "grades": self.grades},
+                       "Collect the four-hop evidence path."),
+        ]
+        if propose:
+            steps.append(_plan_step(4, "notification.draft",
+                                    {"student_id": None, "risk_type": risk_type},
+                                    "Stage a parent notification for human approval."))
+        return steps
+
+    def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "attendance":
+            return self._attendance_plan()
+        if self.intent == "fees":
+            return self._risk_plan("FEE_OVERDUE", "FEE_OVERDUE")
+        if self.intent == "vaccination":
+            return self._risk_plan("VACCINATION_EXPIRED", "VACCINATION_EXPIRED")
+        if self.intent == "inclusion":
+            return [
+                _plan_step(1, "graph.evidence_path",
+                           {"risk_type": "SEN_IEP_OVERDUE",
+                            "grades": self.grades},
+                           "Collect the SEN Student→RiskFlag→Standard→Policy path."),
+                _plan_step(2, "policy.lookup",
+                           {"risk_type": "SEN_IEP_OVERDUE"},
+                           "Resolve the IEP review clause."),
+                _plan_step(3, "notification.draft",
+                           {"student_id": None,
+                            "risk_type": "SEN_IEP_OVERDUE"},
+                           "Stage a parent notification for human approval."),
+            ]
+        if self.intent == "compliance":
+            return self._risk_plan("CHRONIC_ATTENDANCE", "CHRONIC_ATTENDANCE")
+        if self.intent == "coverage":
+            args: dict[str, Any] = {"periods": 1}
+            if self.subject:
+                args["subject_needed"] = self.subject
+            return [
+                _plan_step(1, "substitute.rank", args,
+                           "Rank available internal and agency cover candidates."),
+            ]
+        if self.intent == "roster":
+            return [
+                _plan_step(1, "roster.query", {"grades": self.grades},
+                           "Count the active roster for the requested grade."),
+            ]
+        if self.intent == "policy":
+            return [
+                _plan_step(1, "policy.lookup",
+                           {"risk_type": "ATTENDANCE_STAGE_ESCALATION"},
+                           "Resolve the governing policy clause."),
+            ]
+        if self.intent == "roi":
+            return [
+                _plan_step(1, "roi.estimate",
+                           {"unit": "executive_briefing_composed", "quantity": 1},
+                           "Estimate manual minutes removed for one briefing."),
+            ]
+        return []
+
+    def first_plan(self, goal: str, catalogue: list[dict[str, Any]],
+                   ctx: Any = None) -> Decision:
+        self.plan = self._base_plan()
+        if not self.plan:
+            return Decision(
+                done=True, thought="No admissible plan for this goal.",
+                refusal_code=policy.REFUSAL_NO_EVIDENCE,
+            )
+        return Decision(
+            done=False,
+            next=self.plan[0],
+            thought=f"Plan v1: {len(self.plan)} step(s) for intent '{self.intent}'.",
+            plan=self.plan,
+        )
+
+    # -- execution ---------------------------------------------------------
+
+    def _resolve_student_id(self, history: list[dict[str, Any]]) -> Optional[int]:
+        # Prefer the PostgreSQL-backed tools over the graph: Neo4j can retain
+        # students that the tenant roster no longer has, and a proposal must
+        # resolve a real parent record before it is staged.
+        for tool in ("attendance.classify", "risk.scan", "graph.evidence_path"):
+            for item in reversed(history):
+                if item.get("tool") != tool:
+                    continue
+                value = (item.get("observation") or {}).get("top_student_id")
+                if value is None:
+                    continue
+                try:
+                    return int(value)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
+    def _last_observation(self, history: list[dict[str, Any]]) -> dict[str, Any]:
+        for item in reversed(history):
+            if item.get("observation"):
+                return item["observation"]
+        return {}
+
+    def _compose_answer(self, history: list[dict[str, Any]]) -> str:
+        parts: list[str] = []
+        for item in history:
+            observation = item.get("observation") or {}
+            summary = observation.get("summary")
+            if summary and summary not in parts:
+                parts.append(str(summary))
+        if not parts:
+            return ""
+        return " ".join(parts)
+
+    def next_step(self, history: list[dict[str, Any]],
+                  budget: dict[str, Any]) -> Decision:
+        # A failed step is surfaced by the runtime as a refusal; a successful
+        # step advances the cursor.
+        while self._cursor < len(self.plan):
+            step = self.plan[self._cursor]
+            args = dict(step.get("args") or {})
+            if step["tool"] == "notification.draft" and args.get("student_id") is None:
+                student_id = self._resolve_student_id(history)
+                if student_id is None:
+                    self._cursor += 1
+                    continue
+                args["student_id"] = student_id
+            if step["tool"] == "substitute.rank" and not args.get("subject_needed"):
+                observation = self._last_observation(history)
+                # The demo's staffing gap is a Thursday attendance pattern;
+                # ranking without a subject is explicitly supported.
+                args.setdefault("periods", 1)
+            self._cursor += 1
+            return Decision(
+                done=False,
+                next={"tool": step["tool"], "args": args,
+                      "why": step.get("why", "")},
+                thought=f"Next: {step['tool']}.",
+            )
+        return Decision(
+            done=True,
+            answer=self._compose_answer(history),
+            thought="Plan complete; answer composed from executed evidence.",
+        )
+
+
+class LLMPlanner:
+    """JSON planner over ``llm_client.chat_json`` with deterministic fallback."""
+
+    def __init__(self, llm: Any, deterministic: DeterministicPlanner,
+                 timeout_fn: Callable[[], float],
+                 permissions: Optional[frozenset[str]] = None) -> None:
+        self.llm = llm
+        self.deterministic = deterministic
+        self._timeout_fn = timeout_fn
+        self.permissions = frozenset(permissions or ())
+
+    def _catalogue(self) -> list[dict[str, Any]]:
+        if not self.permissions:
+            return catalogue_for(frozenset(
+                {"dashboard", "compliance", "curriculum", "substitutes",
+                 "executive", "approvals", "audit", "graph"}
+            ))
+        return catalogue_for(self.permissions)
+
+    def _timeout(self) -> float:
+        try:
+            return max(0.1, min(6.0, float(self._timeout_fn())))
+        except Exception:
+            return 1.0
+
+    def _history_text(self, history: list[dict[str, Any]]) -> str:
+        lines: list[str] = []
+        for item in history[-10:]:
+            observation = item.get("observation") or {}
+            compact = json.dumps(observation, sort_keys=True, default=str)
+            if len(compact) > 900:
+                compact = compact[:900] + "…"
+            lines.append(
+                f"step {item.get('step_no', '?')} | {item.get('tool') or '-'} | "
+                f"{item.get('status', '?')} | obs: {compact}"
+            )
+        return "\n".join(lines) or "none"
+
+    def _prompt(self, goal: str, catalogue: list[dict[str, Any]],
+                history: list[dict[str, Any]], budget: dict[str, Any],
+                *, first: bool) -> str:
+        clean_goal = pii_guard.redact_free_text(goal)[0]
+        tools = json.dumps(catalogue, sort_keys=True, default=str)[:5000]
+        schema = (
+            '{"thought": string, "next": {"tool": string, "args": object} | null, '
+            '"done": boolean, "answer": string|null, "refusal_code": string|null'
+            + (', "plan": [{"step": int, "tool": string, "args": object, '
+               '"why": string}]' if first else "")
+            + "}"
+        )
+        return (
+            f"GOAL: {clean_goal}\n"
+            f"PERMISSIONS: {sorted(self.permissions)}\n"
+            f"BUDGET: steps {budget.get('steps_used', 0)}/{budget.get('max_steps')}, "
+            f"llm {budget.get('llm_calls', 0)}/{budget.get('max_llm_calls')}, "
+            f"deadline in {budget.get('remaining_s', 0):.1f}s\n"
+            f"TOOLS: {tools}\n"
+            f"HISTORY:\n{self._history_text(history)}\n\n"
+            f"Return STRICT JSON only, schema: {schema}\n"
+            "Never name a tool outside the catalogue. Never write; if the goal "
+            "needs a change, choose notification.draft or portal.sink. If the "
+            "evidence does not support an answer, set done=true with refusal_code "
+            "\"NO_EVIDENCE\"."
+        )
+
+    @staticmethod
+    def _fallback(first):
+        def _fn() -> dict[str, Any]:
+            decision = first
+            if decision.plan is not None:
+                return {
+                    "thought": decision.thought,
+                    "plan": decision.plan,
+                    "next": decision.next,
+                    "done": False,
+                }
+            return {
+                "thought": decision.thought,
+                "next": decision.next,
+                "done": decision.done,
+                "answer": decision.answer,
+                "revised_plan": decision.revised_plan,
+            }
+        return _fn
+
+    def first_plan(self, goal: str, catalogue: list[dict[str, Any]],
+                   ctx: Any = None) -> Decision:
+        fallback = self.deterministic.first_plan(goal, catalogue, ctx)
+        if fallback.done:
+            return fallback
+        try:
+            raw = self.llm.chat_json(
+                "You are the MSOE AgentRun planner. Plan read/propose steps only.",
+                self._prompt(goal, catalogue, [], {
+                    "steps_used": 0, "max_steps": 8,
+                    "llm_calls": 0, "max_llm_calls": 6,
+                    "remaining_s": self._timeout(),
+                }, first=True),
+                required_keys=("plan", "next", "done"),
+                fallback_fn=self._fallback(fallback),
+                task_tier=TASK_POLICY_SYNTHESIS,
+                timeout=self._timeout(),
+                raise_on_error=True,
+                allow_fallback_model=False,
+            )
+        except Exception as exc:
+            raise PlannerTimeout(str(exc)) from exc
+        plan = raw.get("plan")
+        if not isinstance(plan, list) or not plan:
+            fallback.llm_calls = 1
+            return fallback
+        cleaned: list[dict[str, Any]] = []
+        for index, item in enumerate(plan[:8], start=1):
+            if not isinstance(item, dict) or not isinstance(item.get("tool"), str):
+                continue
+            cleaned.append({
+                "step": int(item.get("step") or index),
+                "tool": item["tool"],
+                "args": item.get("args") or {},
+                "why": str(item.get("why") or "")[:240],
+            })
+        if not cleaned:
+            fallback.llm_calls = 1
+            return fallback
+        self.deterministic.plan = cleaned
+        self.deterministic._cursor = 0
+        return Decision(
+            done=False,
+            next={"tool": cleaned[0]["tool"], "args": cleaned[0]["args"],
+                  "why": cleaned[0].get("why", "")},
+            thought=str(raw.get("thought") or "")[:500],
+            plan=cleaned,
+            llm_calls=1,
+        )
+
+    def next_step(self, history: list[dict[str, Any]],
+                  budget: dict[str, Any]) -> Decision:
+        fallback = self.deterministic.next_step(history, budget)
+        if fallback.done:
+            return fallback
+        try:
+            raw = self.llm.chat_json(
+                "You are the MSOE AgentRun planner. Continue the audited loop.",
+                self._prompt(self.deterministic.goal,
+                             self._catalogue(),
+                             history, budget, first=False),
+                required_keys=("done", "next"),
+                fallback_fn=self._fallback(fallback),
+                task_tier=TASK_POLICY_SYNTHESIS,
+                timeout=self._timeout(),
+                raise_on_error=True,
+                allow_fallback_model=False,
+            )
+        except Exception as exc:
+            raise PlannerTimeout(str(exc)) from exc
+        if raw.get("done"):
+            return Decision(
+                done=True,
+                answer=str(raw.get("answer") or ""),
+                thought=str(raw.get("thought") or "")[:500],
+                refusal_code=raw.get("refusal_code"),
+                llm_calls=1,
+            )
+        next_call = raw.get("next")
+        if not isinstance(next_call, dict) or not isinstance(next_call.get("tool"), str):
+            fallback.llm_calls = 1
+            return fallback
+        revised = raw.get("revised_plan")
+        return Decision(
+            done=False,
+            next={"tool": next_call["tool"],
+                  "args": next_call.get("args") or {},
+                  "why": str(next_call.get("why") or "")[:240]},
+            thought=str(raw.get("thought") or "")[:500],
+            revised_plan=revised if isinstance(revised, list) else None,
+            llm_calls=1,
+        )

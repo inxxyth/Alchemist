@@ -9,7 +9,7 @@ COPY main.py llm_client.py sis_adapter.py gibbon_bridge.py start_msoe.py \
      audit_log.py retention_sweep.py residency_check.py auth_gibbon.py \
      action_outbox.py security.py approval_preflight.py \
      attendance_policy.py family_inbox.py grade_integrity.py pii_guard.py \
-     rubric_engine.py scan_triage.py curfew_guard.py \
+     rubric_engine.py scan_triage.py curfew_guard.py substitute_ranking.py \
      probe_dashboard.py test_api.py test_gibbon_mapping.py test_gibbon_sso.py \
      test_gibbon_writeback.py test_sync_operational.py \
      test_host_adapter.py ./
@@ -20,6 +20,8 @@ COPY scripts/gibbon/sync_loop.py ./scripts/gibbon/
 COPY connectors/ ./connectors/
 # Host-system write-back adapters (Phase G4).
 COPY integrations/ ./integrations/
+# AgentRun loop (M3) — planner, tools, trace and policy.
+COPY agent/ ./agent/
 # Policy-pack library (Phase 5) — the reference pack + format spec, and the
 # synthetic fixture packs used by test_policy_pack.py.  policy_pack.py is
 # required at import time by sis_adapter; policy_vault/ is the default pack

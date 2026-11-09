@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS agent_steps (
     school_id    VARCHAR(64)  NOT NULL DEFAULT 'default',
     step_no      SMALLINT     NOT NULL,
     phase        VARCHAR(16)  NOT NULL DEFAULT 'ACT'
-                 CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE')),
+                 CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE')),
     tool         VARCHAR(64),
     args         JSONB        NOT NULL DEFAULT '{}',
     args_digest  VARCHAR(64),
@@ -91,6 +91,21 @@ CREATE TABLE IF NOT EXISTS agent_steps (
 CREATE UNIQUE INDEX IF NOT EXISTS agent_steps_run_step_uidx ON agent_steps (run_id, step_no);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run    ON agent_steps (run_id, step_no);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_school ON agent_steps (school_id, started_at DESC);
+
+-- Widen the phase CHECK on databases created before PROPOSE existed.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'agent_steps'::regclass
+          AND conname = 'agent_steps_phase_check'
+          AND pg_get_constraintdef(oid) LIKE '%PROPOSE%'
+    ) THEN
+        ALTER TABLE agent_steps DROP CONSTRAINT IF EXISTS agent_steps_phase_check;
+        ALTER TABLE agent_steps ADD CONSTRAINT agent_steps_phase_check
+            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE'));
+    END IF;
+END $$;
 """
 
 _DATETIME_KEYS = ("started_at", "ended_at", "deadline_at")
@@ -224,10 +239,13 @@ def record_step(run_id: str, school_id: str, step_no: int, phase: str,
                 approval_id: Optional[str] = None,
                 outbox_id: Optional[int] = None,
                 duration_ms: int = 0,
-                llm_calls_inc: int = 0) -> dict[str, Any]:
+                llm_calls_inc: int = 0,
+                budget_used: Optional[int] = None) -> dict[str, Any]:
     conn = _connect()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            if error_detail:
+                error_detail = pii_guard.redact_free_text(str(error_detail))[0][:1000]
             cur.execute(
                 "INSERT INTO agent_steps "
                 "(run_id, school_id, step_no, phase, tool, args, args_digest, "
@@ -253,11 +271,26 @@ def record_step(run_id: str, school_id: str, step_no: int, phase: str,
                 ),
             )
             row = cur.fetchone()
-            cur.execute(
-                "UPDATE agent_runs SET steps_used = GREATEST(steps_used, %s), "
-                "llm_calls = llm_calls + %s WHERE run_id = %s",
-                (step_no, llm_calls_inc, run_id),
-            )
+            # ``steps_used`` counts tool executions (ACT), not the narrative
+            # OBSERVE/VERIFY rows that accompany them. Only an ACT call (or an
+            # explicit budget value) advances the counter.
+            if budget_used is not None:
+                steps_value: Optional[int] = int(budget_used)
+            elif phase == "ACT":
+                steps_value = step_no
+            else:
+                steps_value = None
+            if steps_value is not None:
+                cur.execute(
+                    "UPDATE agent_runs SET steps_used = GREATEST(steps_used, %s), "
+                    "llm_calls = llm_calls + %s WHERE run_id = %s",
+                    (steps_value, llm_calls_inc, run_id),
+                )
+            else:
+                cur.execute(
+                    "UPDATE agent_runs SET llm_calls = llm_calls + %s WHERE run_id = %s",
+                    (llm_calls_inc, run_id),
+                )
         conn.commit()
     except Exception:
         conn.rollback()
@@ -265,6 +298,22 @@ def record_step(run_id: str, school_id: str, step_no: int, phase: str,
     finally:
         conn.close()
     return _row_to_step(dict(row)) if row else {}
+
+
+def add_llm_calls(run_id: str, count: int = 1) -> None:
+    """Account for planner/model calls that did not produce a trace row."""
+    if count <= 0:
+        return
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE agent_runs SET llm_calls = llm_calls + %s WHERE run_id = %s",
+                (int(count), run_id),
+            )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_run(run_id: str) -> Optional[dict[str, Any]]:
@@ -317,12 +366,20 @@ def _finalize(run_id: str, status: str, outcome: Optional[dict[str, Any]],
             cur.execute(
                 "UPDATE agent_runs SET status = %s, outcome = %s::jsonb, "
                 "refusal_code = %s, refusal_reason = %s, ended_at = NOW() "
-                "WHERE run_id = %s RETURNING actor, school_id",
+                "WHERE run_id = %s RETURNING actor, school_id, intent, "
+                "steps_used, llm_calls",
                 (status, _json(outcome), refusal_code, refusal_reason, run_id),
             )
             row = cur.fetchone()
             if row is None:
                 raise LookupError(f"unknown run_id {run_id!r}")
+            cur.execute(
+                "SELECT tool, approval_id FROM agent_steps "
+                "WHERE run_id = %s AND phase IN ('ACT','PROPOSE') "
+                "ORDER BY step_no",
+                (run_id,),
+            )
+            step_rows = cur.fetchall()
         conn.commit()
     except Exception:
         conn.rollback()
@@ -330,25 +387,30 @@ def _finalize(run_id: str, status: str, outcome: Optional[dict[str, Any]],
     finally:
         conn.close()
 
-    actor, school_id = row
+    actor, school_id, intent, steps_used, llm_calls = row
+    tools_used = sorted({r[0] for r in step_rows if r[0]})
+    approval_ids = sorted({r[1] for r in step_rows if r[1]})
     audit_log.record(
         audit_log.EVENT_AGENT,
         action="agent.run",
         outcome=status,
         actor=actor,
         school_id=school_id,
-        detail={"run_id": run_id, "status": status,
-                "refusal_code": refusal_code},
+        detail={"run_id": run_id, "status": status, "intent": intent,
+                "steps_used": steps_used, "llm_calls": llm_calls,
+                "refusal_code": refusal_code,
+                "approval_ids": approval_ids, "tools_used": tools_used},
     )
     return get_run(run_id) or {}
 
 
-def succeed(run_id: str, answer: str) -> dict[str, Any]:
+def succeed(run_id: str, answer: str,
+            intent: Optional[str] = None) -> dict[str, Any]:
     run = get_run(run_id)
     if run is None:
         raise LookupError(f"unknown run_id {run_id!r}")
     steps = run.get("steps") or []
-    valid, reason = verify_evidence_and_numbers(answer, steps)
+    valid, reason = verify_evidence_and_numbers(answer, steps, intent=intent)
     if not valid:
         return refuse(run_id, REFUSAL_NO_EVIDENCE, reason)
 
@@ -363,12 +425,13 @@ def succeed(run_id: str, answer: str) -> dict[str, Any]:
 def refuse(run_id: str, refusal_code: str, refusal_reason: str) -> dict[str, Any]:
     if refusal_code not in REFUSAL_CODES:
         raise ValueError(f"unknown refusal_code {refusal_code!r}")
+    safe_reason = pii_guard.redact_free_text(refusal_reason or "")[0][:1000]
     return _finalize(
         run_id,
         "REFUSED",
-        {"refusal_code": refusal_code, "refusal_reason": refusal_reason},
+        {"refusal_code": refusal_code, "refusal_reason": safe_reason},
         refusal_code=refusal_code,
-        refusal_reason=refusal_reason,
+        refusal_reason=safe_reason,
     )
 
 
@@ -395,7 +458,7 @@ def budget_exceeded(run_id: str, kind: str,
 
 
 def fail(run_id: str, error_detail: str) -> dict[str, Any]:
-    detail = (error_detail or "")[:500]
+    detail = pii_guard.redact_free_text(error_detail or "")[0][:500]
     return _finalize(
         run_id,
         "FAILED",

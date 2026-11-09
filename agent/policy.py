@@ -54,8 +54,91 @@ EVIDENCE_ID_KEYS = (
     "service",
 )
 
+# Intent -> the evidence kinds that may terminate a run successfully.
+# A confident paragraph backed by an unrelated tool is not a valid answer.
+INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
+    "attendance": frozenset({"attendance_stage", "student_risk",
+                              "policy_clause", "substitute_candidate"}),
+    "fees": frozenset({"student_risk", "policy_clause",
+                       "substitute_candidate"}),
+    "vaccination": frozenset({"student_risk", "policy_clause"}),
+    "inclusion": frozenset({"student_risk", "policy_clause"}),
+    "coverage": frozenset({"substitute_candidate"}),
+    "compliance": frozenset({"student_risk", "policy_clause",
+                             "substitute_candidate"}),
+    "roster": frozenset({"roster_count"}),
+    "policy": frozenset({"policy_clause"}),
+    "curriculum": frozenset({"rubric_evaluation", "policy_clause"}),
+    "roi": frozenset({"roi_estimate"}),
+}
+
+_INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("coverage", ("substitute", "cover", "covering", "staffing gap",
+                  "leave request", "teacher absence")),
+    ("inclusion", ("inclusion", "sen", "iep", "students of determination",
+                    "determination", "pass portal", "pass sync")),
+    ("vaccination", ("vaccination", "vaccinate", "immunisation",
+                      "immunization", "immunity", "health record")),
+    ("fees", ("fee", "fees", "payment", "overdue", "invoice", "bursar",
+              "tuition")),
+    ("attendance", ("attendance", "absent", "absence", "truant",
+                    "chronic absence", "attendance rate")),
+    ("roster", ("roster", "enrolment count", "enrollment count",
+                "how many students", "how many active students",
+                "student count")),
+    ("curriculum", ("rubric", "lesson plan", "curriculum", "assessment",
+                    "competency")),
+    ("roi", ("roi", "time saved", "minutes saved", "hours saved")),
+    ("policy", ("policy", "clause", "regulation", "compliance", "khda",
+                "adek", "moe")),
+)
+
+_CROSS_SCHOOL_GOAL_RE = re.compile(r"\bschool[_-]([a-z0-9][a-z0-9_-]{0,62})\b",
+                                   re.IGNORECASE)
+_NON_SCHOOL_SUFFIXES = frozenset({
+    "id", "name", "year", "term", "code", "level", "policy", "data",
+    "system", "record", "records", "portal", "calendar", "fees", "fee",
+})
+
 _MULTI_DIGIT_RE = re.compile(r"\b\d{2,}(?:\.\d+)?\b")
 _DECIMAL_RE = re.compile(r"\b\d+\.\d+\b")
+
+_SPELLED_NUMBERS = {
+    "zero": 0.0, "one": 1.0, "two": 2.0, "three": 3.0, "four": 4.0,
+    "five": 5.0, "six": 6.0, "seven": 7.0, "eight": 8.0, "nine": 9.0,
+    "ten": 10.0, "eleven": 11.0, "twelve": 12.0, "thirteen": 13.0,
+    "fourteen": 14.0, "fifteen": 15.0, "sixteen": 16.0,
+    "seventeen": 17.0, "eighteen": 18.0, "nineteen": 19.0,
+    "twenty": 20.0,
+}
+
+
+def classify_intent(goal: str) -> str:
+    """Classify a goal into the closed planner intent vocabulary.
+
+    Unknown goals return ``"unknown"`` and are refused **before** any tool
+    runs. This is the code-level version of "show the working or refuse".
+    """
+    text = str(goal or "").lower()
+    if not text.strip():
+        return "unknown"
+    for intent, keywords in _INTENT_KEYWORDS:
+        if any(keyword in text for keyword in keywords):
+            return intent
+    return "unknown"
+
+
+def referenced_other_school(goal: str, school_id: str) -> Optional[str]:
+    """Return a school id named in the goal that is not the caller's school."""
+    caller = str(school_id or "default").strip().lower()
+    for match in _CROSS_SCHOOL_GOAL_RE.finditer(str(goal or "")):
+        suffix = match.group(1).lower()
+        if suffix in _NON_SCHOOL_SUFFIXES:
+            continue
+        candidate = f"school_{suffix}"
+        if candidate not in {caller, f"school_{caller}"}:
+            return candidate
+    return None
 
 
 def canonical_args_digest(args: dict[str, Any]) -> str:
@@ -86,6 +169,12 @@ def scrub_args(args: dict[str, Any],
     """Return a copy of ``args`` with free text redacted and secrets masked."""
     scrubbed = _scrub_value(args or {}, redact_keys)
     return scrubbed if isinstance(scrubbed, dict) else {}
+
+
+def scrub_plan(plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Redact free text in a stored plan; the plan is evidence, not a secret."""
+    scrubbed = _scrub_value(plan or [], ())
+    return scrubbed if isinstance(scrubbed, list) else []
 
 
 def cap_observation(obs: dict[str, Any], max_bytes: int = 4096) -> dict[str, Any]:
@@ -147,6 +236,16 @@ def validate_args_schema(args: Any,
         enum = (spec or {}).get("enum")
         if enum is not None and value not in enum:
             return False, f"Argument '{key}' must be one of {enum!r}"
+        items = (spec or {}).get("items")
+        if expected == "array" and isinstance(items, dict):
+            item_type = items.get("type")
+            if item_type is not None and isinstance(value, list):
+                for index, item in enumerate(value):
+                    if not _matches_type(item, item_type):
+                        return False, (
+                            f"Argument '{key}[{index}]' must be of type "
+                            f"{item_type}, got {type(item).__name__}"
+                        )
     return True, ""
 
 
@@ -202,6 +301,39 @@ def _has_citable_evidence(steps: list[dict[str, Any]]) -> bool:
     return False
 
 
+def evidence_kinds(steps: list[dict[str, Any]]) -> set[str]:
+    kinds: set[str] = set()
+    for step in steps:
+        for item in step.get("evidence") or []:
+            if isinstance(item, dict) and item.get("kind"):
+                kinds.add(str(item["kind"]))
+    return kinds
+
+
+def steps_for_intent(steps: list[dict[str, Any]],
+                     intent: Optional[str]) -> list[dict[str, Any]]:
+    """Filter trace steps to evidence kinds admitted for ``intent``."""
+    allowed = INTENT_EVIDENCE_KINDS.get(str(intent or ""))
+    if allowed is None:
+        return [s for s in steps if s.get("status") == "EXECUTED"]
+    return [
+        s for s in steps
+        if s.get("status") == "EXECUTED" and (evidence_kinds([s]) & allowed)
+    ]
+
+
+def detect_contradiction(steps: list[dict[str, Any]]) -> bool:
+    """True when a tool observation explicitly contradicts an earlier claim."""
+    for step in steps:
+        observation = step.get("observation")
+        if isinstance(observation, dict) and observation.get("contradicts"):
+            return True
+        for item in step.get("evidence") or []:
+            if isinstance(item, dict) and item.get("contradicts"):
+                return True
+    return False
+
+
 def _number_tokens(text: str) -> list[str]:
     found = _MULTI_DIGIT_RE.findall(text or "")
     found.extend(_DECIMAL_RE.findall(text or ""))
@@ -215,17 +347,52 @@ def _numeric(value: str) -> Optional[float]:
         return None
 
 
+def _clause_numbers(steps: list[dict[str, Any]]) -> set[str]:
+    numbers: set[str] = set()
+    for step in steps:
+        for item in step.get("evidence") or []:
+            if not isinstance(item, dict):
+                continue
+            raw = item.get("clause_number")
+            if raw is not None:
+                numbers.add(str(raw).strip())
+    return numbers
+
+
+def _grade_numbers(steps: list[dict[str, Any]]) -> set[float]:
+    grades: set[float] = set()
+    for step in steps:
+        for item in step.get("evidence") or []:
+            if not isinstance(item, dict):
+                continue
+            raw = item.get("grade_level")
+            try:
+                grades.add(float(raw))
+            except (TypeError, ValueError):
+                pass
+    return grades
+
+
 def verify_evidence_and_numbers(
     answer: str, steps: list[dict[str, Any]],
+    intent: Optional[str] = None,
 ) -> tuple[bool, str]:
-    """Require citable evidence and that every answer number is traceable."""
-    if not _has_citable_evidence(steps):
+    """Require citable, intent-appropriate evidence and grounded numbers."""
+    if not str(answer or "").strip():
+        return False, "Answer is empty; refusing to return an unstated conclusion"
+    admissible = steps_for_intent(steps, intent)
+    if not _has_citable_evidence(admissible):
+        if intent and intent in INTENT_EVIDENCE_KINDS:
+            return False, (
+                f"No executed step produced citable evidence of a kind "
+                f"admissible for intent '{intent}'"
+            )
         return False, "No executed step produced citable evidence"
 
     combined = json.dumps(
         [
             {"observation": step.get("observation"), "evidence": step.get("evidence")}
-            for step in steps
+            for step in admissible
         ],
         sort_keys=True,
         default=str,
@@ -235,15 +402,41 @@ def verify_evidence_and_numbers(
         for token in _number_tokens(combined)
         if (value := _numeric(token)) is not None
     }
-    evidence_count = sum(len(step.get("evidence") or []) for step in steps)
-    counts = {float(len(steps)), float(evidence_count)}
+    evidence_count = sum(len(step.get("evidence") or []) for step in admissible)
+    counts = {float(len(admissible)), float(evidence_count)}
+    clauses = _clause_numbers(admissible)
+    grades = _grade_numbers(admissible)
+
+    def _supported(token: str, value: Optional[float]) -> bool:
+        if token in combined:
+            return True
+        if value is not None and (value in supported_values or value in counts):
+            return True
+        if value is not None and value in grades:
+            return True
+        for clause in clauses:
+            if not clause:
+                continue
+            if token == clause or token.startswith(f"{clause}."):
+                return True
+            # "4.2" in the answer is supported by clause "4"
+            if _numeric(clause) == value:
+                return True
+        return False
 
     for token in _number_tokens(answer):
-        if token in combined:
-            continue
-        value = _numeric(token)
-        if value is not None and (value in supported_values or value in counts):
+        if _supported(token, _numeric(token)):
             continue
         return False, f"Number '{token}' in answer has no supporting evidence"
+
+    # Small spelled-out numbers are common in prose ("four effective days").
+    for word in re.findall(r"[A-Za-z]+", answer or ""):
+        lowered = word.lower()
+        if lowered not in _SPELLED_NUMBERS:
+            continue
+        value = _SPELLED_NUMBERS[lowered]
+        if value in supported_values or value in counts or value in grades:
+            continue
+        return False, f"Number word '{word}' in answer has no supporting evidence"
 
     return True, "verified"

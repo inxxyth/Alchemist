@@ -434,7 +434,7 @@ CREATE TABLE IF NOT EXISTS agent_steps (
     school_id    VARCHAR(64)  NOT NULL DEFAULT 'default',
     step_no      SMALLINT     NOT NULL,
     phase        VARCHAR(16)  NOT NULL DEFAULT 'ACT'
-                 CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE')),
+                 CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE')),
     tool         VARCHAR(64),
     args         JSONB        NOT NULL DEFAULT '{}',
     args_digest  VARCHAR(64),
@@ -454,3 +454,18 @@ CREATE TABLE IF NOT EXISTS agent_steps (
 CREATE UNIQUE INDEX IF NOT EXISTS agent_steps_run_step_uidx ON agent_steps (run_id, step_no);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run    ON agent_steps (run_id, step_no);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_school ON agent_steps (school_id, started_at DESC);
+
+-- Widen the phase CHECK on databases created before PROPOSE existed.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'agent_steps'::regclass
+          AND conname = 'agent_steps_phase_check'
+          AND pg_get_constraintdef(oid) LIKE '%PROPOSE%'
+    ) THEN
+        ALTER TABLE agent_steps DROP CONSTRAINT IF EXISTS agent_steps_phase_check;
+        ALTER TABLE agent_steps ADD CONSTRAINT agent_steps_phase_check
+            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE'));
+    END IF;
+END $$;

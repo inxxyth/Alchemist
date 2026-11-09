@@ -51,6 +51,10 @@ from llm_client import (
 import audit_log
 import roi_model
 import security
+import substitute_ranking
+from agent import AgentServices, catalogue as agent_tool_catalogue, run_agent
+from agent import trace as agent_trace
+from agent.policy import AgentGuardrailError
 from action_outbox import ActionOutbox
 from approval_preflight import build_readiness
 from integrations.host import (
@@ -467,6 +471,15 @@ def get_neo4j():
 @contextmanager
 def neo4j_session():
     """Pooled Neo4j session — always closed, never left dangling."""
+    global neo4j_driver
+    # Direct CLI/tests may call the agent loop without FastAPI's startup hook.
+    if neo4j_driver is None:
+        neo4j_driver = GraphDatabase.driver(
+            NEO4J_URI,
+            auth=(NEO4J_USER, NEO4J_PASSWORD),
+            max_connection_pool_size=NEO4J_POOL_SIZE,
+            connection_acquisition_timeout=NEO4J_ACQUIRE_TIMEOUT,
+        )
     session = neo4j_driver.session()
     try:
         yield session
@@ -876,6 +889,11 @@ def neo4j_query_paths_for_exec(grades: list[int], risk_type: str,
 # ---------------------------------------------------------------------------
 # Pydantic request / response models
 # ---------------------------------------------------------------------------
+
+class AgentRunRequest(BaseModel):
+    goal: str = Field(..., min_length=3, max_length=2000)
+    school_id: Optional[str] = Field(None, description="School identifier")
+
 
 class ComplianceRequest(BaseModel):
     emirate: Optional[str] = Field(None, description="Filter by emirate (Dubai, Abu Dhabi, ...)")
@@ -2168,61 +2186,9 @@ def curriculum_harmonize(req: HarmonizeRequest, request: Request) -> HarmonizeRe
 # Service 3 — Operational Friction Reducer (Substitute Dispatch)
 # ---------------------------------------------------------------------------
 
-# FX.2 — subject vocabulary.  Explicitly enumerated keys only: no fuzzy
-# matching, no LLM, no external config.  A variant absent from the maps is its
-# own token and matches only by exact normalised equality (honest empty).
-SUBJECT_ALIASES: dict[str, str] = {
-    # normalised variant -> canonical token
-    "math": "mathematics",
-    "maths": "mathematics",
-    "mathematics": "mathematics",
-    "science": "science",
-    "sciences": "science",
-    "general science": "science",
-    "physics": "physics",
-    "chemistry": "chemistry",
-    "biology": "biology",
-    "english": "english",
-    "english language": "english",
-    "language arts": "english",
-    "arabic": "arabic",
-    "french": "french",
-    "history": "history",
-    "geography": "geography",
-    "art": "art",
-    "arts": "art",
-    "visual art": "art",
-    "music": "music",
-    "drama": "drama",
-    "computer science": "computer science",
-    "computing": "computer science",
-    "cs": "computer science",
-    "physical education": "physical education",
-    "pe": "physical education",
-}
-
-# Canonical token -> shared group (department-level fallback).  Two subjects
-# match at group level only when both carry a group and the groups are equal.
-SUBJECT_GROUPS: dict[str, str] = {
-    "physics": "science",
-    "chemistry": "science",
-    "biology": "science",
-    "science": "science",
-    "mathematics": "mathematics",
-    "statistics": "mathematics",
-    "history": "humanities",
-    "geography": "humanities",
-    "english": "languages",
-    "arabic": "languages",
-    "french": "languages",
-    "art": "creative",
-    "music": "creative",
-    "drama": "creative",
-    "computer science": "computing",
-    "physical education": "physical",
-}
-
-
+# FX.1 — teacher-name normalisation and disambiguation helpers. Subject
+# matching and the cost-aware ranking ladder live in substitute_ranking.py,
+# shared with agent.tools.substitute.rank.
 def _norm_ws(value: str) -> str:
     """FX.1 — strip, casefold, collapse internal whitespace."""
     return " ".join(value.strip().casefold().split())
@@ -2240,26 +2206,6 @@ def _fuzzy_name_hit(query: str, full_name: str) -> bool:
     if query in full_name:
         return True
     return any(word in query for word in full_name.split())
-
-
-_SUBJECT_RULE_RANK = {"exact": 3, "alias": 2, "group": 1}
-
-
-def _subject_match(needed: str, held: str) -> Optional[str]:
-    """FX.2 precedence: canonical equality -> alias -> group. None = no match."""
-    n_need, n_hold = _norm_ws(needed), _norm_ws(held)
-    if not n_need or not n_hold:
-        return None
-    if n_need == n_hold:
-        return "exact"
-    c_need = SUBJECT_ALIASES.get(n_need, n_need)
-    c_hold = SUBJECT_ALIASES.get(n_hold, n_hold)
-    if c_need == c_hold:
-        return "alias"
-    g_need, g_hold = SUBJECT_GROUPS.get(c_need), SUBJECT_GROUPS.get(c_hold)
-    if g_need is not None and g_need == g_hold:
-        return "group"
-    return None
 
 
 @app.post("/api/v1/operations/substitute-dispatch", response_model=SubstituteResponse)
@@ -2326,54 +2272,17 @@ def substitute_dispatch(req: SubstituteRequest, request: Request) -> SubstituteR
             (school_id, teacher["staff_id"], req.periods),
         )
         sub_cols = [d[0] for d in cur.description]
-        matched: list[dict[str, Any]] = []
-        for r in cur.fetchall():
-            d = dict(zip(sub_cols, r))
-            best_rule: Optional[str] = None
-            for subject in d["subjects"]:
-                rule = _subject_match(req.subject_needed, subject)
-                if rule and (best_rule is None
-                             or _SUBJECT_RULE_RANK[rule] > _SUBJECT_RULE_RANK[best_rule]):
-                    best_rule = rule
-            if best_rule is None:
-                continue
-            day_rate = None if d["day_rate"] is None else float(d["day_rate"])
-            matched.append(
-                {
-                    "staff_id": d["staff_id"],
-                    "full_name": d["full_name"],
-                    "email": d["email"],
-                    "subjects": list(d["subjects"]),
-                    "assigned": d["assigned"],
-                    "max_periods": d["max_periods"],
-                    "capacity_remaining": d["max_periods"] - d["assigned"],
-                    "subject_match_rule": best_rule,
-                    "cover_class": "agency" if d["is_agency"] else "internal",
-                    "day_rate": day_rate,
-                }
-            )
-
-        # FX.3 ranking ladder, deterministic: internal before agency; lower
-        # day_rate (NULL last within class); larger remaining capacity;
-        # full_name ASC.  Ordering only — no money language.
-        matched.sort(key=lambda c: (
-            1 if c["cover_class"] == "agency" else 0,
-            c["day_rate"] is None,
-            c["day_rate"] if c["day_rate"] is not None else 0.0,
-            -c["capacity_remaining"],
-            c["full_name"],
-        ))
-        candidates = matched[:10]
+        ranked = substitute_ranking.rank_candidates(
+            (dict(zip(sub_cols, r)) for r in cur.fetchall()),
+            req.subject_needed,
+            require_subject=True,
+        )
+        candidates = ranked[:10]
 
         recommended = candidates[0] if candidates else None
         recommendation_reason = None
         if recommended is not None:
-            rate_part = ("no day rate" if recommended["day_rate"] is None
-                         else f"day rate {recommended['day_rate']}")
-            recommendation_reason = (
-                f"{recommended['cover_class']} cover, "
-                f"capacity {recommended['capacity_remaining']}, {rate_part}"
-            )
+            recommendation_reason = substitute_ranking.recommendation_reason(recommended)
             recommended = {**recommended, "recommendation_reason": recommendation_reason}
 
         # Leave request record (writes are staged as PENDING_HUMAN_APPROVAL)
@@ -4023,6 +3932,73 @@ def graph_paths(request: Request, school_id: Optional[str] = None,
         "nodes": list(nodes.values()),
         "edges": list(edges.values()),
     }
+
+
+# ---------------------------------------------------------------------------
+# AgentRun (M3) — plan, act, observe, verify, revise, propose
+# ---------------------------------------------------------------------------
+
+def _agent_services() -> AgentServices:
+    return AgentServices(
+        pg_cursor=get_pg_cursor,
+        neo4j_session=neo4j_session,
+        approval_store=approval_store,
+        outbox=action_outbox_store,
+        llm=llm,
+    )
+
+
+@app.post("/api/v1/agent/run")
+def agent_run(body: AgentRunRequest, request: Request) -> dict[str, Any]:
+    """Run one audited agent loop. Synchronous, bounded, zero writes."""
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/agent/run")
+    idempotency_key = (request.headers.get("idempotency-key") or "").strip() or None
+    if idempotency_key and len(idempotency_key) > 128:
+        raise HTTPException(status_code=422,
+                            detail="Idempotency-Key must be <= 128 characters")
+    try:
+        return run_agent(
+            body.goal,
+            school_id=school_id,
+            services=_agent_services(),
+            actor=str(getattr(request.state, "person_id", "service") or "service"),
+            role=str(getattr(request.state, "role", "service") or "service"),
+            permissions=frozenset(getattr(request.state, "permissions", []) or []),
+            idempotency_key=idempotency_key,
+        )
+    except AgentGuardrailError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "AGENT_GUARDRAIL_VIOLATION",
+                    "message": str(exc)},
+        ) from exc
+
+
+@app.get("/api/v1/agent/runs")
+def agent_runs(request: Request, status: Optional[str] = None,
+               limit: int = 50) -> dict[str, Any]:
+    caller = _caller_school(request)
+    capped = max(1, min(int(limit), 200))
+    runs = agent_trace.list_runs(caller, status=status, limit=capped)
+    return {"status": "OK", "school_id": caller, "count": len(runs),
+            "runs": runs}
+
+
+@app.get("/api/v1/agent/runs/{run_id}")
+def agent_run_detail(run_id: str, request: Request) -> dict[str, Any]:
+    run = agent_trace.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404,
+                            detail=f"Agent run '{run_id}' not found")
+    _reject_cross_school(request, run.get("school_id"),
+                         "GET /api/v1/agent/runs/{run_id}")
+    return run
+
+
+@app.get("/api/v1/agent/tools")
+def agent_tools() -> dict[str, Any]:
+    return {"status": "OK", "tools": agent_tool_catalogue()}
 
 
 # ---------------------------------------------------------------------------

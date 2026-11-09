@@ -1,0 +1,1143 @@
+"""Tool catalogue for the AgentRun loop (M3).
+
+Every handler is a **read** or a **propose**. No handler mutates school data,
+calls ``action_outbox.start``, or writes the filesystem evidence store. The
+two propose tools only insert a ``PENDING_HUMAN_APPROVAL`` row through the
+existing approval store; execution remains the human approval path.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Callable, Literal, Optional
+
+import attendance_policy
+import policy_pack
+import roi_model
+import rubric_engine
+import substitute_ranking
+from integrations.dom_sinker.mapper import (
+    PORTAL_SELECTOR_MAPS,
+    PORTAL_TARGETS,
+    default_portal_html,
+    resolve_form_fields,
+)
+from llm_client import DeterministicLLM
+
+from .schema import AgentServices
+
+Effect = Literal["read", "propose", "write"]
+
+RISK_TYPES = (
+    "VACCINATION_EXPIRED",
+    "CHRONIC_ATTENDANCE",
+    "FEE_OVERDUE",
+    "SEN_IEP_OVERDUE",
+    "SEN_INTERVENTION_GAP",
+    "SEN_PASS_UNSYNCED",
+    "ATTENDANCE_STAGE_ESCALATION",
+)
+PORTAL_ACTIONS = {
+    "adek_esis": "UPDATE_ATTENDANCE_EXCUSED",
+    "adek_pass": "SYNC_SEN_TO_ESIS_PASS",
+    "moe_spea_portal": "SYNC_VERIFIED_GRADES",
+    "phoenix_rise": "UPDATE_ATTENDANCE_EXCUSED",
+}
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    summary: str
+    params: dict[str, Any]
+    permission: str
+    effect: Effect
+    idempotent: bool
+    handler: Callable[["ToolContext", dict[str, Any]], "ToolResult"]
+    redact_args: tuple[str, ...] = ()
+
+
+@dataclass
+class ToolContext:
+    school_id: str
+    actor: str
+    role: str
+    permissions: frozenset[str]
+    run_id: str
+    deadline_at: float
+    services: AgentServices
+    intent: str = ""
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    observation: dict[str, Any]
+    evidence: list[dict[str, Any]] = field(default_factory=list)
+    refusal_code: Optional[str] = None
+    refusal_reason: str = ""
+    approval_id: Optional[str] = None
+    outbox_id: Optional[int] = None
+    llm_calls: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Read-only helpers
+# ---------------------------------------------------------------------------
+
+def _pg_rows(ctx: ToolContext, sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
+    with ctx.services.pg_cursor() as (cur, _conn):
+        cur.execute(sql, params)
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def _pg_one(ctx: ToolContext, sql: str, params: tuple[Any, ...]) -> Optional[dict[str, Any]]:
+    rows = _pg_rows(ctx, sql, params)
+    return rows[0] if rows else None
+
+
+def _parse_date(value: Any) -> Optional[date]:
+    if value in (None, ""):
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def policy_clause(school_id: str, risk_type: str) -> Optional[dict[str, Any]]:
+    """Resolve one risk type to its governing clause from the policy pack.
+
+    Same resolution as the graph linker: ``RISK_POLICY_MAP`` picks the
+    document and a heading keyword, never a silent first-clause fallback.
+    """
+    entry = policy_pack.risk_policy_entry(school_id, risk_type)
+    pack_dir = policy_pack.pack_dir_for_school(school_id)
+    if not entry or pack_dir is None:
+        return None
+    path = pack_dir / f"{entry['policy_file']}.md"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    title_match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+    reference_match = policy_pack.DOC_REFERENCE_RE.search(text)
+    matches = list(policy_pack.CLAUSE_H2_RE.finditer(text))
+    keyword = entry["clause_keyword"].casefold()
+    chosen = next(
+        (m for m in matches if keyword in (m.group(2) or "").casefold()), None
+    )
+    if chosen is None:
+        return None
+    next_start = next(
+        (m.start() for m in matches if m.start() > chosen.start()), len(text)
+    )
+    body = text[chosen.end():next_start].strip()
+    return {
+        "risk_type": risk_type,
+        "source_file": path.name,
+        "policy_title": title_match.group(1).strip() if title_match else path.stem,
+        "policy_reference": (reference_match.group(1).strip()
+                             if reference_match else ""),
+        "clause_number": chosen.group(1).strip(),
+        "heading": chosen.group(2).strip(),
+        "text_content": body[: policy_pack.TEXT_CONTENT_LIMIT],
+        "clause_id": f"{path.name}:{chosen.group(1).strip()}",
+    }
+
+
+def _risk_rows(ctx: ToolContext, grade_level: Optional[int],
+               limit: int) -> list[dict[str, Any]]:
+    grade_clause = "AND s.grade_level = %s" if grade_level is not None else ""
+    params: list[Any] = [ctx.school_id, ctx.school_id, ctx.school_id]
+    if grade_level is not None:
+        params.append(int(grade_level))
+    params.append(int(limit))
+    sql = f"""
+        WITH att AS (
+            SELECT student_id,
+                   COUNT(*) AS attendance_records,
+                   ROUND(100.0 * SUM(CASE WHEN status IN ('present','late')
+                                          THEN 1 ELSE 0 END) / COUNT(*), 2) AS attendance_rate
+            FROM attendance_logs
+            WHERE school_id = %s
+            GROUP BY student_id
+        ),
+        fee AS (
+            SELECT student_id, MAX(days_overdue) AS max_days_overdue
+            FROM fee_ledgers
+            WHERE status = 'overdue' AND school_id = %s
+            GROUP BY student_id
+        )
+        SELECT s.student_id, s.grade_level, s.vaccination_status,
+               att.attendance_rate,
+               COALESCE(att.attendance_records, 0) AS attendance_records,
+               COALESCE(fee.max_days_overdue, 0) AS max_days_overdue,
+               (s.vaccination_status IN ('expired','missing')) AS flag_vax,
+               (COALESCE(att.attendance_rate, 100.0) < 85) AS flag_att,
+               (COALESCE(fee.max_days_overdue, 0) > 60) AS flag_fee,
+               (att.student_id IS NULL) AS flag_data_gap
+        FROM students s
+        LEFT JOIN att ON att.student_id = s.student_id
+        LEFT JOIN fee ON fee.student_id = s.student_id
+        WHERE s.school_id = %s
+          AND s.is_active = TRUE
+          {grade_clause}
+          AND (s.vaccination_status IN ('expired','missing')
+           OR COALESCE(att.attendance_rate, 100.0) < 85
+           OR COALESCE(fee.max_days_overdue, 0) > 60
+           OR att.student_id IS NULL)
+        ORDER BY (att.student_id IS NULL), s.grade_level, s.student_id
+        LIMIT %s
+    """
+    return _pg_rows(ctx, sql, tuple(params))
+
+
+def _graph_rows(ctx: ToolContext, grades: list[int], risk_type: str,
+                limit: int) -> list[dict[str, Any]]:
+    if grades:
+        grade_filter = "WHERE s.grade_level IN $grades AND s.school_id = $school_id"
+    else:
+        grade_filter = "WHERE s.school_id = $school_id"
+    cypher = f"""
+        MATCH path = (s:Student)-[:HAS_RISK]->(rf:RiskFlag {{type: $risk}})
+                      -[:ADDRESSED_BY]->(std:Standard)-[:PART_OF]->(p:Policy)
+        {grade_filter}
+          AND coalesce(p.status, 'active') = 'active'
+        RETURN s.student_id AS student_id,
+               s.grade_level AS grade_level,
+               rf.type AS risk_type,
+               std.clause_number AS clause_number,
+               std.heading AS clause_heading,
+               p.title AS policy_title,
+               p.source_file AS source_file,
+               p.reference AS policy_reference,
+               elementId(std) AS standard_node_id,
+               elementId(p) AS policy_node_id
+        ORDER BY s.grade_level, s.student_id
+        LIMIT $limit
+    """
+    params: dict[str, Any] = {
+        "risk": risk_type, "limit": int(limit), "school_id": ctx.school_id,
+    }
+    if grades:
+        params["grades"] = grades
+    with ctx.services.neo4j_session() as session:
+        return [dict(r) for r in session.run(cypher, **params)]
+
+
+def _stage(ctx: ToolContext, action: str, reason: str,
+           payload: dict[str, Any]) -> str:
+    payload = {**payload, "school_id": ctx.school_id}
+    return ctx.services.approval_store.stage(action, "WRITE", reason, payload)
+
+
+def _fail(code: str, reason: str) -> ToolResult:
+    return ToolResult(ok=False, observation={}, refusal_code=code,
+                      refusal_reason=reason)
+
+
+# ---------------------------------------------------------------------------
+# Read tools
+# ---------------------------------------------------------------------------
+
+def roster_query(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    grades = [int(g) for g in (args.get("grades") or []) if 1 <= int(g) <= 12]
+    grade_clause = "AND grade_level = ANY(%s)" if grades else ""
+    params: list[Any] = [ctx.school_id]
+    if grades:
+        params.append(grades)
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT grade_level, COUNT(*) AS student_count
+        FROM students
+        WHERE school_id = %s AND is_active = TRUE {grade_clause}
+        GROUP BY grade_level
+        ORDER BY grade_level
+        """,
+        tuple(params),
+    )
+    if not rows:
+        return _fail("NO_EVIDENCE", "No active students matched the roster query")
+    evidence = [
+        {
+            "kind": "roster_count",
+            "id": f"roster:{int(r['grade_level'])}",
+            "grade_level": int(r["grade_level"]),
+            "student_count": int(r["student_count"]),
+            "source": "postgres.students",
+        }
+        for r in rows
+    ]
+    total = sum(int(r["student_count"]) for r in rows)
+    if len(rows) == 1:
+        summary = (f"Grade {rows[0]['grade_level']} has "
+                   f"{rows[0]['student_count']} active student(s).")
+    else:
+        detail = "; ".join(
+            f"Grade {r['grade_level']}: {r['student_count']}" for r in rows
+        )
+        summary = (f"The active roster has {total} student(s) in Grades "
+                   f"{rows[0]['grade_level']}–{rows[-1]['grade_level']} "
+                   f"({detail}).")
+    return ToolResult(
+        ok=True,
+        observation={
+            "grades": [int(r["grade_level"]) for r in rows],
+            "total": total,
+            "rows": evidence,
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+def risk_scan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    grade = args.get("grade_level")
+    wanted_risk = args.get("risk_type")
+    limit = max(1, min(int(args.get("limit") or 100), 500))
+    rows = _risk_rows(ctx, int(grade) if grade is not None else None, limit)
+    if not rows:
+        return _fail("NO_EVIDENCE", "Risk scan returned no flagged students")
+
+    clauses: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    risk_counts: dict[str, int] = {}
+    by_grade: dict[int, int] = {}
+    for r in rows:
+        risks: list[str] = []
+        if r["flag_vax"]:
+            risks.append("VACCINATION_EXPIRED")
+        if r["flag_att"]:
+            risks.append("CHRONIC_ATTENDANCE")
+        if r["flag_fee"]:
+            risks.append("FEE_OVERDUE")
+        if wanted_risk:
+            risks = [risk for risk in risks if risk == wanted_risk]
+        for risk in risks:
+            risk_counts[risk] = risk_counts.get(risk, 0) + 1
+            by_grade[int(r["grade_level"])] = by_grade.get(int(r["grade_level"]), 0) + 1
+            evidence.append({
+                "kind": "student_risk",
+                "id": f"student:{r['student_id']}:{risk}",
+                "student_id": int(r["student_id"]),
+                "grade_level": int(r["grade_level"]),
+                "risk_type": risk,
+                "source": "postgres.risk_scan",
+            })
+            if risk not in clauses:
+                clause = policy_clause(ctx.school_id, risk)
+                if clause:
+                    clauses[risk] = clause
+                    evidence.append({
+                        "kind": "policy_clause",
+                        "clause_id": clause["clause_id"],
+                        "clause_number": clause["clause_number"],
+                        "policy_title": clause["policy_title"],
+                        "source_file": clause["source_file"],
+                    })
+    top = rows[0]
+    top_student_id = (int(evidence[0]["student_id"]) if evidence
+                      else int(top["student_id"]))
+    if not evidence:
+        return _fail(
+            "NO_EVIDENCE",
+            f"No students matched risk type '{wanted_risk}'" if wanted_risk
+            else "Risk scan returned no citable risk evidence",
+        )
+    summary = (
+        f"Risk scan examined {len(rows)} flagged student(s); "
+        f"{risk_counts.get('CHRONIC_ATTENDANCE', 0)} chronic attendance, "
+        f"{risk_counts.get('FEE_OVERDUE', 0)} fee overdue, "
+        f"{risk_counts.get('VACCINATION_EXPIRED', 0)} vaccination expired."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "scanned": len(rows),
+            "risk_counts": risk_counts,
+            "by_grade": {str(k): v for k, v in sorted(by_grade.items())},
+            "clauses": [
+                {k: c[k] for k in ("risk_type", "clause_number", "heading",
+                                   "policy_title", "source_file")}
+                for c in clauses.values()
+            ],
+            "top_student_id": top_student_id,
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+def policy_lookup(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    risk_type = str(args["risk_type"])
+    clause = policy_clause(ctx.school_id, risk_type)
+    if clause is None:
+        return _fail(
+            "NO_EVIDENCE",
+            f"No governing clause resolved for risk type '{risk_type}'",
+        )
+    evidence = [{
+        "kind": "policy_clause",
+        "clause_id": clause["clause_id"],
+        "clause_number": clause["clause_number"],
+        "policy_title": clause["policy_title"],
+        "source_file": clause["source_file"],
+        "risk_type": risk_type,
+    }]
+    summary = (
+        f"{clause['policy_title']} clause {clause['clause_number']} "
+        f"({clause['heading']}) governs {risk_type}."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "risk_type": risk_type,
+            "clause": clause,
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    risk_type = str(args["risk_type"])
+    grades = [int(g) for g in (args.get("grades") or []) if 1 <= int(g) <= 12]
+    limit = max(1, min(int(args.get("limit") or 25), 100))
+    try:
+        rows = _graph_rows(ctx, grades, risk_type, limit)
+    except Exception as exc:
+        return _fail("NO_EVIDENCE", f"Graph unavailable: {type(exc).__name__}")
+    if not rows:
+        return _fail(
+            "NO_EVIDENCE",
+            f"No Student→RiskFlag→Standard→Policy path for {risk_type}",
+        )
+
+    evidence: list[dict[str, Any]] = []
+    clauses: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        student_id = int(r["student_id"])
+        clause_number = str(r["clause_number"])
+        path = [
+            f"Student:{student_id}",
+            f"RiskFlag:{r['risk_type']}",
+            f"Standard:{clause_number} {r.get('clause_heading') or ''}".strip(),
+            f"Policy:{r.get('policy_title') or ''}".strip(),
+        ]
+        evidence.append({
+            "kind": "student_risk",
+            "id": f"path:{student_id}:{r['risk_type']}:{clause_number}",
+            "student_id": student_id,
+            "grade_level": int(r["grade_level"]),
+            "risk_type": r["risk_type"],
+            "clause_number": clause_number,
+            "policy_title": r.get("policy_title"),
+            "source_file": r.get("source_file"),
+            "standard_node_id": r.get("standard_node_id"),
+            "policy_node_id": r.get("policy_node_id"),
+            "path": path,
+            "verified_path": " -> ".join(path),
+        })
+        key = f"{r.get('source_file')}:{clause_number}"
+        if key not in clauses:
+            clauses[key] = {
+                "kind": "policy_clause",
+                "clause_id": key,
+                "clause_number": clause_number,
+                "policy_title": r.get("policy_title"),
+                "source_file": r.get("source_file"),
+            }
+            evidence.append(clauses[key])
+    summary = (
+        f"Verified {len(rows)} four-hop evidence path(s) for {risk_type}: "
+        "Student → RiskFlag → Standard → Policy."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "risk_type": risk_type,
+            "grades": sorted({int(r["grade_level"]) for r in rows}),
+            "path_count": len(rows),
+            "clauses": [c["clause_id"] for c in clauses.values()],
+            "top_student_id": int(rows[0]["student_id"]),
+            "path_template": "Student → RiskFlag → Standard → Policy",
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    grade = args.get("grade_level")
+    since = _parse_date(args.get("since"))
+    until = _parse_date(args.get("until"))
+    if args.get("since") and since is None:
+        return _fail("ARGS_INVALID", "since must be an ISO date")
+    if args.get("until") and until is None:
+        return _fail("ARGS_INVALID", "until must be an ISO date")
+    grade_clause = "AND s.grade_level = %s" if grade is not None else ""
+    params: list[Any] = [ctx.school_id]
+    if grade is not None:
+        params.append(int(grade))
+    students = _pg_rows(
+        ctx,
+        f"""
+        SELECT s.student_id, s.grade_level,
+               COALESCE(sp.attendance_exempt, FALSE) AS sen_exempt
+        FROM students s
+        LEFT JOIN sen_profiles sp
+               ON sp.student_id = s.student_id AND sp.school_id = s.school_id
+        WHERE s.school_id = %s AND s.is_active = TRUE {grade_clause}
+        ORDER BY s.grade_level, s.student_id
+        LIMIT 500
+        """,
+        tuple(params),
+    )
+    if not students:
+        return _fail("NO_EVIDENCE", "No active students matched the attendance query")
+
+    ids = [int(s["student_id"]) for s in students]
+    date_clause = ""
+    att_params: list[Any] = [ctx.school_id, ids]
+    if since is not None:
+        date_clause += " AND attendance_date >= %s"
+        att_params.append(since)
+    if until is not None:
+        date_clause += " AND attendance_date <= %s"
+        att_params.append(until)
+    absences = _pg_rows(
+        ctx,
+        f"""
+        SELECT student_id, attendance_date
+        FROM attendance_logs
+        WHERE school_id = %s AND student_id = ANY(%s)
+          AND status = 'absent' {date_clause}
+        ORDER BY student_id, attendance_date
+        """,
+        tuple(att_params),
+    )
+    by_student: dict[int, list[date]] = {}
+    for row in absences:
+        by_student.setdefault(int(row["student_id"]), []).append(
+            row["attendance_date"]
+        )
+    if not by_student:
+        return _fail("NO_EVIDENCE", "No unexcused absences in the requested cohort")
+
+    sen = {int(s["student_id"]): bool(s["sen_exempt"]) for s in students}
+    grade_by_id = {int(s["student_id"]): int(s["grade_level"]) for s in students}
+    results: list[dict[str, Any]] = []
+    for student_id, dates in by_student.items():
+        effective = attendance_policy.compute_effective_absence_days(dates)
+        stage = attendance_policy.resolve_escalation_stage(
+            effective["effective_days"], is_sen_exempt=sen.get(student_id, False)
+        )
+        results.append({
+            "student_id": student_id,
+            "grade_level": grade_by_id[student_id],
+            "effective_days": effective["effective_days"],
+            "raw_days": effective["raw_days"],
+            "double_counted_dates": effective["double_counted_dates"],
+            "stage": stage["stage"],
+            "sen_exempt": sen.get(student_id, False),
+        })
+    results.sort(key=lambda r: (-r["effective_days"], r["student_id"]))
+    top = results[0]
+    evidence = [
+        {
+            "kind": "attendance_stage",
+            "id": f"attendance:{r['student_id']}",
+            "student_id": r["student_id"],
+            "grade_level": r["grade_level"],
+            "effective_days": r["effective_days"],
+            "stage": r["stage"],
+        }
+        for r in results[:50]
+    ]
+    scope = f"Grade {grade}" if grade is not None else "All grades"
+    summary = (
+        f"{scope}: {len(students)} student(s) examined; "
+        f"{len(results)} had unexcused absences. Highest case (student "
+        f"{top['student_id']}) has {top['effective_days']:.1f} effective "
+        f"absence day(s) with {len(top['double_counted_dates'])} Friday/"
+        "holiday double-counted date(s), stage "
+        f"{top['stage']}."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "grade_level": int(grade) if grade is not None else None,
+            "students_examined": len(students),
+            "students_with_absences": len(results),
+            "top_student_id": top["student_id"],
+            "top_effective_days": top["effective_days"],
+            "top_double_counted": top["double_counted_dates"],
+            "top_stage": top["stage"],
+            "by_stage": {
+                stage: sum(1 for r in results if r["stage"] == stage)
+                for stage in sorted({r["stage"] for r in results})
+            },
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+def rubric_evaluate(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    rubric_code = str(args["rubric_code"])
+    student_response = str(args["student_response"])
+    language = str(args.get("language") or "en")
+    stored = rubric_engine.load_rubric(ctx.school_id, rubric_code)
+    if stored is None:
+        return _fail("NO_EVIDENCE", f"Rubric '{rubric_code}' not found")
+    evaluation = rubric_engine.evaluate_against_rubric(
+        student_response, stored["normalized_rubric"], language=language
+    )
+    llm_calls = 1 if getattr(ctx.services.llm, "has_api_key", False) else 0
+    evidence = [{
+        "kind": "rubric_evaluation",
+        "id": f"rubric:{rubric_code}",
+        "submission_id": rubric_code,
+        "total_score": evaluation.get("total_score"),
+        "max_score": evaluation.get("max_score"),
+        "percentage": evaluation.get("percentage"),
+        "requires_human_review": True,
+    }]
+    criteria = evaluation.get("criteria_results") or []
+    summary = (
+        f"Rubric {rubric_code} evaluated: {evaluation.get('total_score')}/"
+        f"{evaluation.get('max_score')} "
+        f"({evaluation.get('percentage')}%), {len(criteria)} criterion(s); "
+        "human coordinator review required."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "rubric_code": rubric_code,
+            "total_score": evaluation.get("total_score"),
+            "max_score": evaluation.get("max_score"),
+            "percentage": evaluation.get("percentage"),
+            "criteria_count": len(criteria),
+            "engine": evaluation.get("engine"),
+            "requires_human_review": True,
+            "summary": summary,
+        },
+        evidence=evidence,
+        llm_calls=llm_calls,
+    )
+
+
+def substitute_rank(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    subject = str(args.get("subject_needed") or "").strip()
+    periods = int(args.get("periods") or 1)
+    exclude = args.get("exclude_staff_id")
+    limit = max(1, min(int(args.get("limit") or 25), 100))
+    params: list[Any] = [ctx.school_id, periods]
+    exclude_clause = ""
+    if exclude is not None:
+        exclude_clause = "AND staff_id <> %s"
+        params.append(int(exclude))
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT staff_id, source_staff_id, full_name, email, subjects, assigned,
+               max_periods, is_agency, day_rate
+        FROM staff
+        WHERE is_available = TRUE AND school_id = %s
+          AND (assigned + %s) <= max_periods {exclude_clause}
+        ORDER BY staff_id
+        LIMIT 100
+        """,
+        tuple(params),
+    )
+    ranked = substitute_ranking.rank_candidates(
+        rows, subject, require_subject=bool(subject)
+    )
+    if not ranked:
+        return _fail("NO_EVIDENCE", "No available substitute matched the request")
+    candidates = ranked[:limit]
+    top = candidates[0]
+    evidence = [
+        {
+            "kind": "substitute_candidate",
+            "id": f"staff:{c['staff_id']}",
+            "staff_id": c["staff_id"],
+            "cover_class": c["cover_class"],
+            "capacity_remaining": c["capacity_remaining"],
+        }
+        for c in candidates
+    ]
+    scope = subject or "any subject"
+    summary = (
+        f"{len(candidates)} candidate(s) for {scope}; top staff "
+        f"{top['staff_id']} is {top['cover_class']} cover with capacity "
+        f"{top['capacity_remaining']}."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "subject_needed": subject or None,
+            "periods": periods,
+            "candidate_count": len(candidates),
+            "top_staff_id": top["staff_id"],
+            "top_cover_class": top["cover_class"],
+            "candidates": [
+                {k: c[k] for k in ("staff_id", "cover_class",
+                                   "capacity_remaining", "day_rate",
+                                   "subject_match_rule")}
+                for c in candidates
+            ],
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+def roi_estimate(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    unit = str(args["unit"])
+    quantity = float(args["quantity"])
+    spec = roi_model.TASK_UNITS.get(unit)
+    if spec is None:
+        return _fail("ARGS_INVALID", f"Unknown ROI unit '{unit}'")
+    if quantity <= 0:
+        return _fail("ARGS_INVALID", "quantity must be positive")
+    minutes = float(spec["minutes"]) * quantity
+    hours = minutes / 60.0
+    evidence = [{
+        "kind": "roi_estimate",
+        "id": f"roi:{unit}",
+        "unit": unit,
+        "quantity": quantity,
+        "minutes": round(minutes, 2),
+        "hours": round(hours, 2),
+    }]
+    summary = (
+        f"{quantity:g} × {unit} removes an estimated {minutes:.1f} minutes "
+        f"({hours:.2f} hours) of manual work."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "unit": unit,
+            "quantity": quantity,
+            "minutes": round(minutes, 2),
+            "hours": round(hours, 2),
+            "basis": spec.get("basis"),
+            "summary": summary,
+        },
+        evidence=evidence,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Propose tools — staging only, never execution
+# ---------------------------------------------------------------------------
+
+def notification_draft(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    student_id = int(args["student_id"])
+    risk_type = str(args["risk_type"])
+    channel = str(args.get("channel") or "email")
+    student = _pg_one(
+        ctx,
+        """
+        SELECT student_id, source_student_id, first_name, last_name, grade_level,
+               school_name, parent_full_name, parent_email
+        FROM students
+        WHERE school_id = %s AND student_id = %s
+        """,
+        (ctx.school_id, student_id),
+    )
+    if student is None:
+        return _fail("NO_EVIDENCE", f"Student {student_id} not found in tenant")
+    if not student.get("parent_email"):
+        return _fail("NO_EVIDENCE", f"Student {student_id} has no parent email")
+    clause = policy_clause(ctx.school_id, risk_type)
+    if clause is None:
+        return _fail(
+            "NO_EVIDENCE",
+            f"No governing clause resolved for risk type '{risk_type}'",
+        )
+    det = DeterministicLLM()
+    body = det.draft_parent_notification(
+        {**student, "first_name": student["first_name"],
+         "last_name": student["last_name"]},
+        risk_type,
+        {"policy_title": clause["policy_title"],
+         "clause_number": clause["clause_number"],
+         "heading": clause["heading"]},
+    )
+    llm_calls = 0
+    if getattr(ctx.services.llm, "has_api_key", False):
+        try:
+            body = ctx.services.llm.draft_parent_notification(
+                {**student}, risk_type,
+                {"policy_title": clause["policy_title"],
+                 "clause_number": clause["clause_number"],
+                 "heading": clause["heading"]},
+            )
+            llm_calls = 1
+        except Exception:
+            body = det.draft_parent_notification(
+                {**student}, risk_type,
+                {"policy_title": clause["policy_title"],
+                 "clause_number": clause["clause_number"],
+                 "heading": clause["heading"]},
+            )
+    if not body:
+        body = det.draft_parent_notification(
+            {**student}, risk_type,
+            {"policy_title": clause["policy_title"],
+             "clause_number": clause["clause_number"],
+             "heading": clause["heading"]},
+        )
+    payload = {
+        "channel": channel,
+        "to": student["parent_email"],
+        "student_id": int(student["student_id"]),
+        "student_person_id": student.get("source_student_id"),
+        "student_name": f"{student['first_name']} {student['last_name']}",
+        "grade_level": int(student["grade_level"]),
+        "parent_full_name": student["parent_full_name"],
+        "risk_type": risk_type,
+        "subject": (f"[MSOE Compliance] Action required for "
+                    f"{student['first_name']} {student['last_name']}"),
+        "body": body,
+        "basis": {
+            "source": "AgentRun — grounded compliance proposal",
+            "risk_type": risk_type,
+            "policy_title": clause["policy_title"],
+            "clause_number": clause["clause_number"],
+            "heading": clause["heading"],
+            "source_file": clause["source_file"],
+        },
+    }
+    approval_id = _stage(
+        ctx,
+        "SEND_PARENT_NOTIFICATION",
+        (f"{risk_type} detected for student {student_id} "
+         f"(Grade {student['grade_level']}); notification drafted from "
+         f"{clause['policy_title']} clause {clause['clause_number']}. "
+         "Awaiting human approval."),
+        payload,
+    )
+    evidence = [{
+        "kind": "notification_draft",
+        "id": f"approval:{approval_id}",
+        "approval_id": approval_id,
+        "student_id": student_id,
+        "risk_type": risk_type,
+    }]
+    summary = (
+        f"Parent notification staged as {approval_id} for student {student_id} "
+        f"({risk_type}); nothing sent, outbox untouched."
+    )
+    return ToolResult(
+        ok=True,
+        observation={
+            "approval_id": approval_id,
+            "student_id": student_id,
+            "risk_type": risk_type,
+            "channel": channel,
+            "clause_number": clause["clause_number"],
+            "summary": summary,
+        },
+        evidence=evidence,
+        approval_id=approval_id,
+        outbox_id=None,
+        llm_calls=llm_calls,
+    )
+
+
+def portal_sink(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    target = str(args["portal_target"])
+    if target not in PORTAL_TARGETS:
+        return _fail("ARGS_INVALID",
+                     f"Unknown portal_target '{target}' (known: {list(PORTAL_TARGETS)})")
+    student_id = int(args["student_id"])
+    student = _pg_one(
+        ctx,
+        """
+        SELECT student_id, source_student_id, grade_level
+        FROM students
+        WHERE school_id = %s AND student_id = %s
+        """,
+        (ctx.school_id, student_id),
+    )
+    if student is None:
+        return _fail("NO_EVIDENCE", f"Student {student_id} not found in tenant")
+
+    allowed_keys = set(PORTAL_SELECTOR_MAPS[target])
+    supplied = args.get("fields") or {}
+    if not isinstance(supplied, dict):
+        return _fail("ARGS_INVALID", "fields must be a JSON object")
+    if not supplied:
+        return _fail("ARGS_INVALID",
+                     "fields must include at least one portal value")
+    unknown = sorted(str(k) for k in supplied if k not in allowed_keys)
+    if unknown:
+        return _fail(
+            "ARGS_INVALID",
+            f"Unknown canonical field(s) for {target}: {', '.join(unknown)}",
+        )
+    payload: dict[str, Any] = {
+        "student_id": str(student["source_student_id"] or student["student_id"]),
+        "source_student_id": str(student["source_student_id"] or student["student_id"]),
+        "grade_level": int(student["grade_level"]),
+    }
+    payload.update({k: v for k, v in supplied.items() if k in allowed_keys})
+    payload = {k: v for k, v in payload.items() if k in allowed_keys}
+    if not payload:
+        return _fail("ARGS_INVALID", "No canonical portal fields supplied")
+
+    html = default_portal_html(target)
+    if not html.strip():
+        return _fail("NO_EVIDENCE", f"No reviewed HTML snapshot for '{target}'")
+    try:
+        resolved = resolve_form_fields(html, target, payload)
+    except Exception as exc:
+        return _fail("NO_EVIDENCE", f"Portal resolution failed: {type(exc).__name__}")
+    if resolved.get("unresolved"):
+        return _fail(
+            "NO_EVIDENCE",
+            "Portal fields could not be resolved: "
+            + ", ".join(resolved["unresolved"]),
+        )
+    field_count = len(resolved.get("fields") or {})
+    action = PORTAL_ACTIONS.get(target, "SYNC_ATTENDANCE")
+    approval_id = _stage(
+        ctx,
+        action,
+        (f"Portal staging for {target} and student {student_id}: "
+         f"{field_count}/{field_count} canonical fields resolved from the "
+         "reviewed HTML snapshot. Save remains disabled pending approval."),
+        {
+            **payload,
+            "portal_target": target,
+            "_dom_readback": f"{field_count}/{field_count} fields",
+            "_save_clicked": False,
+        },
+    )
+    evidence = [{
+        "kind": "portal_staging",
+        "id": f"approval:{approval_id}",
+        "approval_id": approval_id,
+        "portal_target": target,
+        "student_id": student_id,
+    }]
+    return ToolResult(
+        ok=True,
+        observation={
+            "portal_target": target,
+            "approval_id": approval_id,
+            "fields_resolved": field_count,
+            "fields_total": field_count,
+            "dom_readback": f"{field_count}/{field_count} fields",
+            "save_clicked": False,
+            "summary": (
+                f"Portal {target} staged as {approval_id}; "
+                f"{field_count}/{field_count} fields read back; save_clicked false."
+            ),
+        },
+        evidence=evidence,
+        approval_id=approval_id,
+        outbox_id=None,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+
+TOOLS: dict[str, ToolSpec] = {
+    "roster.query": ToolSpec(
+        name="roster.query",
+        summary="Count active students, optionally by grade. Returns counts only, never PII.",
+        params={
+            "type": "object",
+            "properties": {
+                "grades": {"type": "array", "items": {"type": "integer"}},
+            },
+            "required": [],
+        },
+        permission="dashboard",
+        effect="read",
+        idempotent=True,
+        handler=roster_query,
+    ),
+    "risk.scan": ToolSpec(
+        name="risk.scan",
+        summary="Read attendance/fee/vaccination risk flags and their governing clauses.",
+        params={
+            "type": "object",
+            "properties": {
+                "grade_level": {"type": "integer"},
+                "risk_type": {"type": "string", "enum": list(RISK_TYPES)},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=risk_scan,
+    ),
+    "policy.lookup": ToolSpec(
+        name="policy.lookup",
+        summary="Resolve a risk type to its governing policy clause (no fallback).",
+        params={
+            "type": "object",
+            "properties": {
+                "risk_type": {"type": "string", "enum": list(RISK_TYPES)},
+            },
+            "required": ["risk_type"],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=policy_lookup,
+    ),
+    "graph.evidence_path": ToolSpec(
+        name="graph.evidence_path",
+        summary="Return the four-hop Student→RiskFlag→Standard→Policy evidence path.",
+        params={
+            "type": "object",
+            "properties": {
+                "risk_type": {"type": "string", "enum": list(RISK_TYPES)},
+                "grades": {"type": "array", "items": {"type": "integer"}},
+                "limit": {"type": "integer"},
+            },
+            "required": ["risk_type"],
+        },
+        permission="graph",
+        effect="read",
+        idempotent=True,
+        handler=graph_evidence_path,
+    ),
+    "attendance.classify": ToolSpec(
+        name="attendance.classify",
+        summary="Classify a cohort's effective absence days and escalation stage.",
+        params={
+            "type": "object",
+            "properties": {
+                "grade_level": {"type": "integer"},
+                "since": {"type": "string"},
+                "until": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=attendance_classify,
+    ),
+    "rubric.evaluate": ToolSpec(
+        name="rubric.evaluate",
+        summary="Evaluate a response against a stored rubric; human review stays required.",
+        params={
+            "type": "object",
+            "properties": {
+                "rubric_code": {"type": "string"},
+                "student_response": {"type": "string"},
+                "language": {"type": "string", "enum": ["en", "ar", "fr", "hi"]},
+            },
+            "required": ["rubric_code", "student_response"],
+        },
+        permission="curriculum",
+        effect="read",
+        idempotent=True,
+        handler=rubric_evaluate,
+        redact_args=("student_response",),
+    ),
+    "substitute.rank": ToolSpec(
+        name="substitute.rank",
+        summary="Rank available cover candidates. Read-only: never stages leave or cover.",
+        params={
+            "type": "object",
+            "properties": {
+                "subject_needed": {"type": "string"},
+                "periods": {"type": "integer"},
+                "exclude_staff_id": {"type": "integer"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="substitutes",
+        effect="read",
+        idempotent=True,
+        handler=substitute_rank,
+    ),
+    "roi.estimate": ToolSpec(
+        name="roi.estimate",
+        summary="Estimate minutes returned for a task unit without recording an ROI event.",
+        params={
+            "type": "object",
+            "properties": {
+                "unit": {"type": "string", "enum": sorted(roi_model.TASK_UNITS)},
+                "quantity": {"type": "number"},
+            },
+            "required": ["unit", "quantity"],
+        },
+        permission="dashboard",
+        effect="read",
+        idempotent=True,
+        handler=roi_estimate,
+    ),
+    "notification.draft": ToolSpec(
+        name="notification.draft",
+        summary="Draft a parent notification and stage it as PENDING_HUMAN_APPROVAL.",
+        params={
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "risk_type": {"type": "string", "enum": list(RISK_TYPES)},
+                "channel": {"type": "string", "enum": ["email", "whatsapp"]},
+            },
+            "required": ["student_id", "risk_type"],
+        },
+        permission="approvals",
+        effect="propose",
+        idempotent=False,
+        handler=notification_draft,
+    ),
+    "portal.sink": ToolSpec(
+        name="portal.sink",
+        summary="Stage a portal fill from a reviewed HTML snapshot; never saves or writes.",
+        params={
+            "type": "object",
+            "properties": {
+                "portal_target": {"type": "string", "enum": list(PORTAL_TARGETS)},
+                "student_id": {"type": "integer"},
+                "fields": {"type": "object"},
+            },
+            "required": ["portal_target", "student_id", "fields"],
+        },
+        permission="approvals",
+        effect="propose",
+        idempotent=False,
+        handler=portal_sink,
+    ),
+}
+
+
+def catalogue() -> list[dict[str, Any]]:
+    """Safe catalogue for the planner prompt and GET /agent/tools."""
+    return [
+        {
+            "name": spec.name,
+            "summary": spec.summary,
+            "params": spec.params,
+            "permission": spec.permission,
+            "effect": spec.effect,
+        }
+        for spec in TOOLS.values()
+    ]
+
+
+def catalogue_for(permissions: frozenset[str]) -> list[dict[str, Any]]:
+    return [t for t in catalogue() if t["permission"] in permissions]

@@ -113,6 +113,27 @@ def load_known_student_names(school_id: str) -> set[str]:
     return _load_known_student_names(school_id)
 
 
+def redact_free_text(text: str) -> tuple[str, int]:
+    """Pure, side-effect-free PII scrub for trace observations.
+
+    Unlike :func:`strip_pii_for_broadcast` this never writes an audit row and
+    never queries the roster. Trace persistence calls it on every observation,
+    so it must stay deterministic and fast. It removes the three hard
+    identifiers (Emirates ID, e-mail, phone); callers must not put student
+    names into observations in the first place.
+    """
+    sanitized = str(text or "")
+    count = 0
+    sanitized, n = _replace_counting(EMAIL_PATTERN, REDACTED_EMAIL, sanitized)
+    count += n
+    sanitized, n = _replace_counting(EID_PATTERN, REDACTED_EID, sanitized)
+    count += n
+    for pattern in PHONE_PATTERNS:
+        sanitized, n = _replace_counting(pattern, REDACTED_PHONE, sanitized)
+        count += n
+    return sanitized, count
+
+
 def _replace_counting(pattern: re.Pattern[str], repl: str, text: str) -> tuple[str, int]:
     return pattern.subn(repl, text)
 
