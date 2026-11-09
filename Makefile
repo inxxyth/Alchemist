@@ -47,6 +47,8 @@ test:
 	python3 -u test_approval_preflight.py
 	python3 -u test_query_scope.py
 	python3 -u test_security.py
+	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
+	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
 	podman exec msoe_api python -u test_gibbon_writeback.py
 	podman exec msoe_api python -u test_sync_operational.py
