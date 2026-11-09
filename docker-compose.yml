@@ -98,7 +98,9 @@ services:
       MSOE_DATA_REGION: ${MSOE_DATA_REGION:-uae-north}
       # MSOE_LLM_EXTERNAL: "off" forces DeterministicLLM — no external
       #   inference at all, provable via /health llm.external_allowed (K.4).
-      MSOE_LLM_EXTERNAL: ${MSOE_LLM_EXTERNAL:-on}
+      #   Q-HOST M4: the demo default is offline; set "on" to opt into live
+      #   inference explicitly.
+      MSOE_LLM_EXTERNAL: ${MSOE_LLM_EXTERNAL:-off}
       # MSOE_RETENTION_DAYS: horizon for retention_sweep.py on
       #   attendance_logs / audit_log.  Students are never swept (K.6).
       MSOE_RETENTION_DAYS: ${MSOE_RETENTION_DAYS:-365}
