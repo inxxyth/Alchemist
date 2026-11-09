@@ -450,4 +450,7 @@ def run_agent(goal: str, *, school_id: str, services: AgentServices,
         permissions=frozenset(permissions or ()), max_steps=max_steps,
         max_llm_calls=max_llm_calls, deadline_s=deadline_s, planner=planner,
     )
-    return runtime.run(goal, idempotency_key=idempotency_key, intent=intent)
+    try:
+        return runtime.run(goal, idempotency_key=idempotency_key, intent=intent)
+    finally:
+        trace.close_thread_connection()

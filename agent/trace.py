@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 from datetime import date, datetime
 from typing import Any, Optional
 
@@ -110,9 +111,38 @@ END $$;
 
 _DATETIME_KEYS = ("started_at", "ended_at", "deadline_at")
 
+# One connection per worker thread: a 17-row trace used to open 17 connections,
+# which dominated the demo's wall-clock. `close_thread_connection()` is called
+# when a run finishes so an idle pool is never retained.
+_TRACE_LOCAL = threading.local()
+_SCHEMA_READY = False
+
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = getattr(_TRACE_LOCAL, "conn", None)
+    if conn is None or getattr(conn, "closed", True):
+        conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+        _TRACE_LOCAL.conn = conn
+    return conn
+
+
+def _release(conn) -> None:
+    """End the open transaction but keep the thread-local connection."""
+    status = conn.info.transaction_status
+    if status == psycopg2.extensions.TRANSACTION_STATUS_INERROR:
+        conn.rollback()
+    elif status != psycopg2.extensions.TRANSACTION_STATUS_IDLE:
+        conn.commit()
+
+
+def close_thread_connection() -> None:
+    conn = getattr(_TRACE_LOCAL, "conn", None)
+    _TRACE_LOCAL.conn = None
+    if conn is not None and not getattr(conn, "closed", True):
+        try:
+            _release(conn)
+        except Exception:
+            pass
 
 
 def _json(value: Any) -> str:
@@ -140,14 +170,18 @@ def _row_to_step(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def ensure_schema() -> None:
-    """Create agent_runs / agent_steps idempotently."""
+    """Create agent_runs / agent_steps idempotently (once per process)."""
+    global _SCHEMA_READY
+    if _SCHEMA_READY:
+        return
     conn = _connect()
     try:
         with conn.cursor() as cur:
             cur.execute(AGENT_DDL)
         conn.commit()
+        _SCHEMA_READY = True
     finally:
-        conn.close()
+        _release(conn)
 
 
 def goal_digest(goal: str, idempotency_key: Optional[str] = None) -> str:
@@ -174,7 +208,7 @@ def find_by_key(school_id: str,
             )
             row = cur.fetchone()
     finally:
-        conn.close()
+        _release(conn)
     if not row:
         return None
     return get_run(row["run_id"])
@@ -203,7 +237,7 @@ def start_run(run_id: str, school_id: str, actor: str, session_role: str,
             )
         conn.commit()
     finally:
-        conn.close()
+        _release(conn)
     return get_run(run_id) or {}
 
 
@@ -226,7 +260,7 @@ def record_plan(run_id: str, plan: list[dict[str, Any]],
         conn.rollback()
         raise
     finally:
-        conn.close()
+        _release(conn)
 
 
 def record_step(run_id: str, school_id: str, step_no: int, phase: str,
@@ -296,7 +330,7 @@ def record_step(run_id: str, school_id: str, step_no: int, phase: str,
         conn.rollback()
         raise
     finally:
-        conn.close()
+        _release(conn)
     return _row_to_step(dict(row)) if row else {}
 
 
@@ -313,7 +347,7 @@ def add_llm_calls(run_id: str, count: int = 1) -> None:
             )
         conn.commit()
     finally:
-        conn.close()
+        _release(conn)
 
 
 def get_run(run_id: str) -> Optional[dict[str, Any]]:
@@ -330,7 +364,7 @@ def get_run(run_id: str) -> Optional[dict[str, Any]]:
             )
             step_rows = cur.fetchall()
     finally:
-        conn.close()
+        _release(conn)
 
     run = _row_to_run(dict(run_row))
     run["steps"] = [_row_to_step(dict(row)) for row in step_rows]
@@ -353,7 +387,7 @@ def list_runs(school_id: str, status: Optional[str] = None,
             cur.execute(sql, tuple(params))
             rows = cur.fetchall()
     finally:
-        conn.close()
+        _release(conn)
     return [_row_to_run(dict(row)) for row in rows]
 
 
@@ -385,7 +419,7 @@ def _finalize(run_id: str, status: str, outcome: Optional[dict[str, Any]],
         conn.rollback()
         raise
     finally:
-        conn.close()
+        _release(conn)
 
     actor, school_id, intent, steps_used, llm_calls = row
     tools_used = sorted({r[0] for r in step_rows if r[0]})

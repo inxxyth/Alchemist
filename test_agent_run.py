@@ -583,3 +583,14 @@ def test_19_routes_run_detail_list_and_catalogue(seeded, monkeypatch):
     assert "notification.draft" in names and "portal.sink" in names
     # The run is for the default tenant; the route body's school_id is absent.
     assert run["school_id"] == "default"
+
+
+def test_trace_reuses_one_connection_per_thread():
+    """A 17-row trace must not open 17 PostgreSQL connections (M4 <300 ms beat)."""
+    first = agent_trace._connect()
+    second = agent_trace._connect()
+    assert first is second
+    agent_trace.close_thread_connection()
+    third = agent_trace._connect()
+    assert third is not first
+    agent_trace.close_thread_connection()

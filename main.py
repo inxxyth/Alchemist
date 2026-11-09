@@ -508,6 +508,9 @@ def _startup() -> None:
         max_connection_pool_size=NEO4J_POOL_SIZE,
         connection_acquisition_timeout=NEO4J_ACQUIRE_TIMEOUT,
     )
+    # Trace tables exist before the first demo request, so the measured
+    # request path never pays for DDL.
+    agent_trace.ensure_schema()
     # Lightweight connectivity probe (NOT verify_connectivity — that can block).
     # M4: a missing Neo4j must not stop the API — the Python/SQL graph fallback
     # takes over and /health names it. An explicit MSOE_GRAPH_BACKEND=neo4j
