@@ -32,6 +32,7 @@ sync:
 # the API and MailHog only — no PHP/MySQL/Apache to install or break — without
 # recreating already-running containers (a demo must not depend on a rebuild).
 demo:
+	@test -f web/dist/index.html || $(MAKE) web
 	$(COMPOSE) up -d --no-recreate
 	timeout 180 podman wait --condition=healthy msoe_api
 
@@ -40,6 +41,7 @@ demo-fast: demo
 
 # The full Gibbon stack stays selectable, just not on the default path.
 demo-gibbon:
+	@test -f web/dist/index.html || $(MAKE) web
 	MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml $(COMPOSE) --profile gibbon up -d --no-recreate
 	timeout 180 podman wait --condition=healthy msoe_api
 	podman exec msoe_sync python scripts/gibbon/sync_loop.py --once
