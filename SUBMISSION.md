@@ -102,8 +102,8 @@ git clone --recurse-submodules https://github.com/inxxyth/Alchemist.git
 cd Alchemist
 
 make demo-fast     # synthetic host, offline: Postgres + Neo4j + API + MailHog
-make test          # default-stack suite (182 tests)
-make test-full     # release gate incl. Gibbon writeback/sync (197 tests)
+make test          # default-stack suite (185 tests)
+make test-full     # release gate incl. Gibbon writeback/sync (200 tests)
 ```
 
 ```bash
