@@ -47,6 +47,9 @@ demo-gibbon:
 probe:
 	timeout 120 python3 probe_dashboard.py
 
+# Full suite. The live Gibbon writeback/sync integration tests require the
+# `gibbon` profile (`make demo-gibbon` with the Gibbon host manifest). The
+# synthetic demo path is verified by `make demo-fast` + `make e2e-agent`.
 test:
 	python3 -u test_synthetic_dataset.py
 	python3 -u test_gibbon_mapping.py
