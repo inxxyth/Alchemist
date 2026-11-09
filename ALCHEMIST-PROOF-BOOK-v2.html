@@ -1043,8 +1043,8 @@ hr.rule {
       This is the agent loop from <code class="mono">agent/runtime.py</code>, driven
       through <code class="mono">web/src/pages/Agent.tsx</code> on the synthetic host.
       The values below are copied from the captured run rows — not from a mock-up.
-      Hero run <code class="mono">4e14f602d78e44a1bc97f825</code>, measured
-      <strong>267.5 ms</strong> end-to-end in the browser with
+      Hero run <code class="mono">e0f13308d7ee4c8081caffc5</code>, measured
+      <strong>285.8 ms</strong> end-to-end in the browser with
       <code class="mono">MSOE_LLM_EXTERNAL=off</code>.
     </p>
 
@@ -1060,7 +1060,7 @@ hr.rule {
           <li><code>[ACT]</code> policy.lookup → UAE 2025–26 Attendance Policy and Escalation Framework clause 4 (Staged Warning Escalation) governs <code>ATTENDANCE_STAGE_ESCALATION</code>.</li>
           <li><code>[ACT]</code> graph.evidence_path → verified 19 four-hop evidence path(s) for <code>CHRONIC_ATTENDANCE</code>: Student → RiskFlag → Standard → Policy.</li>
           <li><code>[ACT]</code> substitute.rank → 22 candidate(s) for any subject; top staff 3 is internal cover with capacity 6.</li>
-          <li><code>[PROPOSE]</code> notification.draft → #ACT-07381</li>
+          <li><code>[PROPOSE]</code> notification.draft → #ACT-08137</li>
         </ol>
         <p class="tiny" style="margin-top:12px">Every ACT is preceded by its <code class="mono">OBSERVE</code> and followed by <code class="mono">VERIFY</code> row in the trace. The proposal stops the loop: no <code class="mono">next_step</code> after a propose.</p>
       </div>
@@ -1087,7 +1087,7 @@ hr.rule {
       <div class="card">
         <h3>The invariant gate</h3>
         <ul class="m4-gate">
-          <li><span class="k">Staged</span><span class="v">Approval #ACT-07381 (parent) · Approval #ACT-07382 (ADEK eSIS)</span></li>
+          <li><span class="k">Staged</span><span class="v">Approval #ACT-08137 (parent) · Approval #ACT-07382 (ADEK eSIS)</span></li>
           <li><span class="k">Target</span><span class="v">ADEK eSIS + Parent</span></li>
           <li><span class="k">Curfew</span><span class="v">Clear now (window 20:00–07:00 GST)</span></li>
           <li><span class="k">PII Scrubbed</span><span class="v">Email (parent payload) · none in portal payload</span></li>
@@ -1098,22 +1098,22 @@ hr.rule {
           <li><span class="k">Ungrounded</span><span class="v">("What is our carbon footprint?") → REFUSED / NO_EVIDENCE</span></li>
         </ul>
         <p class="tiny">
-          Parent gate from hero run <code class="mono">4e14f602d78e44a1bc97f825</code>;
+          Parent gate from hero run <code class="mono">e0f13308d7ee4c8081caffc5</code>;
           portal gate from the real runtime trace <code class="mono">7fceb01b6d654ce1baafc070</code>
           (portal staging captured with a scripted planner because the deterministic
           planner does not yet select <code class="mono">portal.sink</code> — M7 work).
-          Refusal run <code class="mono">dc1af689650a4bf3a22914be</code>.
+          Refusal run <code class="mono">c1199ab0bce34fe395be85ac</code>.
           The JSON evidence is <code class="mono">evidence/g6/agent-result.json</code>.
         </p>
       </div>
     </div>
 
     <div class="m4-shot" style="margin-top:28px">
-      <img src="evidence/g6/agent.png" alt="Agent run page: a five-step plan and tool trace, a visible REFUSED / NO_EVIDENCE banner for the ungrounded question, the verified four-hop evidence path, and the invariant gate with approval #ACT-07381 staged and zero unapproved writes.">
+      <img src="evidence/g6/agent.png" alt="Agent run page: a five-step plan and tool trace, a visible REFUSED / NO_EVIDENCE banner for the ungrounded question, the verified four-hop evidence path, and the invariant gate with approval #ACT-08137 staged and zero unapproved writes.">
       <p class="tiny" style="margin-top:10px">
         Playwright capture (<code class="mono">web/e2e/agent-demo.spec.ts</code>):
         the hero trace and the refusal banner coexist, then the approval jump opens
-        <code class="mono">/approvals#ACT-07381</code>; approving it produces
+        <code class="mono">/approvals#ACT-08137</code>; approving it produces
         <code class="mono">approval_decision/APPROVED</code> and
         <code class="mono">side_effect/EXECUTED</code> for the same action in
         <code class="mono">audit_log</code>.

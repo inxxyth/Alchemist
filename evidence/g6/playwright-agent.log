@@ -1,6 +1,6 @@
 
 Running 1 test using 1 worker
 
-  ✓  1 e2e/agent-demo.spec.ts:16:1 › agent demo: trace, refusal, approval jump, approved side effect (4.0s)
+  ✓  1 e2e/agent-demo.spec.ts:16:1 › agent demo: trace, refusal, approval jump, approved side effect (4.2s)
 
-  1 passed (5.0s)
+  1 passed (5.1s)

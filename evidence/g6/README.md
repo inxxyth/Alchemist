@@ -72,8 +72,8 @@ make e2e-agent      # Agent beat only (no PHP/MySQL/Apache in the path)
 Screenshots: `agent.png` (hero trace + refusal banner + invariant gate) and
 `agent-approval.png` (approval inbox after the decision).
 `agent-result.json` is the machine-readable result for the captured run:
-`4e14f602d78e44a1bc97f825` → `AWAITING_HUMAN`, measured `267.5 ms`,
-approval `ACT-07381`, audit entries `3056`/`3057`.
+`e0f13308d7ee4c8081caffc5` → `AWAITING_HUMAN`, measured `285.8 ms`,
+approval `ACT-08137`, audit entries `3447`/`3448`.
 
 The portal half of the invariant gate (`DOM Readback: 6/6 fields`,
 `save_clicked: FALSE`, approval `ACT-07382`) comes from the real runtime trace
