@@ -101,8 +101,9 @@ Three properties, each with a file that proves it:
 git clone --recurse-submodules https://github.com/inxxyth/Alchemist.git
 cd Alchemist
 
-make demo          # bring up API + Postgres + Neo4j on synthetic data
-make test          # 160 Python tests + Vitest
+make demo-fast     # synthetic host, offline: Postgres + Neo4j + API + MailHog
+make test          # default-stack suite (182 tests)
+make test-full     # release gate incl. Gibbon writeback/sync (197 tests)
 ```
 
 ```bash
@@ -122,8 +123,8 @@ curl -s -X POST localhost:8000/api/v1/executive/query \
   -H 'X-API-Key: ...' -d '{"query":"what is our carbon footprint?"}' | jq '.status'
 ```
 
-Proof run with figures, screenshots and logs: `ALCHEMIST-PROOF-BOOK.html`,
-`evidence/g6/`.
+Proof run with figures, screenshots and logs:
+`ALCHEMIST-PROOF-BOOK-v2.html`, `evidence/g6/`.
 
 ---
 
@@ -134,7 +135,7 @@ Proof run with figures, screenshots and logs: `ALCHEMIST-PROOF-BOOK.html`,
 | **Identify** — a real challenge and the people affected | UAE school compliance: an inspector asks "on what basis?", and nobody can produce a traceable path from a student's case to the regulation that governs it. Affected: principals, compliance officers, 50–5,000 students per campus, and their families. |
 | **Build** — reasoning, tools, action | Policy graph as the reasoning substrate; 8 SIS connectors + DOM portal driver as tools; approval-gated outbox as action. |
 | **Validate** — need, business potential, measurable impact | `roi_model.py` measures removed coordination time against published, editable assumptions — the module deliberately refuses to inflate "cost avoided". `Roi` is surfaced in the SPA and exposed at `/api/v1/roi/report`. |
-| **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP and no MySQL; Neo4j remains the graph backend until the M4 Python/SQL fallback lands. Demo script in `RUNBOOK.md`. |
+| **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP and no MySQL. Neo4j is the primary graph backend; the M4 Python/SQL four-hop fallback keeps the evidence path (and `/health`'s reported backend) alive when Neo4j is unavailable. |
 
 **Stage:** early MVP. One demo tenant, synthetic data, no paying customers.
 **Entry:** Best Youth AI Agent — student-built under-21 entry for the Dubai

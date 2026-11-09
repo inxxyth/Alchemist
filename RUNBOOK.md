@@ -8,6 +8,11 @@ services, and exercise them. Read this before touching anything.
 - `IMPLEMENTATION-LEDGER.md` — task coverage + evidence
 - `GIBBON-LOGIN.md` — local Gibbon admin login + org settings
 
+> **Default demo is synthetic.** This runbook documents the explicit Gibbon
+> profile (`make demo-gibbon`). For the default stage use `make demo-fast`
+> (no PHP/MySQL/Apache); see `README.md` and
+> `ALCHEMIST-PROOF-BOOK-v2.html`.
+
 ---
 
 ## 0. The mental model
