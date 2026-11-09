@@ -1350,3 +1350,21 @@ tr:target {
   border-radius: 8px;
   padding: 0.7rem 0.85rem;
 }
+
+/* M7.2: drift control + execution result on the sinker split-screen. */
+.sinker-drift-label {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.sinker-execution {
+  margin-top: 0.25rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.6rem 0.85rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}

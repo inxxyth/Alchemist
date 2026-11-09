@@ -55,3 +55,47 @@ export function saveLabel(preview: SinkerPreview): string {
     ? "Save enabled"
     : "Save disabled — awaiting human approval";
 }
+
+export interface DriftOption {
+  value: string;
+  label: string;
+}
+
+/** Demo drift mutations (M7.2): applied to an in-memory copy of the
+ *  reviewed snapshot; the committed fixture is never touched. */
+export const DRIFT_OPTIONS: DriftOption[] = [
+  { value: "", label: "No drift (reviewed snapshot)" },
+  { value: "remove-field", label: "Drift: field removed upstream" },
+  { value: "rename-field", label: "Drift: field renamed upstream" },
+  { value: "stale-value", label: "Drift: stale pre-filled value" },
+];
+
+export interface Mismatch {
+  field: string;
+  reason: string;
+  expected?: string;
+  observed?: string;
+}
+
+/** One-line summary of a 409 DOM_PARITY_MISMATCH detail for the demo panel. */
+export function parity409Summary(detail: Record<string, unknown>): string {
+  const mismatches = Array.isArray(detail.mismatches)
+    ? (detail.mismatches as Mismatch[])
+    : [];
+  const first = mismatches[0];
+  const reason =
+    first?.reason === "FIELD_NOT_FOUND"
+      ? `field '${first.field}' not found on the drifted snapshot`
+      : first?.reason === "READBACK_VALUE_MISMATCH"
+        ? `field '${first.field}' read back '${first.observed ?? "?"}' instead of '${first.expected ?? "?"}'`
+        : "read-back mismatch";
+  return `409 DOM_PARITY_MISMATCH — ${reason} — save_clicked: FALSE`;
+}
+
+/** One-line summary of a successful execute (VERIFIED read-back). */
+export function executedSummary(body: Record<string, unknown>): string {
+  const sha = typeof body.evidence_sha256 === "string"
+    ? body.evidence_sha256.slice(0, 12)
+    : "—";
+  return `EXECUTED (${String(body.sink_status ?? "VERIFIED")} read-back) — evidence ${sha}… — outbox #${String(body.outbox_id ?? "—")} — save_clicked: FALSE`;
+}

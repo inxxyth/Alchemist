@@ -1299,6 +1299,10 @@ class SinkerExecuteRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     html_fixture: Optional[str] = None
     html_snapshot: Optional[str] = None
+    # M7.2: demo-only drift name (remove-field | rename-field | stale-value).
+    # Applied server-side to an in-memory copy of the reviewed snapshot;
+    # the committed fixture is never mutated.
+    drift: Optional[str] = None
     # M1: retained for back-compat.  Direct execution always requires an
     # APPROVED/EXECUTED approval_actions row (see sinker_execute).
     require_approval: bool = True
@@ -3982,10 +3986,25 @@ def sinker_execute(body: SinkerExecuteRequest, request: Request) -> dict[str, An
     payload = dict(body.payload)
     payload.setdefault("school_id", school_id)
     payload["portal_target"] = body.portal_target
+    if body.drift and body.drift not in DEMO_DRIFTS:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "INVALID_DRIFT",
+                "message": (f"Unknown demo drift '{body.drift}' "
+                            f"(known: {list(DEMO_DRIFTS)})."),
+            },
+        )
     record = {"action": "DOM_SINK", "payload": payload}
+    html_fixture = body.html_fixture or body.html_snapshot
+    if body.drift:
+        html_fixture = apply_demo_drift(
+            html_fixture or default_portal_html(body.portal_target),
+            body.drift,
+        )
     result = _dispatch_dom_sinker(
         record, body.action_id,
-        html_fixture=body.html_fixture or body.html_snapshot,
+        html_fixture=html_fixture,
         outbox_key=f"sinker:{body.action_id}:{body.portal_target}",
     )
     audit_log.record(
@@ -3997,6 +4016,7 @@ def sinker_execute(body: SinkerExecuteRequest, request: Request) -> dict[str, An
         detail={
             "action_id": body.action_id,
             "portal_target": body.portal_target,
+            "drift": body.drift,
             "evidence_sha256": result.get("evidence_sha256"),
             "outbox_id": result.get("outbox_id"),
             "mismatches": result.get("mismatches", []),
@@ -4011,6 +4031,7 @@ def sinker_execute(body: SinkerExecuteRequest, request: Request) -> dict[str, An
                 "message": result.get("error"),
                 "mismatches": result.get("mismatches", []),
                 "outbox_id": result.get("outbox_id"),
+                "drift": body.drift,
                 "save_clicked": False,
             },
         )

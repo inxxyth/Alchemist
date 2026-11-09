@@ -463,3 +463,20 @@ export interface SinkerPreview {
   save_clicked: boolean;
   school_id: string;
 }
+
+export interface SinkerExecuteBody {
+  action_id: string;
+  portal_target: string;
+  payload: Record<string, unknown>;
+  drift?: string;
+}
+
+export interface SinkerExecuteResult {
+  status?: string;
+  sink_status?: string;
+  evidence_sha256?: string;
+  outbox_id?: number;
+  idempotent?: boolean;
+  save_clicked?: boolean;
+  [key: string]: unknown;
+}

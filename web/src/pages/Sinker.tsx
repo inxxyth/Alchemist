@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import type {
   AgentRun,
   ApprovalDetail,
@@ -20,8 +20,11 @@ import {
   statusTone,
 } from "../lib/agent";
 import {
+  DRIFT_OPTIONS,
   PORTAL_GOAL,
+  executedSummary,
   fieldsSummary,
+  parity409Summary,
   saveLabel,
   sinkerRows,
   snapshotLabel,
@@ -45,6 +48,9 @@ export function Sinker() {
   const [detail, setDetail] = useState<ApprovalDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [drift, setDrift] = useState("");
+  const [execText, setExecText] = useState<string | null>(null);
+  const [execBusy, setExecBusy] = useState(false);
   const [visibleCount, setVisibleCount] = useState(0);
   const [nonce, setNonce] = useState(0);
   const health = useAsync(() => api.health(), [nonce]);
@@ -62,9 +68,9 @@ export function Sinker() {
     return () => clearInterval(timer);
   }, [preview]);
 
-  async function loadPreview(id: string) {
+  async function loadPreview(id: string, driftMode: string = drift) {
     const [staged, approval] = await Promise.all([
-      api.sinkerPreview(id),
+      api.sinkerPreview(id, driftMode || undefined),
       api.approval(id).catch(() => null),
     ]);
     setPreview(staged);
@@ -83,11 +89,65 @@ export function Sinker() {
       }
       setRun(stagedRun);
       setApprovalId(id);
-      await loadPreview(id);
+      setDrift("");
+      setExecText(null);
+      await loadPreview(id, "");
     } catch (problem) {
       setError(problem);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function changeDrift(next: string) {
+    setDrift(next);
+    setExecText(null);
+    if (!approvalId.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await loadPreview(approvalId.trim(), next);
+    } catch (problem) {
+      setError(problem);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function attemptExecute() {
+    if (!preview || !detail) return;
+    setExecBusy(true);
+    setExecText(null);
+    try {
+      const body = await api.sinkerExecute({
+        action_id: preview.approval_id,
+        portal_target: preview.portal_target,
+        payload: detail.payload ?? {},
+        drift: drift || undefined,
+      });
+      setExecText(executedSummary(body));
+    } catch (problem) {
+      if (problem instanceof ApiError) {
+        const inner =
+          problem.detail && typeof problem.detail === "object"
+            ? (problem.detail as Record<string, unknown>)
+            : {};
+        const code = String(inner.code ?? "");
+        setExecText(
+          code === "DOM_PARITY_MISMATCH"
+            ? parity409Summary(inner)
+            : `${problem.status} ${code} — ${problem.message}`,
+        );
+      } else {
+        setExecText(String(problem));
+      }
+    } finally {
+      setExecBusy(false);
+      // The approval's readiness/outbox picture changed; refresh it.
+      api
+        .approval(preview.approval_id)
+        .then(setDetail)
+        .catch(() => undefined);
     }
   }
 
@@ -176,7 +236,40 @@ export function Sinker() {
           >
             Load approval
           </button>
+          <label className="sinker-drift-label">
+            Portal drift (demo)
+            <select
+              data-testid="sinker-drift"
+              value={drift}
+              onChange={(event) => void changeDrift(event.target.value)}
+              disabled={busy || !preview}
+            >
+              {DRIFT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="sinker-execute"
+            disabled={execBusy || !preview || !detail}
+            onClick={() => void attemptExecute()}
+          >
+            {execBusy ? "Executing…" : "Attempt execution against this snapshot"}
+          </button>
         </div>
+        {execText ? (
+          <div
+            className="sinker-execution"
+            role="status"
+            data-testid="sinker-execute-result"
+          >
+            {execText}
+          </div>
+        ) : null}
       </form>
 
       {error ? <ErrorState error={error} onRetry={() => void runGoal()} /> : null}

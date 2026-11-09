@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SinkerPreview } from "../api/types";
 import {
+  DRIFT_OPTIONS,
   PORTAL_GOAL,
+  executedSummary,
   fieldsSummary,
+  parity409Summary,
   saveLabel,
   sinkerRows,
   snapshotLabel,
@@ -108,6 +111,63 @@ describe("PORTAL_GOAL", () => {
   it("is the scripted goal the runbook and E2E use", () => {
     expect(PORTAL_GOAL).toBe(
       "Fill the ADEK eSIS attendance excusal form in the portal for the top Grade 7 case.",
+    );
+  });
+});
+
+describe("DRIFT_OPTIONS", () => {
+  it("offers the three reviewed demo mutations plus the clean snapshot", () => {
+    expect(DRIFT_OPTIONS.map((option) => option.value)).toEqual([
+      "",
+      "remove-field",
+      "rename-field",
+      "stale-value",
+    ]);
+  });
+});
+
+describe("parity409Summary", () => {
+  it("names the refusal, the field and that save stayed off", () => {
+    expect(
+      parity409Summary({
+        code: "DOM_PARITY_MISMATCH",
+        save_clicked: false,
+        mismatches: [
+          { field: "minutes_present", reason: "FIELD_NOT_FOUND" },
+        ],
+      }),
+    ).toBe(
+      "409 DOM_PARITY_MISMATCH — field 'minutes_present' not found on the drifted snapshot — save_clicked: FALSE",
+    );
+    expect(
+      parity409Summary({
+        mismatches: [
+          {
+            field: "attendance_date",
+            reason: "READBACK_VALUE_MISMATCH",
+            expected: "2026-09-11",
+            observed: "1999-12-31",
+          },
+        ],
+      }),
+    ).toBe(
+      "409 DOM_PARITY_MISMATCH — field 'attendance_date' read back '1999-12-31' instead of '2026-09-11' — save_clicked: FALSE",
+    );
+  });
+});
+
+describe("executedSummary", () => {
+  it("reports the verified read-back, evidence and outbox row", () => {
+    expect(
+      executedSummary({
+        status: "EXECUTED",
+        sink_status: "VERIFIED",
+        evidence_sha256: "ab".repeat(32),
+        outbox_id: 42,
+        save_clicked: false,
+      }),
+    ).toBe(
+      "EXECUTED (VERIFIED read-back) — evidence abababababab… — outbox #42 — save_clicked: FALSE",
     );
   });
 });

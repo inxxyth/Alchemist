@@ -10,6 +10,7 @@ os.environ.setdefault("MSOE_LLM_EXTERNAL", "off")
 os.environ.setdefault("MSOE_DATA_REGION", "uae-north")
 
 import pytest
+import psycopg2
 from fastapi.testclient import TestClient
 
 from connectors.csv_drop.connector import CsvDropConnector
@@ -498,3 +499,147 @@ def test_preview_route_rejects_an_unknown_drift():
         f"/api/v1/sinker/preview?approval_id={action_id}&drift=typo-drift",
         headers={"X-API-Key": "sinker-test-key"})
     assert response.status_code == 422, response.text
+
+
+# ---------------------------------------------------------------------------
+# M7.2 — drift injection → 409 DOM_PARITY_MISMATCH → recovery
+# ---------------------------------------------------------------------------
+
+_DRIFT_PAYLOAD = {
+    "student_id": "S-1", "attendance_date": "2026-09-01",
+    "status": "present", "minutes_present": 0,
+}
+
+
+def _sinker_post(client, school, action_id, payload, **extra):
+    return client.post(
+        "/api/v1/sinker/execute",
+        json={
+            "school_id": school,
+            "action_id": action_id,
+            "portal_target": "adek_esis",
+            "payload": payload,
+            **extra,
+        },
+        headers={"X-API-Key": "sinker-test-key"},
+    )
+
+
+def _sinker_outbox(action_id):
+    return main.action_outbox_store.get_by_key(
+        f"sinker:{action_id}:adek_esis")
+
+
+def _audit_outcomes(action_id):
+    conn = psycopg2.connect(**main.PG_CONFIG, connect_timeout=5)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT outcome FROM audit_log WHERE event_type='side_effect' "
+                "AND detail->>'action_id'=%s ORDER BY id DESC LIMIT 3",
+                (action_id,),
+            )
+            return [row[0] for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def test_drifted_execute_is_409_with_failed_outbox_and_audit(
+        tmp_path, monkeypatch):
+    """M7.2: a removed field refuses the execute — no success, no evidence."""
+    security.rate_limiter.reset()
+    monkeypatch.setenv("MSOE_EVIDENCE_DIR", str(tmp_path))
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _approve_sinker_action(
+        school, {"portal_target": "adek_esis", **_DRIFT_PAYLOAD})
+    client = TestClient(main.app)
+    response = _sinker_post(client, school, action_id, _DRIFT_PAYLOAD,
+                            drift="remove-field")
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "DOM_PARITY_MISMATCH"
+    assert detail["save_clicked"] is False
+    assert detail["drift"] == "remove-field"
+    assert any(
+        m["field"] == "minutes_present" and m["reason"] == "FIELD_NOT_FOUND"
+        for m in detail["mismatches"]
+    )
+    row = main.action_outbox_store.get(detail["outbox_id"])
+    assert row["status"] == "FAILED"
+    assert row["attempts"] == 1
+    assert row["last_error"].startswith("DOMParityMismatchError")
+    assert _sinker_outbox(action_id)["id"] == row["id"]
+    assert not (tmp_path / f"{action_id}.json").exists()
+    assert "FAILED" in _audit_outcomes(action_id)
+    # The committed fixture is never mutated by the demo seam.
+    assert 'name="minutesPresent"' in default_portal_html("adek_esis")
+
+
+def test_drift_stale_value_is_a_readback_mismatch_409(tmp_path, monkeypatch):
+    """M7.2: a pre-filled stale value also refuses (READBACK_VALUE_MISMATCH)."""
+    security.rate_limiter.reset()
+    monkeypatch.setenv("MSOE_EVIDENCE_DIR", str(tmp_path))
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _approve_sinker_action(
+        school, {"portal_target": "adek_esis", **_DRIFT_PAYLOAD})
+    client = TestClient(main.app)
+    response = _sinker_post(client, school, action_id, _DRIFT_PAYLOAD,
+                            drift="stale-value")
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "DOM_PARITY_MISMATCH"
+    assert detail["save_clicked"] is False
+    assert detail["mismatches"][0]["reason"] == "READBACK_VALUE_MISMATCH"
+    assert detail["mismatches"][0]["observed"] == "1999-12-31"
+    assert detail["mismatches"][0]["expected"] == "2026-09-01"
+    assert not (tmp_path / f"{action_id}.json").exists()
+
+
+def test_drift_recovery_succeeds_and_is_idempotent(tmp_path, monkeypatch):
+    """M7.2: removing the drift lets the same approved action execute once."""
+    security.rate_limiter.reset()
+    monkeypatch.setenv("MSOE_EVIDENCE_DIR", str(tmp_path))
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _approve_sinker_action(
+        school, {"portal_target": "adek_esis", **_DRIFT_PAYLOAD})
+    client = TestClient(main.app)
+
+    drifted = _sinker_post(client, school, action_id, _DRIFT_PAYLOAD,
+                           drift="remove-field")
+    assert drifted.status_code == 409, drifted.text
+
+    recovered = _sinker_post(client, school, action_id, _DRIFT_PAYLOAD)
+    assert recovered.status_code == 200, recovered.text
+    body = recovered.json()
+    assert body["status"] == "EXECUTED"
+    assert body["save_clicked"] is False
+    assert len(body["evidence_sha256"]) == 64
+    assert (tmp_path / f"{action_id}.json").is_file()
+    row = _sinker_outbox(action_id)
+    assert row["status"] == "SUCCEEDED"
+    assert row["attempts"] == 2
+
+    replayed = _sinker_post(client, school, action_id, _DRIFT_PAYLOAD)
+    assert replayed.status_code == 200, replayed.text
+    assert replayed.json()["idempotent"] is True
+    assert replayed.json()["evidence_sha256"] == body["evidence_sha256"]
+    assert "FAILED" in _audit_outcomes(action_id)
+    assert "EXECUTED" in _audit_outcomes(action_id)
+
+
+def test_execute_rejects_an_unknown_drift(tmp_path, monkeypatch):
+    security.rate_limiter.reset()
+    monkeypatch.setenv("MSOE_EVIDENCE_DIR", str(tmp_path))
+    school = "sinker_school"
+    main.API_KEYS = {school: "sinker-test-key"}
+    action_id = _approve_sinker_action(
+        school, {"portal_target": "adek_esis", **_DRIFT_PAYLOAD})
+    client = TestClient(main.app)
+    response = _sinker_post(client, school, action_id, _DRIFT_PAYLOAD,
+                            drift="typo-drift")
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "INVALID_DRIFT"
+    assert _sinker_outbox(action_id) is None

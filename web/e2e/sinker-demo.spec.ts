@@ -85,6 +85,82 @@ test("sinker demo: staged portal approval fills the mock form, save stays disabl
   expect(approvalBody.payload.portal_target).toBe("adek_esis");
   expect(approvalBody.payload._save_clicked).toBe(false);
 
+  // 5. A named human approves through the real approval path (the clean
+  //    snapshot verifies; save stays false).
+  const approve = await request.post(
+    `${API}/api/v1/approvals/${approvalId}/execute`,
+    {
+      headers: auth,
+      data: { decision: "approve", reviewer: "principal" },
+    },
+  );
+  expect(approve.ok()).toBeTruthy();
+  const approveBody = await approve.json();
+  expect(approveBody.executed_result.sink_status ?? approveBody.executed_result.status).toBeTruthy();
+  await page.getByTestId("sinker-load").click();
+
+  // 6. Drift: remove the minutes field upstream. The preview refuses the
+  //    field visibly; Save is still disabled in the mock form.
+  await page.getByTestId("sinker-drift").selectOption("remove-field");
+  await expect(page.getByTestId("sinker-unresolved")).toContainText(
+    "minutes_present",
+  );
+  await expect(page.getByTestId("sinker-fields-summary")).toContainText(
+    "unresolved",
+  );
+  await expect(page.getByTestId("sinker-save")).toBeDisabled();
+
+  // 7. Execute against the drifted snapshot: 409 DOM_PARITY_MISMATCH,
+  //    save_clicked FALSE, nothing saved.
+  await page.getByTestId("sinker-execute").click();
+  await expect(page.getByTestId("sinker-execute-result")).toContainText(
+    "409 DOM_PARITY_MISMATCH",
+  );
+  await expect(page.getByTestId("sinker-execute-result")).toContainText(
+    "save_clicked: FALSE",
+  );
+
+  // 8. The failed attempt is a visible FAILED outbox row and audit event.
+  const afterDrift = await request.get(`${API}/api/v1/outbox`, {
+    headers: auth,
+  });
+  expect(afterDrift.ok()).toBeTruthy();
+  const driftRows = ((await afterDrift.json()).outbox ?? []).filter(
+    (row: Record<string, any>) =>
+      row.idempotency_key === `sinker:${approvalId}:adek_esis`,
+  );
+  expect(driftRows).toHaveLength(1);
+  expect(driftRows[0].status).toBe("FAILED");
+  const audit = await request.get(`${API}/api/v1/audit/log?limit=200`, {
+    headers: auth,
+  });
+  expect(audit.ok()).toBeTruthy();
+  const auditBody = await audit.json();
+  const failed = (auditBody.entries ?? []).find(
+    (entry: Record<string, any>) =>
+      entry.event_type === "side_effect" &&
+      entry.outcome === "FAILED" &&
+      String(entry.detail?.action_id) === approvalId,
+  );
+  expect(failed, "side_effect/FAILED audit entry").toBeTruthy();
+
+  // 9. Remove the drift and retry: the same approved action verifies.
+  await page.getByTestId("sinker-drift").selectOption("");
+  await expect(page.getByTestId("sinker-fields-summary")).not.toContainText(
+    "unresolved",
+  );
+  await page.getByTestId("sinker-execute").click();
+  await expect(page.getByTestId("sinker-execute-result")).toContainText(
+    "VERIFIED",
+  );
+  await expect(page.getByTestId("sinker-execute-result")).toContainText(
+    "save_clicked: FALSE",
+  );
+  await page.screenshot({
+    path: path.join(EVIDENCE, "sinker-drift.png"),
+    fullPage: true,
+  });
+
   writeFileSync(
     path.join(EVIDENCE, "sinker-result.json"),
     JSON.stringify(
@@ -96,6 +172,19 @@ test("sinker demo: staged portal approval fills the mock form, save stays disabl
         save_clicked: false,
         outbox_rows_for_action: rows.length,
         offline: "MSOE_LLM_EXTERNAL=off",
+        drift: {
+          mode: "remove-field",
+          execute_status: 409,
+          code: "DOM_PARITY_MISMATCH",
+          save_clicked: false,
+          outbox_status: "FAILED",
+          audit_outcome: "FAILED",
+        },
+        recovery: {
+          execute_status: 200,
+          sink_status: "VERIFIED",
+          save_clicked: false,
+        },
       },
       null,
       2,

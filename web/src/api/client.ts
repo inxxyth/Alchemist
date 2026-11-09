@@ -220,4 +220,9 @@ export const api = {
     request<import("./types").SinkerPreview>(
       `/api/v1/sinker/preview${query({ approval_id: approvalId, drift })}`,
     ),
+  sinkerExecute: (body: import("./types").SinkerExecuteBody) =>
+    request<import("./types").SinkerExecuteResult>(
+      "/api/v1/sinker/execute",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
 };
