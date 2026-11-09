@@ -342,3 +342,77 @@ def test_rubric_evaluate_does_not_persist_a_grade(seeded):
     assert result.ok
     assert result.evidence[0]["kind"] == "rubric_evaluation"
     assert result.llm_calls == 0
+
+
+def test_notification_proposal_records_curfew_and_pii_classes(seeded):
+    result = TOOLS["notification.draft"].handler(
+        _ctx(seeded),
+        {"student_id": seeded["student_b"], "risk_type": "VACCINATION_EXPIRED"},
+    )
+    assert result.ok, result.refusal_reason
+    gate = result.observation["guardrails"]
+    assert gate["target"] == "Parent (email)"
+    assert set(gate["curfew"]) >= {
+        "active", "allowed_now", "held_until", "window", "reason"}
+    assert gate["curfew"]["window"] == "20:00-07:00 GST"
+    assert gate["pii_scrubbed"] == ["Email"]
+    assert gate["dom_readback"] is None
+    assert gate["save_clicked"] is None
+
+
+def test_portal_proposal_records_dom_readback_and_never_saves(seeded):
+    result = TOOLS["portal.sink"].handler(
+        _ctx(seeded),
+        {"portal_target": "adek_esis", "student_id": seeded["student_a"],
+         "fields": {"attendance_date": "2026-09-04", "status": "absent",
+                    "minutes_present": 0}},
+    )
+    assert result.ok, result.refusal_reason
+    gate = result.observation["guardrails"]
+    assert gate["target"] == "ADEK eSIS"
+    assert gate["dom_readback"] == (
+        f"{result.observation['fields_resolved']}/"
+        f"{result.observation['fields_total']} fields")
+    assert gate["save_clicked"] is False
+    assert result.observation["save_clicked"] is False
+    assert result.outbox_id is None
+
+
+def test_portal_sink_resolves_every_reviewed_fixture_without_saving(seeded):
+    """M4.4: `_DOMCollector` parses all four fixtures; save stays disabled."""
+    from integrations.dom_sinker.mapper import PORTAL_SELECTOR_MAPS
+
+    values = {
+        "student_id": "S-A",
+        "source_student_id": "S-A",
+        "grade_level": 7,
+        "attendance_date": "2026-09-04",
+        "status": "absent",
+        "minutes_present": 0,
+        "sen_category": "SEN",
+        "support_tier": "Tier 2",
+        "iep_status": "active",
+        "accommodations": "extra time",
+        "assistant_hours": 2,
+        "individual_assistant_hours": 2,
+        "tier": "Tier 2",
+        "course_code": "MATH",
+        "mark": 80,
+        "raw_score": 80,
+        "max_mark": 100,
+        "max_score": 100,
+        "notes": "synthetic fixture check",
+        "pastoral_note": "synthetic fixture check",
+    }
+    for target, profile in PORTAL_SELECTOR_MAPS.items():
+        fields = {key: values[key] for key in profile}
+        result = TOOLS["portal.sink"].handler(
+            _ctx(seeded),
+            {"portal_target": target, "student_id": seeded["student_a"],
+             "fields": fields},
+        )
+        assert result.ok, (target, result.refusal_reason)
+        assert result.observation["fields_resolved"] >= 1, target
+        assert result.observation["save_clicked"] is False, target
+        assert result.outbox_id is None, target
+        assert result.observation["guardrails"]["save_clicked"] is False

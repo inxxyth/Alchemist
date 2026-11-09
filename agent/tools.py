@@ -8,12 +8,15 @@ existing approval store; execution remains the human approval path.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Literal, Optional
 
 import attendance_policy
+import curfew_guard
 import graph_fallback
+import pii_guard
 import policy_pack
 import roi_model
 import rubric_engine
@@ -44,6 +47,12 @@ PORTAL_ACTIONS = {
     "adek_pass": "SYNC_SEN_TO_ESIS_PASS",
     "moe_spea_portal": "SYNC_VERIFIED_GRADES",
     "phoenix_rise": "UPDATE_ATTENDANCE_EXCUSED",
+}
+PORTAL_LABELS = {
+    "adek_esis": "ADEK eSIS",
+    "adek_pass": "ADEK PASS",
+    "moe_spea_portal": "MoE SPEA Portal",
+    "phoenix_rise": "Phoenix Rise",
 }
 
 
@@ -212,6 +221,37 @@ def _neo4j_graph_rows(ctx: ToolContext, grades: list[int], risk_type: str,
         params["grades"] = grades
     with ctx.services.neo4j_session() as session:
         return [dict(r) for r in session.run(cypher, **params)]
+
+
+def _pii_classes(payload: dict[str, Any]) -> list[str]:
+    """Which PII classes the staged payload carried (names only, never values)."""
+    text = json.dumps(payload, default=str)
+    kinds: list[str] = []
+    if pii_guard.EID_PATTERN.search(text):
+        kinds.append("EID")
+    if any(pattern.search(text) for pattern in pii_guard.PHONE_PATTERNS):
+        kinds.append("Phone")
+    if pii_guard.EMAIL_PATTERN.search(text):
+        kinds.append("Email")
+    return kinds
+
+
+def _guardrails(target: str, payload: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """Real gate facts for the trace/UI: target, curfew and PII classes."""
+    curfew = curfew_guard.evaluate_curfew_window()
+    release = str(curfew.get("release_at_gst") or "")
+    return {
+        "target": target,
+        "curfew": {
+            "active": bool(curfew.get("curfew_active")),
+            "allowed_now": bool(curfew.get("allowed_now")),
+            "held_until": release[11:16] or None,
+            "window": "20:00-07:00 GST",
+            "reason": curfew.get("reason"),
+        },
+        "pii_scrubbed": _pii_classes(payload),
+        **extra,
+    }
 
 
 def _stage(ctx: ToolContext, action: str, reason: str,
@@ -829,6 +869,9 @@ def notification_draft(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "risk_type": risk_type,
             "channel": channel,
             "clause_number": clause["clause_number"],
+            "guardrails": _guardrails(
+                f"Parent ({channel})", payload,
+                dom_readback=None, save_clicked=None),
             "summary": summary,
         },
         evidence=evidence,
@@ -923,6 +966,10 @@ def portal_sink(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "fields_total": field_count,
             "dom_readback": f"{field_count}/{field_count} fields",
             "save_clicked": False,
+            "guardrails": _guardrails(
+                PORTAL_LABELS.get(target, target), payload,
+                dom_readback=f"{field_count}/{field_count} fields",
+                save_clicked=False),
             "summary": (
                 f"Portal {target} staged as {approval_id}; "
                 f"{field_count}/{field_count} fields read back; save_clicked false."
