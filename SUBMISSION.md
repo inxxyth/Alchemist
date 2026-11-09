@@ -86,8 +86,12 @@ Three properties, each with a file that proves it:
    idempotency key, exponential backoff, a dead letter, and a real audit row
    naming the approver and the resulting row id.
 
-> The planned addition of an explicit `AgentRun` / `AgentStep` planner trace is
-> specified in [`docs/planning/agent-run-trace-spec.md`](docs/planning/agent-run-trace-spec.md).
+> The `AgentRun` / `AgentStep` planner trace is implemented in `agent/`:
+> `POST /api/v1/agent/run` emits a persisted plan and ACT/OBSERVE/VERIFY/
+> REVISE/PROPOSE steps, refuses ungrounded goals, and can only stage
+> `PENDING_HUMAN_APPROVAL` actions. See
+> [`docs/planning/agent-run-trace-spec.md`](docs/planning/agent-run-trace-spec.md)
+> and `test_agent_run.py`.
 
 ---
 
@@ -130,7 +134,7 @@ Proof run with figures, screenshots and logs: `ALCHEMIST-PROOF-BOOK.html`,
 | **Identify** — a real challenge and the people affected | UAE school compliance: an inspector asks "on what basis?", and nobody can produce a traceable path from a student's case to the regulation that governs it. Affected: principals, compliance officers, 50–5,000 students per campus, and their families. |
 | **Build** — reasoning, tools, action | Policy graph as the reasoning substrate; 8 SIS connectors + DOM portal driver as tools; approval-gated outbox as action. |
 | **Validate** — need, business potential, measurable impact | `roi_model.py` measures removed coordination time against published, editable assumptions — the module deliberately refuses to inflate "cost avoided". `Roi` is surfaced in the SPA and exposed at `/api/v1/roi/report`. |
-| **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP, no MySQL, no Neo4j. Demo script in `RUNBOOK.md`. |
+| **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP and no MySQL; Neo4j remains the graph backend until the M4 Python/SQL fallback lands. Demo script in `RUNBOOK.md`. |
 
 **Stage:** early MVP. One demo tenant, synthetic data, no paying customers.
 **Entry:** Best Youth AI Agent — student-built under-21 entry for the Dubai

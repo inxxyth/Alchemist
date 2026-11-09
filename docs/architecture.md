@@ -26,7 +26,7 @@ exchange path, and theme.
 | Layer | Files | Rule |
 | --- | --- | --- |
 | API | `main.py` | HTTP, middleware, wiring; no host SQL |
-| App | `sis_adapter.py`, `gibbon_bridge.py`, `roi_model.py`, `audit_log.py` | orchestration and canonical mapping |
+| App | `sis_adapter.py`, `gibbon_bridge.py`, `roi_model.py`, `audit_log.py`, `agent/` | orchestration and canonical mapping |
 | Domain | `policy_pack.py` | no framework, IO, or ORM imports |
 | Infrastructure | `connectors/`, `integrations/`, graph/LLM clients | implements ports |
 
@@ -89,6 +89,39 @@ Every mutating action is staged as `PENDING_HUMAN_APPROVAL`. Approval calls
 The sync loop and outbox retries use the same durable state. Seed-only demo
 students without a host person fail with a visible error rather than crashing
 the request.
+
+## Agent loop (M3)
+
+The `agent/` package adds an auditable multi-step planner without changing any
+existing route. `POST /api/v1/agent/run` runs one bounded, request-scoped loop:
+**plan → act → observe → verify → revise → propose**. It terminates in
+`AWAITING_HUMAN`, `REFUSED`, `SUCCEEDED`, `BUDGET_EXCEEDED` or `FAILED`, and
+persists every phase in `agent_runs` / `agent_steps`.
+
+| Module | Responsibility |
+| --- | --- |
+| `agent/runtime.py` | the loop, budgets, deadline, terminal states |
+| `agent/planner.py` | `DeterministicPlanner` (shipping) + `LLMPlanner` (optional, degrades on timeout) |
+| `agent/tools.py` | ten `read`/`propose` tools and typed evidence |
+| `agent/policy.py` | admissibility, intent→evidence typing, numeric grounding |
+| `agent/trace.py` | PostgreSQL persistence, success assertion, one audit row |
+
+**The invariant:** a tool's effect is `read`, `propose` or `write`. No `write`
+tool ships, and validation raises `AgentGuardrailError` before a `write` handler
+can run. `notification.draft` and `portal.sink` only insert a
+`PENDING_HUMAN_APPROVAL` `approval_actions` row; they never start
+`action_outbox` execution or click a portal Save.
+
+**Evidence:** every step carries typed evidence (`student_risk`,
+`policy_clause`, `roster_count`, `attendance_stage`, `substitute_candidate`, …).
+`succeed()` refuses unless the evidence kind matches the classified intent and
+every number in the answer is traceable to an admissible step. An empty graph,
+policy, roster or attendance result is `NO_EVIDENCE`, never a plausible
+paragraph.
+
+`DeterministicPlanner` is the default (`MSOE_LLM_EXTERNAL=off` or no API key).
+`LLMPlanner` is an optimisation: a timeout or transport failure switches the
+run to the deterministic planner and records that fact in the trace.
 
 ## Frontend hosting
 
