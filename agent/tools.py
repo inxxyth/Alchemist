@@ -822,6 +822,7 @@ def notification_draft(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         )
     payload = {
         "channel": channel,
+        "priority": "ROUTINE",
         "to": student["parent_email"],
         "student_id": int(student["student_id"]),
         "student_person_id": student.get("source_student_id"),

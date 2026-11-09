@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import curfew_guard
+
 
 def _check(code: str, ok: bool, severity: str, detail: str,
            source: str) -> dict[str, Any]:
@@ -20,6 +22,33 @@ def _check(code: str, ok: bool, severity: str, detail: str,
         "detail": detail,
         "source": source,
     }
+
+
+def _curfew_check(action: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Hold an explicitly-routine parent message during the UAE curfew.
+
+    Only payloads that declare a ``priority`` are gated, so legacy approval
+    rows keep their existing behaviour. The agent's ``notification.draft``
+    declares ``ROUTINE``; ``URGENT_COMPLIANCE`` bypasses the window as the
+    guard documents. The check is read-only: it blocks execution, it never
+    schedules or sends anything.
+    """
+    if action != "SEND_PARENT_NOTIFICATION":
+        return None
+    priority = str(payload.get("priority") or "").strip().upper()
+    if not priority:
+        return None
+    window = curfew_guard.evaluate_curfew_window(priority=priority)
+    if window.get("allowed_now"):
+        return None
+    release = str(window.get("release_at_gst") or "")
+    release_time = release[11:16] if len(release) >= 16 else "07:00"
+    return _check(
+        "CURFEW_ACTIVE", False, "blocker",
+        f"Routine parent message held until {release_time} GST "
+        f"({window.get('reason') or 'UAE school curfew'}).",
+        "curfew_guard",
+    )
 
 
 def _outbox_summary(row: dict[str, Any]) -> dict[str, Any]:
@@ -62,6 +91,10 @@ def build_readiness(record: dict[str, Any], adapter: Any,
         result = adapter.preflight(action, payload) or {}
         checks.extend(result.get("checks") or [])
         context.update(result.get("context") or {})
+
+    curfew = _curfew_check(action, payload)
+    if curfew is not None:
+        checks.append(curfew)
 
     prior = outbox.get_by_key(action_id) if action_id else None
     if prior:

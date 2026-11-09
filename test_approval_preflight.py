@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from approval_preflight import build_readiness
 
@@ -60,6 +61,57 @@ class ApprovalReadinessTest(unittest.TestCase):
                                   "payload": {}}, adapter, FakeOutbox())
         self.assertTrue(result["ready"])
         self.assertEqual(result["warnings"][0]["code"], "SIMULATED_WRITE")
+
+
+    def test_routine_agent_notification_is_held_during_curfew(self):
+        adapter = FakeAdapter(result={"checks": [], "context": {}})
+        with patch(
+            "approval_preflight.curfew_guard.evaluate_curfew_window",
+            return_value={
+                "allowed_now": False,
+                "curfew_active": True,
+                "release_at_gst": "2026-11-10T07:00:00+04:00",
+                "reason": "UAE_SCHOOL_CURFEW_2000_0700_GST",
+            },
+        ):
+            result = build_readiness(
+                {"action_id": "ACT-7", "action": "SEND_PARENT_NOTIFICATION",
+                 "payload": {"to": "parent@example.test",
+                             "priority": "ROUTINE"}},
+                adapter, FakeOutbox(),
+            )
+        self.assertFalse(result["ready"])
+        self.assertIn("CURFEW_ACTIVE", [c["code"] for c in result["blockers"]])
+        self.assertIn("07:00", result["blockers"][0]["detail"])
+
+    def test_urgent_notification_bypasses_the_curfew(self):
+        adapter = FakeAdapter(result={"checks": [], "context": {}})
+        with patch(
+            "approval_preflight.curfew_guard.evaluate_curfew_window",
+            return_value={"allowed_now": True, "curfew_active": True,
+                          "bypassed_curfew": True, "release_at_gst": None,
+                          "reason": "OPEN_WINDOW_OR_URGENT"},
+        ):
+            result = build_readiness(
+                {"action_id": "ACT-8", "action": "SEND_PARENT_NOTIFICATION",
+                 "payload": {"to": "parent@example.test",
+                             "priority": "URGENT_COMPLIANCE"}},
+                adapter, FakeOutbox(),
+            )
+        self.assertTrue(result["ready"])
+
+    def test_legacy_notification_without_priority_is_unchanged(self):
+        adapter = FakeAdapter(result={"checks": [], "context": {}})
+        with patch(
+            "approval_preflight.curfew_guard.evaluate_curfew_window",
+            side_effect=AssertionError("legacy payload must not consult curfew"),
+        ):
+            result = build_readiness(
+                {"action_id": "ACT-9", "action": "SEND_PARENT_NOTIFICATION",
+                 "payload": {"to": "parent@example.test"}},
+                adapter, FakeOutbox(),
+            )
+        self.assertTrue(result["ready"])
 
     def test_previous_failed_outbox_blocks_retry(self):
         adapter = FakeAdapter()
