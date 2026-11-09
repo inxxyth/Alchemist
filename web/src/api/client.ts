@@ -201,4 +201,19 @@ export const api = {
     request<import("./types").GraphResponse>(
       `/api/v1/graph/paths${query({ school_id: schoolId, limit })}`,
     ),
+  runAgent: (goal: string) =>
+    request<import("./types").AgentRun>("/api/v1/agent/run", {
+      method: "POST",
+      body: JSON.stringify({ goal }),
+    }),
+  agentRun: (runId: string) =>
+    request<import("./types").AgentRun>(
+      `/api/v1/agent/runs/${encodeURIComponent(runId)}`,
+    ),
+  agentRuns: (limit = 10) =>
+    request<import("./types").AgentRunList>(
+      `/api/v1/agent/runs${query({ limit })}`,
+    ),
+  agentTools: () =>
+    request<import("./types").AgentToolList>("/api/v1/agent/tools"),
 };

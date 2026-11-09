@@ -12,6 +12,7 @@ import { isEmbed } from "../lib/format";
 
 const NAV: { to: string; labelKey: MessageKey; end?: boolean }[] = [
   { to: "/", labelKey: "dashboard", end: true },
+  { to: "/agent", labelKey: "agent" },
   { to: "/compliance", labelKey: "compliance" },
   { to: "/curriculum", labelKey: "curriculum" },
   { to: "/substitutes", labelKey: "substitutes" },

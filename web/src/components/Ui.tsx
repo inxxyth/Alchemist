@@ -104,6 +104,7 @@ export function DataTable<T>({
   empty = "No rows returned.",
   caption,
   rowDetail,
+  rowId,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -111,6 +112,7 @@ export function DataTable<T>({
   empty?: string;
   caption?: string;
   rowDetail?: (row: T) => ReactNode;
+  rowId?: (row: T) => string | undefined;
 }) {
   if (rows.length === 0) return <EmptyState title={empty} />;
   return (
@@ -132,7 +134,7 @@ export function DataTable<T>({
             const detail = rowDetail?.(row);
             return (
               <Fragment key={key}>
-                <tr>
+                <tr id={rowId?.(row)}>
                   {columns.map((column) => (
                     <td key={column.key} className={column.className}>
                       {column.render

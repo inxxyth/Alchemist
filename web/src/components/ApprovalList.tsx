@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import type { ApprovalCheck, ApprovalDetail, PendingAction } from "../api/types";
 import { formatTimestamp, humanize, truncate } from "../lib/format";
@@ -46,6 +47,8 @@ export function ApprovalList({
   const [message, setMessage] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState("");
+  const location = useLocation();
+  const hashTarget = location.hash.replace(/^#/, "");
   const { data, error, loading } = useAsync(
     () =>
       api.approvals({
@@ -54,6 +57,16 @@ export function ApprovalList({
       }),
     [nonce, refreshToken, actionFilter, compact],
   );
+
+  useEffect(() => {
+    if (!hashTarget || !data) return;
+    if (!data.pending_actions.some((row) => row.action_id === hashTarget)) return;
+    setExpanded(hashTarget);
+    document.getElementById(hashTarget)?.scrollIntoView({
+      block: "center",
+      behavior: "smooth",
+    });
+  }, [hashTarget, data]);
 
   async function decide(
     action: PendingAction,
@@ -230,6 +243,7 @@ export function ApprovalList({
         ]}
         rows={rows}
         rowKey={(row) => row.action_id}
+        rowId={(row) => row.action_id}
         rowDetail={(row) =>
           expanded === row.action_id ? (
             <ApprovalDetailPanel

@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { appBase } from "./api/client";
 import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
+import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
 import { Compliance } from "./pages/Compliance";
 import { Curriculum } from "./pages/Curriculum";
@@ -20,6 +21,14 @@ function Routing() {
             element={
               <RequirePermission permission="dashboard">
                 <Dashboard />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="agent"
+            element={
+              <RequirePermission permission="executive">
+                <Agent />
               </RequirePermission>
             }
           />

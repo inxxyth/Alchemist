@@ -952,3 +952,263 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Agent run — timeline, invariant gate, refusal banner (M4) */
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.agent-goal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.agent-goal-form textarea {
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  resize: vertical;
+}
+
+.agent-goal-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.agent-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.agent-elapsed,
+.agent-offline-chip {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  background: var(--surface-2);
+}
+
+.agent-offline-chip {
+  border-left: 3px solid var(--good);
+}
+
+.agent-goal {
+  margin: 0.75rem 0 0;
+  font-size: 1.05rem;
+  max-width: 85ch;
+}
+
+.agent-next {
+  margin: 0.5rem 0 0;
+  color: var(--ink-2);
+}
+
+.agent-refusal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border));
+  border-left: 5px solid var(--warning);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+}
+
+.agent-refusal strong {
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.agent-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .agent-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.agent-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.agent-plan-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.agent-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-step {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--gridline);
+}
+
+.agent-step:last-child {
+  border-bottom: none;
+}
+
+.agent-step-tool code {
+  background: none;
+  padding: 0;
+}
+
+.agent-step-arrow {
+  color: var(--muted);
+}
+
+.agent-step-body {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.agent-step-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.agent-approval-link {
+  font-weight: 600;
+}
+
+.agent-phase {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.agent-phase-good {
+  color: var(--good);
+}
+
+.agent-phase-warning {
+  color: var(--warning);
+}
+
+.agent-phase-critical {
+  color: var(--critical);
+}
+
+.agent-panel h2 {
+  font-size: 1.05rem;
+}
+
+.agent-notation {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.agent-paths {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.agent-path-hops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.35rem;
+  align-items: baseline;
+  font-size: 0.82rem;
+}
+
+.agent-hop-arrow {
+  color: var(--muted);
+  margin-right: 0.35rem;
+}
+
+.agent-node-ids {
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.agent-gate {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-gate-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.6fr);
+  gap: 0.75rem;
+  padding: 0.42rem 0;
+  border-bottom: 1px solid var(--gridline);
+}
+
+.agent-gate-row:last-child {
+  border-bottom: none;
+}
+
+.agent-gate-row dt {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+}
+
+.agent-gate-row dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.agent-gate-row.tone-good dd {
+  color: var(--good);
+}
+
+.agent-gate-row.tone-warning dd {
+  color: var(--warning);
+}
+
+.agent-gate-row.tone-critical dd {
+  color: var(--critical);
+}
+
+tr:target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}

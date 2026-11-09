@@ -48,6 +48,18 @@ export interface Health {
   status: string;
   postgres: string;
   neo4j: string;
+  graph?: {
+    backend: string;
+    neo4j: string;
+    mode: string;
+  };
+  llm?: {
+    provider?: string;
+    model?: string;
+    external_allowed?: boolean;
+    external_env?: string;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 
@@ -298,4 +310,127 @@ export interface ExecuteResponse {
   resolution: string;
   executed_result?: Record<string, unknown>;
   message: string;
+}
+
+export type AgentPhase =
+  | "PLAN"
+  | "ACT"
+  | "OBSERVE"
+  | "VERIFY"
+  | "REVISE"
+  | "PROPOSE";
+
+export type AgentStatus =
+  | "PLANNING"
+  | "RUNNING"
+  | "AWAITING_HUMAN"
+  | "SUCCEEDED"
+  | "REFUSED"
+  | "BUDGET_EXCEEDED"
+  | "FAILED";
+
+export interface AgentPlanStep {
+  step: number;
+  tool?: string;
+  args?: Record<string, unknown>;
+  why?: string;
+}
+
+export interface AgentEvidence {
+  kind?: string;
+  id?: string;
+  path?: string[];
+  verified_path?: string | string[];
+  standard_node_id?: string | null;
+  policy_node_id?: string | null;
+  clause_number?: string | null;
+  policy_title?: string | null;
+  source_file?: string | null;
+  [key: string]: unknown;
+}
+
+export interface AgentCurfew {
+  active?: boolean;
+  allowed_now?: boolean;
+  held_until?: string | null;
+  window?: string;
+  reason?: string;
+}
+
+export interface AgentGuardrails {
+  target?: string;
+  curfew?: AgentCurfew;
+  pii_scrubbed?: string[];
+  dom_readback?: string | null;
+  save_clicked?: boolean | null;
+}
+
+export interface AgentObservation {
+  summary?: string;
+  plan?: AgentPlanStep[];
+  plan_version?: number;
+  guardrails?: AgentGuardrails;
+  verified?: boolean;
+  evidence_count?: number;
+  [key: string]: unknown;
+}
+
+export interface AgentStep {
+  step_id?: number;
+  run_id?: string;
+  step_no: number;
+  phase: AgentPhase;
+  tool?: string | null;
+  status: string;
+  observation?: AgentObservation | null;
+  evidence?: AgentEvidence[];
+  error_code?: string | null;
+  error_detail?: string | null;
+  approval_id?: string | null;
+  outbox_id?: number | null;
+  duration_ms?: number | null;
+  [key: string]: unknown;
+}
+
+export interface AgentRun {
+  run_id: string;
+  school_id: string;
+  actor?: string;
+  session_role?: string;
+  goal: string;
+  intent?: string | null;
+  status: AgentStatus;
+  plan: AgentPlanStep[];
+  plan_version: number;
+  outcome?: Record<string, unknown> | null;
+  refusal_code?: string | null;
+  refusal_reason?: string | null;
+  steps_used: number;
+  max_steps: number;
+  llm_calls: number;
+  max_llm_calls: number;
+  started_at?: string;
+  ended_at?: string | null;
+  steps?: AgentStep[];
+  [key: string]: unknown;
+}
+
+export interface AgentRunList {
+  status: string;
+  school_id: string;
+  count: number;
+  runs: AgentRun[];
+}
+
+export interface AgentTool {
+  name: string;
+  summary: string;
+  permission: string;
+  effect: string;
+  params: Record<string, unknown>;
+}
+
+export interface AgentToolList {
+  status: string;
+  tools: AgentTool[];
 }

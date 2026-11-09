@@ -25,6 +25,7 @@ export const branding: {
 const messages = {
   en: {
     dashboard: "Dashboard",
+    agent: "Agent",
     compliance: "Compliance",
     curriculum: "Curriculum",
     substitutes: "Substitutes",
@@ -48,6 +49,7 @@ const messages = {
   },
   ar: {
     dashboard: "لوحة المعلومات",
+    agent: "العميل الذكي",
     compliance: "الامتثال",
     curriculum: "المناهج",
     substitutes: "البدلاء",
@@ -79,6 +81,7 @@ export function translate(locale: Locale, key: MessageKey): string {
 
 export const navPermission: Record<string, string | null> = {
   "/": "dashboard",
+  "/agent": "executive",
   "/compliance": "compliance",
   "/curriculum": "curriculum",
   "/substitutes": "substitutes",
