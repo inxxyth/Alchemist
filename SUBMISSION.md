@@ -25,34 +25,35 @@ Gibbon, PowerSchool, iSAMS, OneRoster or a CSV drop.
 
 | Module | Lines | Responsibility |
 | --- | ---: | --- |
-| `main.py` | 3,921 | FastAPI app, 43 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
+| `main.py` | 4,318 | FastAPI app, 54 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
 | `connectors/` | 6,122 | 8 SIS dialects: Gibbon, PowerSchool, iSAMS, OneRoster, OpenEduCat, Graph Education, Canvas, CSV drop |
-| `sis_adapter.py` | 1,551 | Canonical mapping engine — normalises every dialect into one roster shape |
-| `llm_client.py` | 964 | OpenRouter client, 3 workload tiers, deterministic offline fallback, number-guarded grounding |
-| `build_knowledge_graph.py` | 943 | Policy → Standard → RiskFlag graph builder (Neo4j) |
-| `integrations/` | 986 | `HostAdapter` protocol, Gibbon + synthetic adapters, visual DOM sinker |
+| `sis_adapter.py` | 1,559 | Canonical mapping engine — normalises every dialect into one roster shape |
+| `llm_client.py` | 1,000 | OpenRouter client, 3 workload tiers, deterministic offline fallback, number-guarded grounding |
+| `build_knowledge_graph.py` | 945 | Policy → Standard → RiskFlag graph builder (Neo4j) |
+| `integrations/` | 1,108 | `HostAdapter` protocol, Gibbon + synthetic adapters, DOM sinker, split-screen preview + drift |
 | `rubric_engine.py` | 557 | IGCSE / IB / CBSE / MoE rubric evaluation |
-| `family_inbox.py` | 558 | Deduplicated family inbox, priority classes, quiet-hours release |
+| `family_inbox.py` | 560 | Deduplicated family inbox, priority classes, quiet-hours release |
 | `grade_integrity.py` | 493 | Grade anomaly detection, adjudication SLA |
 | `scan_triage.py` | 156 | Arabic handwritten-scan legibility / CER triage |
 | `attendance_policy.py` | 242 | UAE staged attendance escalation |
-| `roi_model.py` | 394 | ROI instrumentation (counts removed coordination time, not "cost avoided") |
-| `policy_pack.py` | 367 | Policy-pack loader — a client supplies its own rule pack without touching engine code |
-| `pii_guard.py` | 288 | PDPL scrubber for parent broadcasts; zero network, counts-only audit |
+| `roi_model.py` | 400 | ROI instrumentation (counts removed coordination time, not "cost avoided") |
+| `policy_pack.py` | 406 | Policy-pack loader — a client supplies its own rule pack without touching engine code |
+| `pii_guard.py` | 309 | PDPL scrubber for parent broadcasts; zero network, counts-only audit |
 | `action_outbox.py` | 252 | Idempotent outbox for approved side effects; dead-letter + retry |
-| `audit_log.py` | 182 | 4-class audit trail: approval / side-effect / sync / auth rejection |
-| `retention_sweep.py` | 179 | PDPL retention horizon enforcement |
+| `audit_log.py` | 185 | 4-class audit trail: approval / side-effect / sync / auth rejection |
+| `retention_sweep.py` | 221 | PDPL retention horizon enforcement |
 | `curfew_guard.py` | 85 | Parent-communication quiet hours |
 | `residency_check.py` | 79 | Data-residency assertion |
 | `security.py` | 72 | CSP / frame-ancestors / headers |
-| `auth_gibbon.py` | 238 | HMAC SSO assertion verify, nonce + TTL, role map |
-| `approval_preflight.py` | 101 | Pre-approval readiness check |
+| `auth_gibbon.py` | 242 | HMAC SSO assertion verify, nonce + TTL, role map |
+| `approval_preflight.py` | 134 | Pre-approval readiness check |
 | `integrations/gibbon/` | 781 | Reference host adapter (our code, not upstream) |
+| `agent/` | 3,110 | AgentRun loop: schema, trace, effect algebra, 10 typed tools, deterministic + LLM planners, runtime |
 | `policy_vault/` | 7 docs | UAE regulatory corpus + pack config |
-| `schema.sql` | — | 16 tables, idempotent migrations only (never DROP) |
-| `web/src/` | 3,333 | React SPA — dashboard, compliance, curriculum, substitutes, executive, graph, approvals |
-| `test_*.py` | 7,553 | 160 tests across 25 suites |
-| **Total** | **~32,800** | |
+| `schema.sql` | — | 19 tables, idempotent migrations only (never DROP) |
+| `web/src/` | 6,641 | React SPA — dashboard, compliance, curriculum, substitutes, executive, graph, approvals, agent run, portal sinker |
+| `test_*.py` | 10,188 | 224 release-gate tests across 29 test files (250 pytest cases collected) |
+| **Total** | **~40,200** | |
 
 ## What is not ours
 
@@ -102,8 +103,8 @@ git clone --recurse-submodules https://github.com/inxxyth/Alchemist.git
 cd Alchemist
 
 make demo-fast     # synthetic host, offline: Postgres + Neo4j + API + MailHog
-make test          # default-stack suite (185 tests)
-make test-full     # release gate incl. Gibbon writeback/sync (200 tests)
+make test          # default-stack suite (211 tests)
+make test-full     # release gate incl. Gibbon writeback/sync (224 tests)
 ```
 
 ```bash

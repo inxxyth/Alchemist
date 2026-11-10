@@ -152,8 +152,8 @@ number in the deck is sourced to a repo file.
 - `npm --prefix web test` — **33 vitest** cases.
 - Playwright: `make e2e-agent` (trace → refusal → approval/curfew hold) and
   `make e2e-sinker` (staged portal → 6/6 fields → drift 409 → recovery).
-- `bash scripts/coldstart_bench.sh` — 20 measured runs; min 38.5 ms, median
-  61.4 ms, max 79.0 ms, 0 LLM calls (`evidence/g7/coldstart.json`).
+- `bash scripts/coldstart_bench.sh` — 20 measured runs; min 52.9 ms, median
+  56.7 ms, max 81.7 ms, 0 LLM calls (`evidence/g7/coldstart.json`).
 - Evidence bundle: `evidence/g6/` (M4 agent proof) and `evidence/g7/`
   (split-screen, drift/recovery, offline health, cold start).
 

@@ -1,37 +1,37 @@
 == M7.4 cold-start bench
    runs=20 goal='How many active students are in Grade 7?' target=2000 ms
-   started_at=2026-11-10T16:08:25Z
+   started_at=2026-11-10T16:21:06Z
 -- stopping the stack (cold start begins from stopped)
-   stack stopped in 10681 ms
+   stack stopped in 10914 ms
 -- starting the stack from stopped
 [4m>>>> Executing external compose provider "/home/inxxyth/.local/bin/podman-compose". Please see podman-compose(1) for how to disable this message. <<<<
 
 [0m-- waiting for /health to report ready (deadline 180 s)
-   stack ready in 28060 ms
+   stack ready in 26575 ms
    health ready: status=healthy graph=neo4j host=synthetic offline=100% offline (MSOE_LLM_EXTERNAL=off)
 -- measuring 20 agent requests
-   run 01: wall    53.0 ms | server 24.64 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 02: wall    50.1 ms | server 26.02 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 03: wall    62.7 ms | server 23.29 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 04: wall    58.1 ms | server 23.43 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 05: wall    40.1 ms | server 17.82 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 06: wall    44.6 ms | server 23.1 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 07: wall    60.1 ms | server 35.01 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 08: wall    67.0 ms | server 24.15 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 09: wall    38.5 ms | server 20.77 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 10: wall    72.1 ms | server 29.42 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 11: wall    74.3 ms | server 50.65 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 12: wall    66.8 ms | server 41.95 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 13: wall    43.6 ms | server 20.68 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 14: wall    67.5 ms | server 27.3 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 15: wall    79.0 ms | server 44.27 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 16: wall    75.7 ms | server 26.17 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 17: wall    48.4 ms | server 18.7 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 18: wall    46.4 ms | server 24.16 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 19: wall    72.3 ms | server 42.14 ms | SUCCEEDED | steps=1 | llm_calls=0
-   run 20: wall    76.1 ms | server 31.46 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 01: wall    81.7 ms | server 42.61 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 02: wall    55.4 ms | server 25.6 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 03: wall    55.4 ms | server 24.6 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 04: wall    53.7 ms | server 25.48 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 05: wall    52.9 ms | server 24.04 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 06: wall    53.0 ms | server 25.21 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 07: wall    59.7 ms | server 29.2 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 08: wall    54.8 ms | server 26.81 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 09: wall    59.7 ms | server 31.67 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 10: wall    55.7 ms | server 27.93 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 11: wall    56.7 ms | server 31.01 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 12: wall    62.0 ms | server 33.12 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 13: wall    56.5 ms | server 28.25 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 14: wall    56.9 ms | server 28.46 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 15: wall    55.2 ms | server 25.2 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 16: wall    60.5 ms | server 29.11 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 17: wall    57.7 ms | server 29.54 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 18: wall    60.4 ms | server 29.79 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 19: wall    58.1 ms | server 27.6 ms | SUCCEEDED | steps=1 | llm_calls=0
+   run 20: wall    56.7 ms | server 29.61 ms | SUCCEEDED | steps=1 | llm_calls=0
 -- result
-   min 38.5 ms | median 61.4 ms | max 79.0 ms | target 2000.0 ms | within_target=True
+   min 52.9 ms | median 56.7 ms | max 81.7 ms | target 2000.0 ms | within_target=True
    wrote /home/inxxyth/Desktop/Alchemist/evidence/g7/coldstart.json
 == done
-   finished_at=2026-11-10T16:09:05Z
+   finished_at=2026-11-10T16:21:45Z

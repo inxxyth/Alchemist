@@ -1,4 +1,4 @@
-<title>Alchemist Proof Book v2 — Live Run 07 Nov 2026</title>
+<title>Alchemist Proof Book v2 — Live Runs 07–10 Nov 2026</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 
@@ -813,7 +813,7 @@ hr.rule {
         <span class="brand-name">Alchemist</span>
         <span class="brand-tag">Proof Book · K-12 Automation</span>
       </div>
-      <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live engine runs · 07–09 Nov 2026 · v2</div>
+      <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live engine runs · 07–10 Nov 2026 · v2</div>
     </div>
 
     <p class="eyebrow">What this is</p>
@@ -825,11 +825,12 @@ hr.rule {
     </p>
 
     <div class="chip-row" style="margin-top:22px">
-      <span class="chip chip--plain">Engine: MSOE · 53 routes</span>
-      <span class="chip chip--plain">Tests: 224 collected · make test-full 200 PASS</span>
+      <span class="chip chip--plain">Engine: MSOE · 54 routes</span>
+      <span class="chip chip--plain">Tests: 250 collected · make test-full 224 PASS</span>
       <span class="chip chip--plain">Graph: Neo4j + Python/SQL fallback</span>
       <span class="chip chip--plain">Host: synthetic stage · Gibbon profile selectable</span>
       <span class="chip chip--good">LLM: deterministic (offline) + OpenRouter on</span>
+      <span class="chip chip--good">M7: split-screen sinker · drift 409 · offline · 20-run cold start</span>
       <span class="chip chip--plain">Dataset: synthetic demo · 50 students</span>
     </div>
     <p class="tiny" style="margin-top:14px">Subsystems covered in this run: compliance audit · executive query · substitute dispatch · curriculum harmonize · approvals queue · ROI report. Layers per <code class="mono">docs/architecture.md</code>: API (<code class="mono">main.py</code>) → App (<code class="mono">sis_adapter.py · gibbon_bridge.py · roi_model.py · audit_log.py</code>) → Domain (<code class="mono">policy_pack.py</code>) → Infrastructure (<code class="mono">connectors/ · integrations/ · graph/LLM clients</code>).</p>
@@ -1100,8 +1101,9 @@ hr.rule {
         <p class="tiny">
           Parent gate from hero run <code class="mono">e0f13308d7ee4c8081caffc5</code>;
           portal gate from the real runtime trace <code class="mono">7fceb01b6d654ce1baafc070</code>
-          (portal staging captured with a scripted planner because the deterministic
-          planner does not yet select <code class="mono">portal.sink</code> — M7 work).
+          (portal staging in this M4 capture used a scripted planner; M7.0 added the
+          deterministic portal intent, and the M7 band below shows a real staged
+          portal approval produced by the offline loop).
           Refusal run <code class="mono">c1199ab0bce34fe395be85ac</code>.
           The JSON evidence is <code class="mono">evidence/g6/agent-result.json</code>.
         </p>
@@ -1119,6 +1121,136 @@ hr.rule {
         <code class="mono">audit_log</code>.
       </p>
     </div>
+  </div>
+</section>
+
+<!-- ============================= M7 HARDENING ============================= -->
+<section class="band" id="m7-hardening">
+  <div class="wrap">
+    <p class="eyebrow">M7 · Grand Final hardening · 10 Nov 2026</p>
+    <h2>The portal refuses the write, shows why, and recovers.</h2>
+    <p class="measure lede">
+      The agent stages a real portal approval in the offline loop
+      (<code class="mono">portal.sink</code>, deterministic planner), the
+      split-screen fills the reviewed ADEK eSIS mock field by field, and the
+      sinker proves every value by read-back before any human releases it.
+      Then the upstream DOM is mutated: the sinker refuses instead of saving a
+      partial form. Values below are from the captured run rows
+      (<code class="mono">evidence/g7/</code>), not a mock-up.
+    </p>
+
+    <div class="m4-grid" style="margin-top:24px">
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--plain">Split-screen</span>
+          <span class="chip chip--good">100% offline (MSOE_LLM_EXTERNAL=off)</span>
+        </div>
+        <h3>Proposed values beside the certifying form</h3>
+        <ul class="m4-gate">
+          <li><span class="k">Staged</span><span class="v">Approval #ACT-09464 (portal)</span></li>
+          <li><span class="k">Target</span><span class="v">ADEK eSIS · attendance excusal</span></li>
+          <li><span class="k">Snapshot</span><span class="v">reviewed fixture · profile v2026.1</span></li>
+          <li><span class="k">Fields</span><span class="v">6/6 resolved · filled in fixture order</span></li>
+          <li><span class="k">Save</span><span class="v">disabled — awaiting a human</span></li>
+          <li><span class="k">save_clicked</span><span class="v">FALSE</span></li>
+          <li><span class="k">Status</span><span class="v">PENDING_HUMAN_APPROVAL</span></li>
+          <li><span class="k">Outbox</span><span class="v">0 rows for this action at staging</span></li>
+        </ul>
+        <p class="tiny">
+          The goal is the deterministic portal intent added in M7.0:
+          <code class="mono">Fill the ADEK eSIS attendance excusal form in the
+          portal for the top Grade 7 case.</code> The date comes from the real
+          absence row, never a hardcoded demo value.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--hold">[DRIFT]</span>
+          <span class="chip chip--plain">remove-field</span>
+        </div>
+        <h3>Drift → refusal → recovery</h3>
+        <ol class="m4-trace">
+          <li>Upstream DOM mutation: <code>minutes_present</code> is gone from the mock eSIS form.</li>
+          <li>Preview: field unresolved; Save stays disabled.</li>
+          <li><code>[EXECUTE]</code> → <strong>409 DOM_PARITY_MISMATCH</strong>, <code>save_clicked: FALSE</code>, one FAILED outbox row, <code>side_effect/FAILED</code> in the audit log, no evidence file.</li>
+          <li>Drift removed → execute again on the same approved action → <strong>VERIFIED</strong> read-back, one SUCCEEDED outbox row, replay idempotent.</li>
+        </ol>
+        <p class="tiny">
+          The committed fixture is never mutated: the drift is an in-memory
+          copy at the execute seam. A write is never “mostly done”.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--good">Offline</span>
+          <span class="chip chip--plain">20 measured runs</span>
+        </div>
+        <h3>Offline mode &amp; cold start</h3>
+        <ul class="m4-gate">
+          <li><span class="k">/health</span><span class="v">offline.active = true · egress = []</span></li>
+          <li><span class="k">Inference</span><span class="v">local (deterministic)</span></li>
+          <li><span class="k">Host</span><span class="v">synthetic</span></li>
+          <li><span class="k">Graph</span><span class="v">neo4j · python fallback proven</span></li>
+          <li><span class="k">Requests (20)</span><span class="v">min 52.9 · median 56.7 · max 81.7 ms</span></li>
+          <li><span class="k">Stack boot</span><span class="v">26.6 s from stopped (reported separately)</span></li>
+          <li><span class="k">LLM calls</span><span class="v">0 in every run</span></li>
+          <li><span class="k">Egress proof</span><span class="v">urlopen + LLM client trapped → 0 calls</span></li>
+        </ul>
+        <p class="tiny">
+          <code class="mono">scripts/coldstart_bench.sh</code> stops the stack,
+          starts it, waits for readiness, and times 20 read-only roster goals.
+          The <strong>&lt; 2 s</strong> target is per request; Podman boot is
+          reported separately and honestly.
+        </p>
+      </div>
+    </div>
+
+    <div class="m4-shot" style="margin-top:28px">
+      <img src="evidence/g7/sinker.png" alt="Split-screen portal sinker: left panel shows the staged approval ACT-09464, 6/6 fields resolved and save_clicked FALSE; right panel shows the mock ADEK eSIS form filled field by field with Save disabled.">
+      <p class="tiny" style="margin-top:10px">
+        Playwright capture (<code class="mono">web/e2e/sinker-demo.spec.ts</code>):
+        a real agent-staged portal approval, the real read-back, and Save
+        disabled. The left panel is the approval, not a UI fake.
+      </p>
+    </div>
+
+    <div class="m4-grid" style="margin-top:22px">
+      <div class="m4-shot">
+        <img src="evidence/g7/sinker-drift-409.png" alt="The drifted snapshot: the preview lists minutes_present as unresolved, and executing returns 409 DOM_PARITY_MISMATCH with save_clicked FALSE, a FAILED outbox row and a side_effect/FAILED audit entry.">
+        <p class="tiny" style="margin-top:10px">
+          <strong>The refusal.</strong> <code class="mono">minutes_present</code>
+          is unresolved on the drifted DOM, so execution returns
+          <code class="mono">409 DOM_PARITY_MISMATCH</code> with
+          <code class="mono">save_clicked: FALSE</code>; the outbox row is
+          FAILED and the audit records <code class="mono">side_effect/FAILED</code>.
+        </p>
+      </div>
+      <div class="m4-shot">
+        <img src="evidence/g7/sinker-recovery.png" alt="After removing the drift, the same approved action is executed again and the read-back is VERIFIED with save_clicked FALSE and one SUCCEEDED outbox row.">
+        <p class="tiny" style="margin-top:10px">
+          <strong>The recovery.</strong> With the reviewed snapshot restored,
+          the same approved action verifies:
+          <code class="mono">EXECUTED (VERIFIED read-back)</code>,
+          <code class="mono">save_clicked: FALSE</code>, one SUCCEEDED outbox
+          row, replay idempotent. Machine-readable:
+          <code class="mono">evidence/g7/sinker-result.json</code>.
+        </p>
+      </div>
+    </div>
+
+    <p class="tiny" style="margin-top:18px">
+      <strong>Honest note on this session:</strong> the acceptance run happened
+      inside the enforced UAE 20:00–07:00 GST quiet hours, so the M4 parent
+      approval was correctly held
+      (<code class="mono">409 APPROVAL_BLOCKED</code>, approval still
+      <code class="mono">PENDING_HUMAN_APPROVAL</code>, zero side effects) —
+      captured in <code class="mono">evidence/g7/agent-curfew-blocked.json</code>.
+      The executed-write capture remains the in-window M4 run in
+      <code class="mono">evidence/g6/</code>. The portal beat is not
+      curfew-gated and is green at any hour.
+    </p>
   </div>
 </section>
 

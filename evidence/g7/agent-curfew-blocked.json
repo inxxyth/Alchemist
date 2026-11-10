@@ -1,19 +1,19 @@
 {
-  "verified_at": "2026-11-10T16:06:44.325Z",
-  "hero_run_id": "f7227068d21d461db41a72d5",
+  "verified_at": "2026-11-10T16:20:52.656Z",
+  "hero_run_id": "42a38f02572f47aca4c4c058",
   "hero_status": "AWAITING_HUMAN",
-  "measured_elapsed_ms": 105.80000000074506,
-  "first_hero_elapsed_ms": 128.19999999925494,
+  "measured_elapsed_ms": 188,
+  "first_hero_elapsed_ms": 194.59999999962747,
   "offline": "MSOE_LLM_EXTERNAL=off",
   "refusal": {
     "goal": "What is our carbon footprint?",
     "status": "REFUSED",
     "code": "NO_EVIDENCE"
   },
-  "approval_id": "ACT-09128",
+  "approval_id": "ACT-09462",
   "curfew_blocked": true,
   "audit": {
-    "blocked_entry_id": 4210
+    "blocked_entry_id": 4447
   },
-  "note": "M7.3 run at 20:0x GST: the enforced curfew held the routine parent message; the committed M4 evidence (evidence/g6) is the in-window executed-write run. This copy proves the hold branch."
+  "note": "M7 acceptance run inside the UAE 20:00-07:00 GST quiet hours: the enforced curfew held the routine parent message, the approval stayed PENDING_HUMAN_APPROVAL, and no side effect was executed. The in-window executed-write capture is the committed M4 evidence in evidence/g6/."
 }

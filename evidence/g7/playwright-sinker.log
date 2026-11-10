@@ -1,6 +1,6 @@
 
 Running 1 test using 1 worker
 
-  ✓  1 e2e/sinker-demo.spec.ts:15:1 › sinker demo: staged portal approval fills the mock form, save stays disabled (1.9s)
+  ✓  1 e2e/sinker-demo.spec.ts:15:1 › sinker demo: staged portal approval fills the mock form, save stays disabled (4.0s)
 
-  1 passed (2.5s)
+  1 passed (5.0s)
