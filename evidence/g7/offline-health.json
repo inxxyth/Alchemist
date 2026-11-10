@@ -1,0 +1,32 @@
+{
+  "measured_at": "2026-11-10T16:03:23.701122+00:00",
+  "status": "healthy",
+  "graph": {
+    "backend": "neo4j",
+    "neo4j": "connected",
+    "mode": "auto"
+  },
+  "residency": {
+    "value": "uae-north",
+    "allowed": true
+  },
+  "offline": {
+    "active": true,
+    "label": "100% offline (MSOE_LLM_EXTERNAL=off)",
+    "profile": "offline",
+    "components": {
+      "inference": "local",
+      "host": "synthetic",
+      "graph": "neo4j"
+    },
+    "graph_fallback": true,
+    "egress": []
+  },
+  "llm": {
+    "provider": "deterministic",
+    "model": "msoe-deterministic-v1",
+    "external_allowed": false,
+    "external_env": "MSOE_LLM_EXTERNAL",
+    "api_key_configured": false
+  }
+}

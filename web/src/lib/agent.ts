@@ -168,6 +168,9 @@ export function guardrailRows(
 
 export function offlineLabel(health: Health | null): string {
   if (!health) return "Inference mode unknown";
+  // M7.3: /health derives the claim (inference + host + graph), so the UI
+  // shows it rather than re-deriving it from the LLM flag alone.
+  if (health.offline?.label) return health.offline.label;
   if (health.llm?.external_allowed === false) {
     return "100% offline (MSOE_LLM_EXTERNAL=off)";
   }

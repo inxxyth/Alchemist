@@ -108,8 +108,32 @@ test("agent demo: trace, refusal, approval jump, approved side effect", async ({
   const row = page.locator(`#${approvalId}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(row).toContainText(approvalId);
+
+  // The UAE 20:00-07:00 GST curfew is enforced server-side (M4). The stage
+  // runbook schedules demos outside it, but the gate itself must be proven
+  // whenever this suite runs: either the human release executes the write, or
+  // the hold is the documented one and nothing was written. Never both.
+  const stagedDetail = await request.get(
+    `${API}/api/v1/approvals/${approvalId}`,
+    { headers: auth },
+  );
+  expect(stagedDetail.ok()).toBeTruthy();
+  const readiness = (await stagedDetail.json()).readiness ?? {};
+  const curfewBlocked = (readiness.blockers ?? []).some(
+    (blocker: Record<string, any>) =>
+      blocker.code === "CURFEW_ACTIVE" &&
+      String(blocker.detail).includes("UAE_SCHOOL_CURFEW_2000_0700_GST"),
+  );
+
   await row.getByRole("button", { name: "Approve" }).first().click();
-  await expect(page.getByText(/Write executed/)).toBeVisible({ timeout: 60_000 });
+  if (curfewBlocked) {
+    await expect(page.locator(".inline-message")).toContainText(
+      "held until 07:00 GST",
+      { timeout: 30_000 },
+    );
+  } else {
+    await expect(page.getByText(/Write executed/)).toBeVisible({ timeout: 60_000 });
+  }
   await page.screenshot({
     path: path.join(EVIDENCE, "agent-approval.png"),
     fullPage: true,
@@ -134,8 +158,23 @@ test("agent demo: trace, refusal, approval jump, approved side effect", async ({
     (entry: Record<string, any>) =>
       entry.event_type === "side_effect" && entry.outcome === "EXECUTED",
   );
-  expect(approval, "approval_decision/APPROVED").toBeTruthy();
-  expect(sideEffect, "side_effect/EXECUTED").toBeTruthy();
+  const held = relevant.find(
+    (entry: Record<string, any>) =>
+      entry.event_type === "approval_decision" && entry.outcome === "BLOCKED",
+  );
+  if (curfewBlocked) {
+    expect(held, "approval_decision/BLOCKED by the curfew").toBeTruthy();
+    expect(sideEffect, "no side effect while the curfew holds").toBeFalsy();
+    expect(approval, "no APPROVED decision while the curfew holds").toBeFalsy();
+    const stillPending = await request.get(
+      `${API}/api/v1/approvals/${approvalId}`,
+      { headers: auth },
+    );
+    expect((await stillPending.json()).status).toBe("PENDING_HUMAN_APPROVAL");
+  } else {
+    expect(approval, "approval_decision/APPROVED").toBeTruthy();
+    expect(sideEffect, "side_effect/EXECUTED").toBeTruthy();
+  }
 
   // 6. The staged run is re-readable and still shows zero unapproved writes.
   const detail = await request.get(`${API}/api/v1/agent/runs/${heroRunId}`, {
@@ -166,8 +205,10 @@ test("agent demo: trace, refusal, approval jump, approved side effect", async ({
           code: "NO_EVIDENCE",
         },
         approval_id: approvalId,
+        curfew_blocked: curfewBlocked,
         audit: {
           approval_entry_id: approval?.id,
+          blocked_entry_id: held?.id,
           side_effect_entry_id: sideEffect?.id,
         },
       },

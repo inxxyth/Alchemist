@@ -183,6 +183,40 @@ describe("agent trace helpers", () => {
     expect(offlineLabel(null)).toBe("Inference mode unknown");
   });
 
+  it("prefers the derived /health offline block over the raw LLM flag", () => {
+    const withBlock = {
+      status: "healthy",
+      postgres: "connected",
+      neo4j: "connected",
+      llm: { external_allowed: false },
+      offline: {
+        active: true,
+        profile: "offline",
+        label: "100% offline (MSOE_LLM_EXTERNAL=off)",
+        components: {
+          inference: "local",
+          host: "synthetic",
+          graph: "python fallback",
+        },
+        egress: [],
+      },
+    } as Health;
+    expect(offlineLabel(withBlock)).toBe("100% offline (MSOE_LLM_EXTERNAL=off)");
+    const onlineBlock = {
+      ...withBlock,
+      offline: {
+        ...withBlock.offline!,
+        active: false,
+        profile: "online",
+        label: "Online — host adapter 'orisor' is a live school system",
+        egress: ["host adapter 'orisor' is a live school system"],
+      },
+    } as Health;
+    expect(offlineLabel(onlineBlock)).toBe(
+      "Online — host adapter 'orisor' is a live school system",
+    );
+  });
+
   it("maps phases and terminal statuses to the existing tones", () => {
     expect(phaseTone("PLAN", "EXECUTED")).toBe("neutral");
     expect(phaseTone("REVISE", "EXECUTED")).toBe("warning");

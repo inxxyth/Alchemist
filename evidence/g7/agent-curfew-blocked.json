@@ -1,0 +1,19 @@
+{
+  "verified_at": "2026-11-10T16:06:44.325Z",
+  "hero_run_id": "f7227068d21d461db41a72d5",
+  "hero_status": "AWAITING_HUMAN",
+  "measured_elapsed_ms": 105.80000000074506,
+  "first_hero_elapsed_ms": 128.19999999925494,
+  "offline": "MSOE_LLM_EXTERNAL=off",
+  "refusal": {
+    "goal": "What is our carbon footprint?",
+    "status": "REFUSED",
+    "code": "NO_EVIDENCE"
+  },
+  "approval_id": "ACT-09128",
+  "curfew_blocked": true,
+  "audit": {
+    "blocked_entry_id": 4210
+  },
+  "note": "M7.3 run at 20:0x GST: the enforced curfew held the routine parent message; the committed M4 evidence (evidence/g6) is the in-window executed-write run. This copy proves the hold branch."
+}

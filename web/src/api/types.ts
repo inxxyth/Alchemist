@@ -60,6 +60,19 @@ export interface Health {
     external_env?: string;
     [key: string]: unknown;
   };
+  /** M7.3: derived by /health — the one offline/hotspot claim the UI shows. */
+  offline?: {
+    active: boolean;
+    profile?: string;
+    label: string;
+    components?: {
+      inference: string;
+      host: string;
+      graph: string;
+    };
+    graph_fallback?: boolean;
+    egress?: string[];
+  };
   [key: string]: unknown;
 }
 

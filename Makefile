@@ -1,4 +1,4 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon test test-gibbon test-full web e2e e2e-agent e2e-sinker evidence first-run
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline test test-gibbon test-full web e2e e2e-agent e2e-sinker evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -45,6 +45,17 @@ demo:
 # Alias for the fast, synthetic demo (kept for the stage runbook).
 demo-fast: demo
 
+# M7.3 — the offline/hotspot switch. One profile: external inference off,
+# synthetic host, local graph (Neo4j or the python fallback). Recreates the
+# API so the environment is actually applied, then asserts the claim /health
+# derives. Nothing on the stage laptop should need a network after this.
+offline:
+	@test -f web/dist/index.html || $(MAKE) web
+	podman rm -f msoe_api >/dev/null 2>&1 || true
+	MSOE_LLM_EXTERNAL=off MSOE_HOST_MANIFEST= $(COMPOSE) up -d --no-recreate
+	timeout 180 podman wait --condition=healthy msoe_api >/dev/null || true
+	@curl -sf http://127.0.0.1:8000/health | python3 -c 'import json,sys; o=json.load(sys.stdin)["offline"]; assert o["active"], o["egress"]; print("OFFLINE OK:", o["label"], "|", o["components"])'
+
 # The full Gibbon stack stays selectable, just not on the default path.
 demo-gibbon:
 	@test -f web/dist/index.html || $(MAKE) web
@@ -68,7 +79,7 @@ test:
 	python3 -u test_query_scope.py
 	python3 -u test_security.py
 	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
-	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py
+	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py test_offline_mode.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
 
 # Live Gibbon writeback + sync integration. Requires the Gibbon profile and

@@ -1846,6 +1846,42 @@ _HEALTH_CACHE_TTL_S = 5.0
 _HEALTH_CACHE_LOCK = _threading.Lock()
 
 
+def _offline_state(llm_status: dict[str, Any], graph_backend: str,
+                   host_adapter: str) -> dict[str, Any]:
+    """M7.3 — the single offline/hotspot claim, derived from live state.
+
+    Offline means *nothing leaves this machine*: no external inference, the
+    synthetic host (no live school system), and a local graph backend (Neo4j
+    in the stack, or the python fallback).  ``egress`` names every blocker so
+    the UI and the stage runbook never have to guess.
+    """
+    inference = "external" if llm_status.get("external_allowed") else "local"
+    host = "synthetic" if host_adapter == "synthetic" else f"live:{host_adapter}"
+    graph = "python fallback" if graph_backend == "python" else graph_backend
+    egress: list[str] = []
+    if inference == "external":
+        egress.append(
+            "external inference is allowed "
+            f"({llm_status.get('external_env', 'MSOE_LLM_EXTERNAL')} is not off "
+            "with an API key configured)")
+    if host.startswith("live:"):
+        egress.append(
+            f"host adapter '{host_adapter}' is a live school system")
+    if graph_backend not in {"neo4j", "python"}:
+        egress.append("no graph backend is available")
+    active = not egress
+    return {
+        "active": active,
+        "label": ("100% offline (MSOE_LLM_EXTERNAL=off)" if active
+                  else f"Online — {egress[0]}"),
+        "profile": "offline" if active else "online",
+        "components": {"inference": inference, "host": host,
+                       "graph": graph},
+        "graph_fallback": True,
+        "egress": egress,
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     import time as _time
@@ -1894,6 +1930,8 @@ def health() -> dict[str, Any]:
         "connected" if neo_ok else "unavailable",
         "" if graph_ok else "no graph backend available",
     )
+    llm_status = llm.status()
+    offline = _offline_state(llm_status, graph_backend, HOST_CONFIG.adapter)
     body = {
         "status": ("healthy" if (pg_ok and graph_ok and residency["allowed"])
                    else "degraded"),
@@ -1906,7 +1944,8 @@ def health() -> dict[str, Any]:
         },
         "data_region": residency["value"],
         "residency": residency,
-        "llm": llm.status(),
+        "offline": offline,
+        "llm": llm_status,
         "model_routing": model_routing_status(),
     }
     with _HEALTH_CACHE_LOCK:
