@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
+import subprocess
 import uuid
 
 os.environ.setdefault("MSOE_LLM_EXTERNAL", "off")
@@ -643,3 +645,53 @@ def test_execute_rejects_an_unknown_drift(tmp_path, monkeypatch):
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "INVALID_DRIFT"
     assert _sinker_outbox(action_id) is None
+
+
+# ---------------------------------------------------------------------------
+# M7.6 — staff-run, human-reviewed portal snapshot refresh
+# ---------------------------------------------------------------------------
+
+CAPTURE_SCRIPT = (
+    pathlib.Path(__file__).resolve().parent / "scripts" / "capture-portal-snapshot.sh"
+)
+
+
+def _capture(*args, env_extra=None):
+    env = {k: v for k, v in os.environ.items() if k not in {"CI", "MSOE_STAGE"}}
+    env["MSOE_LLM_EXTERNAL"] = "off"
+    env.update(env_extra or {})
+    return subprocess.run(
+        ["bash", str(CAPTURE_SCRIPT), *args],
+        capture_output=True, text=True, timeout=120, env=env, cwd=str(CAPTURE_SCRIPT.parent.parent),
+    )
+
+
+def test_capture_script_dry_run_resolves_without_touching_the_fixture():
+    before = default_portal_html("adek_esis")
+    review_dir = CAPTURE_SCRIPT.parent.parent / "fixtures" / "portals" / "review"
+    existed = review_dir.exists()
+    result = _capture("--portal", "adek_esis", "--dry-run")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "6/6 fields resolve" in result.stdout
+    assert "review checklist" in result.stdout.lower()
+    assert "PROFILE_VERSION" in result.stdout
+    # The dry run writes nothing to the repo and never mutates the fixture.
+    assert default_portal_html("adek_esis") == before
+    assert review_dir.exists() is existed
+
+
+def test_capture_script_refuses_ci_and_incomplete_invocations():
+    assert _capture("--portal", "adek_esis", "--dry-run",
+                    env_extra={"CI": "true"}).returncode == 2
+    assert _capture("--portal", "adek_esis", "--dry-run",
+                    env_extra={"MSOE_STAGE": "1"}).returncode == 2
+    missing_portal = _capture("--dry-run")
+    assert missing_portal.returncode == 2
+    assert "--portal is required" in missing_portal.stderr
+    unknown = _capture("--portal", "not_a_portal", "--dry-run")
+    assert unknown.returncode == 2
+    assert "unknown portal" in unknown.stderr
+    # A real capture without a staff URL is refused before any browser starts.
+    no_url = _capture("--portal", "adek_esis")
+    assert no_url.returncode == 2
+    assert "--url is required" in no_url.stderr

@@ -80,7 +80,7 @@ least-privilege database roles, DPA/DPIA notes, and the Gibbon GPLv3 boundary.
 ## Tests
 
 ```bash
-make test                 # default synthetic stack (209 tests)
+make test                 # default synthetic stack (211 tests)
 make test-full            # release gate: + Gibbon writeback/sync (224 tests)
 npm --prefix web test     # 33 Vitest cases
 make e2e-agent            # Agent beat (trace, refusal, approval/curfew hold)

@@ -186,6 +186,9 @@ PORTAL_SELECTOR_MAPS: dict[str, dict[str, dict[str, Any]]] = {
     },
 }
 
+# Bump when a portal snapshot is refreshed and reviewed (M7.6).
+PROFILE_VERSION = "2026.1"
+
 PORTAL_TARGETS = tuple(PORTAL_SELECTOR_MAPS)
 
 # Payload keys that control the sinker, not portal form fields.
@@ -378,7 +381,7 @@ def resolve_form_fields(html_snapshot: str, portal_target: str,
 
     return {
         "portal_target": target,
-        "profile_version": "2026.1",
+        "profile_version": PROFILE_VERSION,
         "dom_element_count": len(elements),
         "fields": fields,
         "selectors": {key: field["selector"] for key, field in fields.items()},

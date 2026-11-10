@@ -13,6 +13,9 @@ docker-compose.override.yml
 # Gibbon generated runtime config
 gibbon/config.php
 
+# Staff portal-snapshot captures (M7.6) — reviewed before commit
+fixtures/portals/review/
+
 # Playwright browser artifacts
 web/test-results/
 web/playwright-report/

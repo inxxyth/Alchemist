@@ -129,7 +129,7 @@ recovers when the portal is restored. It never saved."*
 | Stack boot from stopped: 28.1 s (reported separately; start before you present) | same file, `stack_start.ready_ms` |
 | Hero run measured 105.8 ms in the browser | `evidence/g7/agent-curfew-blocked.json` (`measured_elapsed_ms`); E2E gate is <300 ms |
 | Portal drift → `409 DOM_PARITY_MISMATCH`, recovery → `VERIFIED`, `save_clicked: false` | `evidence/g7/sinker-result.json`, `sinker-drift.png` |
-| `make test` → 209 tests green offline | `.scratch/PROGRESS.md`, `.scratch/BRIEF.md` |
+| `make test` → 211 tests green offline | `.scratch/PROGRESS.md`, `.scratch/BRIEF.md` |
 | Offline mode is derived, not asserted: no egress with trapped transports | `test_offline_mode.py`, `/health.offline` |
 
 Never quote a number you did not measure. If asked for one you do not have,

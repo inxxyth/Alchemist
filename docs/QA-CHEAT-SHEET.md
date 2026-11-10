@@ -146,9 +146,9 @@ number in the deck is sourced to a repo file.
 
 ## "How much of this is tested, and how do I check?"
 
-- `make test` — **209 tests green on the default offline/synthetic stack**
-  (96 host unittest + 99 pytest + 14 live API), 2026-11-10.
-- `python3 -m pytest --collect-only -q` — **248 collected** across the suite.
+- `make test` — **211 tests green on the default offline/synthetic stack**
+  (96 host unittest + 101 pytest + 14 live API), 2026-11-10.
+- `python3 -m pytest --collect-only -q` — **250 collected** across the suite.
 - `npm --prefix web test` — **33 vitest** cases.
 - Playwright: `make e2e-agent` (trace → refusal → approval/curfew hold) and
   `make e2e-sinker` (staged portal → 6/6 fields → drift 409 → recovery).
