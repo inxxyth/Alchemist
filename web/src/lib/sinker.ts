@@ -77,6 +77,17 @@ export interface Mismatch {
   observed?: string;
 }
 
+/** The refusal detail inside a FastAPI error body (`{detail: {...}}`).
+ *  `ApiError.detail` carries the whole parsed body, so unwrap one level. */
+export function errorDetail(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== "object") return {};
+  const wrapper = (body as Record<string, unknown>).detail;
+  if (wrapper && typeof wrapper === "object") {
+    return wrapper as Record<string, unknown>;
+  }
+  return body as Record<string, unknown>;
+}
+
 /** One-line summary of a 409 DOM_PARITY_MISMATCH detail for the demo panel. */
 export function parity409Summary(detail: Record<string, unknown>): string {
   const mismatches = Array.isArray(detail.mismatches)

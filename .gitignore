@@ -33,5 +33,6 @@ scratch/
 *.log
 *.err
 !evidence/g6/*.log
+!evidence/g7/*.log
 headers_root.txt
 .scratch/

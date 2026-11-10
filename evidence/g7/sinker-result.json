@@ -1,9 +1,22 @@
 {
-  "verified_at": "2026-11-09T16:53:56.093Z",
-  "approval_id": "ACT-08771",
+  "verified_at": "2026-11-10T15:58:41.373Z",
+  "approval_id": "ACT-08807",
   "portal_target": "adek_esis",
   "fields": "6/6 fields resolved",
   "save_clicked": false,
   "outbox_rows_for_action": 0,
-  "offline": "MSOE_LLM_EXTERNAL=off"
+  "offline": "MSOE_LLM_EXTERNAL=off",
+  "drift": {
+    "mode": "remove-field",
+    "execute_status": 409,
+    "code": "DOM_PARITY_MISMATCH",
+    "save_clicked": false,
+    "outbox_status": "FAILED",
+    "audit_outcome": "FAILED"
+  },
+  "recovery": {
+    "execute_status": 200,
+    "sink_status": "VERIFIED",
+    "save_clicked": false
+  }
 }

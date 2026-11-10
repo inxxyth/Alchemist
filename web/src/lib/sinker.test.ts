@@ -5,6 +5,7 @@ import {
   PORTAL_GOAL,
   executedSummary,
   fieldsSummary,
+  errorDetail,
   parity409Summary,
   saveLabel,
   sinkerRows,
@@ -169,5 +170,33 @@ describe("executedSummary", () => {
     ).toBe(
       "EXECUTED (VERIFIED read-back) — evidence abababababab… — outbox #42 — save_clicked: FALSE",
     );
+  });
+});
+
+describe("errorDetail", () => {
+  it("unwraps the FastAPI {detail: {...}} body into the refusal detail", () => {
+    expect(
+      errorDetail({
+        detail: {
+          code: "DOM_PARITY_MISMATCH",
+          message: "Portal fields could not be resolved",
+          mismatches: [
+            { field: "minutes_present", reason: "FIELD_NOT_FOUND" },
+          ],
+          save_clicked: false,
+        },
+      }),
+    ).toMatchObject({
+      code: "DOM_PARITY_MISMATCH",
+      save_clicked: false,
+    });
+  });
+
+  it("passes an already-flat detail through unchanged", () => {
+    expect(errorDetail({ code: "INVALID_DRIFT" })).toEqual({
+      code: "INVALID_DRIFT",
+    });
+    expect(errorDetail(null)).toEqual({});
+    expect(errorDetail("boom")).toEqual({});
   });
 });

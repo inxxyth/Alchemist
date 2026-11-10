@@ -22,6 +22,7 @@ import {
 import {
   DRIFT_OPTIONS,
   PORTAL_GOAL,
+  errorDetail,
   executedSummary,
   fieldsSummary,
   parity409Summary,
@@ -128,10 +129,7 @@ export function Sinker() {
       setExecText(executedSummary(body));
     } catch (problem) {
       if (problem instanceof ApiError) {
-        const inner =
-          problem.detail && typeof problem.detail === "object"
-            ? (problem.detail as Record<string, unknown>)
-            : {};
+        const inner = errorDetail(problem.detail);
         const code = String(inner.code ?? "");
         setExecText(
           code === "DOM_PARITY_MISMATCH"
