@@ -44,9 +44,11 @@ test("sinker demo: staged portal approval fills the mock form, save stays disabl
   await expect(page.getByTestId("sinker-fields")).toContainText(
     "Attendance Date",
   );
+  // Every resolved field is revealed in DOM order (the fill animation is
+  // visible on stage, so the capture must show the completed form).
   await expect(
-    page.locator('[data-testid^="sinker-field-"][data-state="filled"]').last(),
-  ).toBeVisible();
+    page.locator('[data-testid^="sinker-field-"][data-state="filled"]'),
+  ).toHaveCount(6, { timeout: 15_000 });
   const summary = await page
     .getByTestId("sinker-fields-summary")
     .textContent();
@@ -119,6 +121,10 @@ test("sinker demo: staged portal approval fills the mock form, save stays disabl
   await expect(page.getByTestId("sinker-execute-result")).toContainText(
     "save_clicked: FALSE",
   );
+  await page.screenshot({
+    path: path.join(EVIDENCE, "sinker-drift-409.png"),
+    fullPage: true,
+  });
 
   // 8. The failed attempt is a visible FAILED outbox row and audit event.
   const afterDrift = await request.get(`${API}/api/v1/outbox`, {
@@ -157,7 +163,7 @@ test("sinker demo: staged portal approval fills the mock form, save stays disabl
     "save_clicked: FALSE",
   );
   await page.screenshot({
-    path: path.join(EVIDENCE, "sinker-drift.png"),
+    path: path.join(EVIDENCE, "sinker-recovery.png"),
     fullPage: true,
   });
 
