@@ -1,4 +1,4 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline test test-gibbon test-full web e2e e2e-agent e2e-sinker evidence first-run
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full web e2e e2e-agent e2e-sinker evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -123,6 +123,11 @@ e2e-agent:
 e2e-sinker:
 	mkdir -p evidence/g7
 	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/sinker-demo.spec.ts 2>&1 | tee ../evidence/g7/playwright-sinker.log'
+
+# M7.4 — measured cold-start proof: stops the stack, restarts it, runs the
+# read-only roster goal 20 times, writes evidence/g7/coldstart.{json,log}.
+coldstart:
+	bash scripts/coldstart_bench.sh
 
 # Regenerate the committed G6 proof bundle: screenshots, JSON counts, logs.
 evidence: e2e
