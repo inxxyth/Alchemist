@@ -1,5 +1,15 @@
 # MSOE × Gibbon — Runbook
 
+> **The default stage path is synthetic.** `make demo-fast` (or `make
+> offline`) needs no PHP/MySQL/Apache. The one-page stage instructions are
+> [`docs/STAGE-RUNBOOK.md`](docs/STAGE-RUNBOOK.md); the clean-machine path
+> is [`docs/first-run.md`](docs/first-run.md).
+>
+> **The commands below are the legacy Gibbon-profile notes** written for the
+> original Windows/Docker host. On the supported Fedora/Podman host use
+> `make demo-gibbon` and `podman ...` in place of `docker ...`; they are kept
+> for the Gibbon reference profile, not as the default demo.
+
 How to bring the stack up, move Gibbon data into the four institutional
 services, and exercise them. Read this before touching anything.
 
