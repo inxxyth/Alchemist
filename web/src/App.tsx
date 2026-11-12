@@ -4,6 +4,7 @@ import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthCon
 import { Layout } from "./components/Layout";
 import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
+import { Clinic } from "./pages/Clinic";
 import { Compliance } from "./pages/Compliance";
 import { Curriculum } from "./pages/Curriculum";
 import { Dashboard } from "./pages/Dashboard";
@@ -30,6 +31,14 @@ function Routing() {
             element={
               <RequirePermission permission="executive">
                 <Agent />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="clinic"
+            element={
+              <RequirePermission permission="clinic">
+                <Clinic />
               </RequirePermission>
             }
           />

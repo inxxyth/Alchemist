@@ -361,7 +361,9 @@ def test_9_step_budget_exceeded(seeded):
 def test_10_deadline_exceeded(seeded):
     class SlowPlanner(ScriptedPlanner):
         def first_plan(self, goal, catalogue, ctx=None):
-            time.sleep(0.08)
+            # The runtime clamps deadline_s to a 0.1 s floor; sleep past it so
+            # the deadline assertion is deterministic on fast machines.
+            time.sleep(0.2)
             return super().first_plan(goal, catalogue, ctx)
 
     run = _run("How many active students are in Grade 7?",

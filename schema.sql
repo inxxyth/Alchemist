@@ -469,3 +469,181 @@ BEGIN
             CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE'));
     END IF;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- Clinic (G7 amendment CLINIC-1, post-qualification)
+-- Medical data is school-owned; clinic tables are NOT in retention_sweep.py.
+-- ---------------------------------------------------------------------------
+ALTER TABLE consent_tokens
+    ADD COLUMN IF NOT EXISTS consent_given BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS clinic_student_profiles (
+    profile_id              BIGSERIAL PRIMARY KEY,
+    school_id               VARCHAR(64) NOT NULL DEFAULT 'default',
+    student_id              BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    allergies               JSONB NOT NULL DEFAULT '[]'::jsonb,
+    chronic_conditions      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    emergency_contact_name  VARCHAR(128),
+    emergency_contact_phone VARCHAR(32),
+    notes                   TEXT,
+    updated_by              VARCHAR(128),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS clinic_student_profiles_school_student_uidx
+    ON clinic_student_profiles (school_id, student_id);
+
+CREATE TABLE IF NOT EXISTS clinic_episodes (
+    episode_id                BIGSERIAL PRIMARY KEY,
+    school_id                 VARCHAR(64) NOT NULL DEFAULT 'default',
+    student_id                BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    opened_at                 TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    closed_at                 TIMESTAMPTZ,
+    opened_by                 VARCHAR(128) NOT NULL,
+    arrival_source            VARCHAR(32) NOT NULL DEFAULT 'walk_in',
+    presenting_complaint      VARCHAR(64) NOT NULL,
+    complaint_detail          TEXT,
+    triage_level              VARCHAR(16) NOT NULL DEFAULT 'routine',
+    temperature_c             NUMERIC(3,1),
+    observations              JSONB NOT NULL DEFAULT '{}'::jsonb,
+    disposition_recommendation JSONB NOT NULL DEFAULT '{}'::jsonb,
+    disposition_reason        TEXT,
+    attendance_effect         VARCHAR(24) NOT NULL DEFAULT 'none',
+    attendance_minutes        SMALLINT,
+    attendance_approval_id    VARCHAR(16),
+    notification_required     BOOLEAN NOT NULL DEFAULT FALSE,
+    notification_approval_id  VARCHAR(16),
+    outcome                   VARCHAR(32),
+    follow_up_due             DATE,
+    safeguarding_flag         BOOLEAN NOT NULL DEFAULT FALSE,
+    status                    VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+    incomplete_reason         TEXT,
+    episode_hash              VARCHAR(64),
+    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT clinic_episodes_arrival_check CHECK (
+        arrival_source IN ('walk_in','teacher_referral','self_referral','emergency')),
+    CONSTRAINT clinic_episodes_triage_check CHECK (
+        triage_level IN ('routine','urgent','emergency')),
+    CONSTRAINT clinic_episodes_temperature_check CHECK (
+        temperature_c IS NULL OR temperature_c BETWEEN 30.0 AND 45.0),
+    CONSTRAINT clinic_episodes_attendance_check CHECK (
+        attendance_effect IN ('none','medical_excused','partial_day','sent_home')),
+    CONSTRAINT clinic_episodes_outcome_check CHECK (
+        outcome IS NULL OR outcome IN ('returned_to_class','collected_by_parent',
+                                       'hospital','sent_home_alone','referred_external')),
+    CONSTRAINT clinic_episodes_status_check CHECK (
+        status IN ('OPEN','AWAITING_ATTENDANCE','AWAITING_NOTIFICATION',
+                   'CLOSED','INCOMPLETE'))
+);
+CREATE INDEX IF NOT EXISTS clinic_episodes_school_student_opened_idx
+    ON clinic_episodes (school_id, student_id, opened_at DESC);
+CREATE INDEX IF NOT EXISTS clinic_episodes_school_status_opened_idx
+    ON clinic_episodes (school_id, status, opened_at DESC);
+CREATE INDEX IF NOT EXISTS clinic_episodes_school_complaint_opened_idx
+    ON clinic_episodes (school_id, presenting_complaint, opened_at DESC);
+CREATE INDEX IF NOT EXISTS clinic_episodes_followup_due_idx
+    ON clinic_episodes (school_id, follow_up_due) WHERE follow_up_due IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS clinic_observations (
+    observation_id BIGSERIAL PRIMARY KEY,
+    school_id      VARCHAR(64) NOT NULL DEFAULT 'default',
+    episode_id     BIGINT NOT NULL REFERENCES clinic_episodes(episode_id) ON DELETE CASCADE,
+    student_id     BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    observed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    kind           VARCHAR(24) NOT NULL DEFAULT 'symptom',
+    code           VARCHAR(64) NOT NULL,
+    value_text     TEXT,
+    value_num      NUMERIC(8,2),
+    unit           VARCHAR(16),
+    recorded_by    VARCHAR(128) NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT clinic_observations_kind_check CHECK (
+        kind IN ('symptom','vital','note','injury','exposure'))
+);
+CREATE INDEX IF NOT EXISTS clinic_observations_school_student_idx
+    ON clinic_observations (school_id, student_id, observed_at DESC);
+CREATE INDEX IF NOT EXISTS clinic_observations_episode_idx
+    ON clinic_observations (school_id, episode_id, observed_at);
+
+CREATE TABLE IF NOT EXISTS clinic_actions (
+    clinic_action_id BIGSERIAL PRIMARY KEY,
+    school_id        VARCHAR(64) NOT NULL DEFAULT 'default',
+    episode_id       BIGINT NOT NULL REFERENCES clinic_episodes(episode_id) ON DELETE CASCADE,
+    student_id       BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    action_code      VARCHAR(32) NOT NULL,
+    status           VARCHAR(24) NOT NULL DEFAULT 'DONE',
+    detail           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    approval_id      VARCHAR(16),
+    acted_by         VARCHAR(128) NOT NULL,
+    acted_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT clinic_actions_code_check CHECK (
+        action_code IN ('rest','medication','first_aid','contact_parent',
+                        'send_home','return_to_class','refer_external',
+                        'emergency_response')),
+    CONSTRAINT clinic_actions_status_check CHECK (
+        status IN ('DONE','PENDING_APPROVAL','REFUSED','CANCELLED'))
+);
+CREATE INDEX IF NOT EXISTS clinic_actions_episode_idx
+    ON clinic_actions (school_id, episode_id, acted_at);
+CREATE INDEX IF NOT EXISTS clinic_actions_school_student_idx
+    ON clinic_actions (school_id, student_id, acted_at DESC);
+
+CREATE TABLE IF NOT EXISTS clinic_medications (
+    medication_id       BIGSERIAL PRIMARY KEY,
+    school_id           VARCHAR(64) NOT NULL DEFAULT 'default',
+    episode_id          BIGINT NOT NULL REFERENCES clinic_episodes(episode_id) ON DELETE CASCADE,
+    student_id          BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    medication_code     VARCHAR(64) NOT NULL,
+    medication_name     VARCHAR(128) NOT NULL,
+    dose                VARCHAR(64) NOT NULL,
+    route               VARCHAR(24) NOT NULL DEFAULT 'oral',
+    consent_token_hash  VARCHAR(64),
+    consent_policy_slug VARCHAR(128),
+    allergy_check       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status              VARCHAR(24) NOT NULL DEFAULT 'PENDING_APPROVAL',
+    refusal_code        VARCHAR(48),
+    refusal_reason      TEXT,
+    approval_id         VARCHAR(16),
+    administered_by     VARCHAR(128),
+    administered_at     TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT clinic_medications_route_check CHECK (
+        route IN ('oral','topical','inhaled','injected','nasal','other')),
+    CONSTRAINT clinic_medications_status_check CHECK (
+        status IN ('PENDING_APPROVAL','ADMINISTERED','REFUSED','REJECTED','CANCELLED'))
+);
+CREATE INDEX IF NOT EXISTS clinic_medications_school_student_idx
+    ON clinic_medications (school_id, student_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS clinic_medications_episode_idx
+    ON clinic_medications (school_id, episode_id, created_at);
+CREATE INDEX IF NOT EXISTS clinic_medications_school_status_idx
+    ON clinic_medications (school_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS clinic_followups (
+    followup_id   BIGSERIAL PRIMARY KEY,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    student_id    BIGINT REFERENCES students(student_id) ON DELETE CASCADE,
+    episode_id    BIGINT REFERENCES clinic_episodes(episode_id) ON DELETE SET NULL,
+    source        VARCHAR(24) NOT NULL DEFAULT 'manual',
+    reason_code   VARCHAR(64) NOT NULL,
+    reason        TEXT NOT NULL,
+    detail        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    owner         VARCHAR(64) NOT NULL DEFAULT 'wellbeing_team',
+    due_date      DATE NOT NULL,
+    status        VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+    completed_at  TIMESTAMPTZ,
+    completed_by  VARCHAR(128),
+    created_by    VARCHAR(128) NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT clinic_followups_source_check CHECK (
+        source IN ('manual','repeat_visit','outbreak','safeguarding',
+                   'incomplete_episode','medication','absence_correlation')),
+    CONSTRAINT clinic_followups_status_check CHECK (
+        status IN ('OPEN','DONE','CANCELLED'))
+);
+CREATE INDEX IF NOT EXISTS clinic_followups_school_status_due_idx
+    ON clinic_followups (school_id, status, due_date);
+CREATE UNIQUE INDEX IF NOT EXISTS clinic_followups_open_uidx
+    ON clinic_followups (school_id, COALESCE(student_id, 0), reason_code)
+    WHERE status = 'OPEN';

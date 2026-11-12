@@ -9,12 +9,42 @@ The default demo host is **synthetic** — `make demo-fast` needs no
 PHP/MySQL/Apache. **Gibbon v31** remains the reference full-stack host and is
 selectable with `make demo-gibbon`; both sit behind the same `HostAdapter`.
 
+## Clinic automation (CLINIC-1)
+
+The clinic is a **closed episode** system, not a message trigger:
+
+```text
+trigger → coded record → consent/allergy check → evidence
+        → human decision → outcome → attendance reconciliation → pattern
+```
+
+It covers five loops a messaging tool cannot:
+
+1. **Attendance reconciliation** — a clinic visit writes the attendance effect
+   through the approval gate instead of leaving the student “absent”.
+2. **Medication safety** — signed, unexpired parental consent plus an allergy
+   check. Missing/expired consent is a hard refusal; `force` cannot bypass it.
+3. **Pattern detection** — repeat visits, possible outbreak, safeguarding/
+   injury repetition, absence correlation and incomplete episodes.
+4. **Evidence** — hash-stamped clinic logbook and draft incident reports.
+5. **Grounded parent message** — coded episode facts, approval-gated, localized,
+   never a diagnosis.
+
+```bash
+make demo-fast
+make clinic-seed     # synthetic CLINIC-DEMO-* students only
+make e2e-clinic      # refusal -> consent -> approval -> attendance -> evidence
+```
+
+Open <http://127.0.0.1:8000/app/clinic>. Evidence:
+`evidence/clinic/clinic-result.json`; detail: [`docs/clinic.md`](docs/clinic.md).
+
 ## Stack
 
 | Service | Purpose |
 | --- | --- |
-| `msoe_api` | FastAPI app: compliance, curriculum, substitutes, executive, approvals, audit, graph, SIS status |
-| `msoe_postgres` | Canonical roster, approvals, outbox, audit |
+| `msoe_api` | FastAPI app: compliance, curriculum, substitutes, executive, clinic, approvals, audit, graph, SIS status |
+| `msoe_postgres` | Canonical roster, clinic episodes, approvals, outbox, audit |
 | `msoe_neo4j` | Graph-grounded policy and risk queries |
 | `gibbon_app` + `gibbon_db` | Reference SIS (PHP/Apache + MySQL) — optional `gibbon` profile |
 | `msoe_sync` | Unattended Gibbon roster sync — optional `gibbon` profile |
@@ -80,11 +110,12 @@ least-privilege database roles, DPA/DPIA notes, and the Gibbon GPLv3 boundary.
 ## Tests
 
 ```bash
-make test                 # default synthetic stack (211 tests)
-make test-full            # release gate: + Gibbon writeback/sync (224 tests)
-npm --prefix web test     # 33 Vitest cases
+make test                 # default synthetic stack (225 tests)
+make test-full            # release gate: + Gibbon writeback/sync (240 tests)
+npm --prefix web test     # 38 Vitest cases
 make e2e-agent            # Agent beat (trace, refusal, approval/curfew hold)
 make e2e-sinker           # split-screen portal, drift -> 409, recovery
+make e2e-clinic           # clinic refusal -> consent -> approval -> evidence
 make offline              # the offline/hotspot switch; asserts /health
 make coldstart            # 20 measured cold-start runs -> evidence/g7/
 make evidence             # full G6 browser E2E (needs `make demo-gibbon`)
@@ -100,6 +131,7 @@ demo stack when it finishes.
 - [`docs/QA-CHEAT-SHEET.md`](docs/QA-CHEAT-SHEET.md) — judge Q&A with proofs
 - [`docs/first-run.md`](docs/first-run.md) — clean-machine runbook
 - [`ALCHEMIST-PROOF-BOOK-v2.html`](ALCHEMIST-PROOF-BOOK-v2.html) — live trace, screenshots and the invariant gate
+- [`docs/clinic.md`](docs/clinic.md) — clinic episodes, safety gates and patterns
 - [`docs/architecture.md`](docs/architecture.md) — components, layers, adapter flow
 - [`docs/security.md`](docs/security.md) — hardening, privacy, licensing
 - [`docs/gibbon-sso.md`](docs/gibbon-sso.md) — SSO wire contract

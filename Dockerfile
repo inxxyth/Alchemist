@@ -7,7 +7,7 @@ COPY main.py llm_client.py sis_adapter.py gibbon_bridge.py start_msoe.py \
      roi_model.py build_knowledge_graph.py schema.sql \
      policy_pack.py validate_policy_pack.py graph_fallback.py \
      audit_log.py retention_sweep.py residency_check.py auth_gibbon.py \
-     action_outbox.py security.py approval_preflight.py \
+     action_outbox.py security.py approval_preflight.py clinic_service.py \
      attendance_policy.py family_inbox.py grade_integrity.py pii_guard.py \
      rubric_engine.py scan_triage.py curfew_guard.py substitute_ranking.py \
      probe_dashboard.py test_api.py test_gibbon_mapping.py test_gibbon_sso.py \
@@ -16,6 +16,8 @@ COPY main.py llm_client.py sis_adapter.py gibbon_bridge.py start_msoe.py \
 COPY client.manifest.yml ./client.manifest.yml
 # Operational sync loop (Phase G5) — one-shot and sidecar entrypoint.
 COPY scripts/gibbon/sync_loop.py ./scripts/gibbon/
+# CLINIC-1 — synthetic clinic demo seed (run inside the container).
+COPY scripts/seed_clinic_demo.py ./scripts/
 # Connector framework (Phase 2) — per-dialect field maps + registry.
 COPY connectors/ ./connectors/
 # Host-system write-back adapters (Phase G4).

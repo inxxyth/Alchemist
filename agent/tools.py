@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any, Callable, Literal, Optional
 
 import attendance_policy
+import clinic_service
 import curfew_guard
 import graph_fallback
 import pii_guard
@@ -42,6 +43,7 @@ RISK_TYPES = (
     "SEN_PASS_UNSYNCED",
     "ATTENDANCE_STAGE_ESCALATION",
 )
+POLICY_RISK_TYPES = RISK_TYPES + clinic_service.CLINIC_RISK_TYPES
 PORTAL_ACTIONS = {
     "adek_esis": "UPDATE_ATTENDANCE_EXCUSED",
     "adek_pass": "SYNC_SEN_TO_ESIS_PASS",
@@ -989,6 +991,197 @@ def portal_sink(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 
 # ---------------------------------------------------------------------------
+# Clinic tools — read-only safety/pattern checks + one propose tool
+# ---------------------------------------------------------------------------
+
+def _clinic_clause(risk_type: str, school_id: str) -> dict[str, Any]:
+    clause = policy_pack.clause_for_risk(school_id, risk_type)
+    return {
+        "risk_type": risk_type,
+        "policy_title": (clause or {}).get("policy_title"),
+        "clause_number": (clause or {}).get("clause_number"),
+        "heading": (clause or {}).get("heading"),
+        "source_file": (clause or {}).get("source_file"),
+    } if clause else {}
+
+
+def clinic_timeline(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    student_id = args.get("student_id")
+    days = max(1, min(int(args.get("days") or 30), 365))
+    limit = max(1, min(int(args.get("limit") or 50), 200))
+    rows = clinic_service.list_episodes(
+        ctx.school_id, student_id=(int(student_id) if student_id is not None else None),
+        limit=limit, include_student_name=False,
+    )
+    if not rows:
+        return _fail("NO_EVIDENCE", "No clinic episodes matched the timeline query")
+    evidence = [{
+        "kind": "clinic_episode",
+        "id": f"episode:{row['episode_id']}",
+        "student_id": int(row["student_id"]),
+        "episode_id": int(row["episode_id"]),
+        "status": row.get("status"),
+        "path": [f"Student:{row['student_id']}",
+                 f"ClinicEpisode:{row['episode_id']}"],
+    } for row in rows[:50]]
+    summary = (f"{len(rows)} clinic episode(s) found"
+               + (f" for student {int(student_id)}" if student_id is not None else "")
+               + ".")
+    compact_episodes = [{
+        "episode_id": int(row["episode_id"]),
+        "student_id": int(row["student_id"]),
+        "opened_at": row.get("opened_at"),
+        "presenting_complaint": row.get("presenting_complaint"),
+        "triage_level": row.get("triage_level"),
+        "status": row.get("status"),
+        "outcome": row.get("outcome"),
+        "attendance_effect": row.get("attendance_effect"),
+        "safeguarding_flag": bool(row.get("safeguarding_flag")),
+    } for row in rows[:50]]
+    return ToolResult(ok=True, observation={
+        "student_id": int(student_id) if student_id is not None else None,
+        "days": days,
+        "count": len(rows),
+        "episodes": compact_episodes,
+        "summary": summary,
+    }, evidence=evidence)
+
+
+def clinic_pattern_scan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    days = max(1, min(int(args.get("days") or 30), 365))
+    limit = max(1, min(int(args.get("limit") or 100), 200))
+    result = clinic_service.scan_patterns(ctx.school_id, days=days, limit=limit)
+    patterns = result.get("patterns") or []
+    if not patterns:
+        return _fail("NO_EVIDENCE", "No clinic patterns matched the requested window")
+    evidence: list[dict[str, Any]] = []
+    for pattern in patterns[:30]:
+        for item in pattern.get("evidence") or []:
+            evidence.append({**item, "kind": "clinic_pattern"})
+    top = result.get("top_pattern") or patterns[0]
+    summary = (f"{len(patterns)} clinic pattern(s): "
+               + ", ".join(f"{k}={v}" for k, v in result.get("counts", {}).items())
+               + f". Top: {top.get('title')} — {top.get('detail')}")
+    compact_keys = ("pattern_id", "kind", "severity", "title", "detail",
+                    "student_id", "episode_ids", "counts", "recommended_owner",
+                    "policy_risk_type", "notifiable_parent_message")
+    compact_top = ({k: top.get(k) for k in compact_keys} if top else None)
+    observation = {
+        "days": days,
+        "count": len(patterns),
+        "counts": result.get("counts") or {},
+        "patterns": [{k: p.get(k) for k in compact_keys}
+                     for p in patterns[:20]],
+        "top_pattern": compact_top,
+        "top_episode_id": result.get("top_episode_id"),
+        "top_notification_episode_id": result.get("top_notification_episode_id"),
+        "top_needs_followup": result.get("top_needs_followup"),
+        "top_student_id": result.get("top_student_id"),
+        "summary": summary,
+    }
+    return ToolResult(ok=True, observation=observation, evidence=evidence)
+
+
+def clinic_medication_check(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    student_id = int(args["student_id"])
+    code = str(args["medication_code"])
+    check = clinic_service.check_medication_safety(ctx.school_id, student_id, code)
+    evidence = [{
+        "kind": "clinic_medication_check",
+        "id": f"medication_check:{student_id}:{code}",
+        "student_id": student_id,
+        "medication_code": code,
+        "allowed": bool(check.get("allowed")),
+        "path": [
+            f"Student:{student_id}",
+            f"ClinicProfile:{check.get('profile_id') or student_id}",
+            f"Consent:{(check.get('consent') or {}).get('token_hash_prefix') or 'none'}",
+            f"Policy:{(check.get('policy_clause') or {}).get('clause_number') or 'none'}",
+        ],
+    }]
+    if not check.get("allowed"):
+        return ToolResult(
+            ok=False, observation=check, evidence=evidence,
+            refusal_code=str(check.get("refusal_code") or "NO_EVIDENCE"),
+            refusal_reason=str(check.get("reason") or "Medication check refused"),
+        )
+    return ToolResult(
+        ok=True,
+        observation={**check,
+                     "summary": (f"Medication {code} is allowed for student "
+                                 f"{student_id}: consent valid and no allergy conflict.")},
+        evidence=evidence,
+    )
+
+
+def clinic_notification_draft(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    episode_id = int(args["episode_id"])
+    try:
+        result = clinic_service.stage_parent_notification(
+            ctx.school_id, episode_id, actor=ctx.actor,
+            channel=str(args.get("channel") or "email"),
+            language=args.get("language"),
+            priority=args.get("priority"),
+            approval_store=ctx.services.approval_store,
+        )
+    except clinic_service.ClinicError as exc:
+        return _fail(exc.code, exc.message)
+    draft = result.get("draft") or {}
+    approval_id = result.get("approval_id")
+    evidence = [{
+        "kind": "clinic_notification_draft",
+        "id": f"approval:{approval_id}",
+        "approval_id": approval_id,
+        "episode_id": episode_id,
+        "student_id": draft.get("student_id"),
+        "path": [f"ClinicEpisode:{episode_id}",
+                 f"Student:{draft.get('student_id')}",
+                 f"Policy:{(draft.get('policy_clause') or {}).get('clause_number')}",
+                 f"Approval:{approval_id}"],
+    }]
+    return ToolResult(
+        ok=True,
+        observation={
+            "approval_id": approval_id,
+            "episode_id": episode_id,
+            "student_id": draft.get("student_id"),
+            "language": draft.get("language"),
+            "priority": draft.get("priority"),
+            "guardrails": _guardrails("Parent (clinic)", result.get("payload") or {}),
+            "summary": (f"Clinic parent notification staged as {approval_id} "
+                        f"for episode {episode_id}; nothing sent."),
+        },
+        evidence=evidence,
+        approval_id=approval_id,
+    )
+
+
+def clinic_evidence_pack(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    pack = clinic_service.evidence_pack(
+        ctx.school_id, since=args.get("since"), until=args.get("until"),
+        student_id=(int(args["student_id"]) if args.get("student_id") is not None else None),
+    )
+    counts = pack.get("counts") or {}
+    if not counts.get("episodes"):
+        return _fail("NO_EVIDENCE", "No clinic episodes matched the evidence window")
+    pack_hash = pack.get("pack_hash")
+    evidence = [{
+        "kind": "clinic_evidence_pack",
+        "id": f"evidence_pack:{pack_hash}",
+        "pack_hash": pack_hash,
+        "path": [f"EvidencePack:{pack_hash}"],
+    }]
+    return ToolResult(ok=True, observation={
+        "pack_hash": pack_hash,
+        "counts": counts,
+        "summary": (f"Clinic evidence pack {pack_hash} covers "
+                    f"{counts.get('episodes')} episode(s), "
+                    f"{counts.get('medication_administrations')} administration(s) and "
+                    f"{counts.get('patterns')} pattern(s)."),
+    }, evidence=evidence)
+
+
+# ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -1031,7 +1224,7 @@ TOOLS: dict[str, ToolSpec] = {
         params={
             "type": "object",
             "properties": {
-                "risk_type": {"type": "string", "enum": list(RISK_TYPES)},
+                "risk_type": {"type": "string", "enum": list(POLICY_RISK_TYPES)},
             },
             "required": ["risk_type"],
         },
@@ -1159,6 +1352,91 @@ TOOLS: dict[str, ToolSpec] = {
         effect="propose",
         idempotent=False,
         handler=portal_sink,
+    ),
+    "clinic.timeline": ToolSpec(
+        name="clinic.timeline",
+        summary="Read recent clinic episodes; IDs and coded facts only, never names or contact details.",
+        params={
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "days": {"type": "integer"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="clinic",
+        effect="read",
+        idempotent=True,
+        handler=clinic_timeline,
+    ),
+    "clinic.pattern_scan": ToolSpec(
+        name="clinic.pattern_scan",
+        summary="Surface repeat visits, possible outbreak, safeguarding and incomplete clinic episodes with evidence.",
+        params={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="clinic",
+        effect="read",
+        idempotent=True,
+        handler=clinic_pattern_scan,
+    ),
+    "clinic.medication_check": ToolSpec(
+        name="clinic.medication_check",
+        summary="Check consent and allergies before medication; refuses with NO_CONSENT/ALLERGY_CONFLICT.",
+        params={
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "medication_code": {"type": "string", "enum": sorted(clinic_service.MEDICATIONS)},
+                "dose": {"type": "string"},
+            },
+            "required": ["student_id", "medication_code"],
+        },
+        permission="clinic",
+        effect="read",
+        idempotent=True,
+        handler=clinic_medication_check,
+    ),
+    "clinic.notification_draft": ToolSpec(
+        name="clinic.notification_draft",
+        summary="Stage a parent notification from coded clinic episode facts as PENDING_HUMAN_APPROVAL.",
+        params={
+            "type": "object",
+            "properties": {
+                "episode_id": {"type": "integer"},
+                "channel": {"type": "string", "enum": ["email", "whatsapp"]},
+                "language": {"type": "string", "enum": ["en", "ar", "fr", "hi"]},
+                "priority": {"type": "string", "enum": ["ROUTINE", "URGENT_COMPLIANCE"]},
+            },
+            "required": ["episode_id"],
+        },
+        permission="clinic",
+        effect="propose",
+        idempotent=False,
+        handler=clinic_notification_draft,
+    ),
+    "clinic.evidence_pack": ToolSpec(
+        name="clinic.evidence_pack",
+        summary="Build a hash-stamped clinic evidence pack without writing or sending anything.",
+        params={
+            "type": "object",
+            "properties": {
+                "student_id": {"type": "integer"},
+                "since": {"type": "string"},
+                "until": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="clinic",
+        effect="read",
+        idempotent=True,
+        handler=clinic_evidence_pack,
     ),
 }
 

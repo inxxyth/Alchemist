@@ -10,7 +10,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import clinic_service
 import curfew_guard
+
+_CLINIC_LOCAL_ACTIONS = {
+    "CLINIC_ADMINISTER_MEDICATION",
+    "APPLY_CLINIC_ATTENDANCE_EFFECT",
+}
 
 
 def _check(code: str, ok: bool, severity: str, detail: str,
@@ -77,7 +83,49 @@ def build_readiness(record: dict[str, Any], adapter: Any,
     context: dict[str, Any] = {}
 
     target = adapter.target(action)
-    if target is None:
+    if action in _CLINIC_LOCAL_ACTIONS:
+        checks.append(_check(
+            "LOCAL_CLINIC_WRITE", True, "warning",
+            f"{action} is an approval-gated local clinic write; no host write.",
+            "clinic_service",
+        ))
+        if action == "CLINIC_ADMINISTER_MEDICATION":
+            try:
+                safety = clinic_service.check_medication_safety(
+                    str(payload.get("school_id") or record.get("school_id")
+                        or "default"),
+                    int(payload.get("student_id") or 0),
+                    str(payload.get("medication_code") or ""),
+                )
+            except Exception as exc:
+                safety = {"allowed": False,
+                          "refusal_code": "MEDICATION_CHECK_FAILED",
+                          "reason": f"Medication safety check failed: {type(exc).__name__}",
+                          "evidence": []}
+            context["clinic_medication"] = safety
+            if safety.get("allowed"):
+                checks.append(_check(
+                    "CLINIC_MEDICATION_SAFE", True, "warning",
+                    "Consent and allergy checks passed at approval time.",
+                    "clinic_service",
+                ))
+            else:
+                checks.append(_check(
+                    "CLINIC_MEDICATION_BLOCKED", False, "blocker",
+                    f"{safety.get('refusal_code')}: {safety.get('reason')}",
+                    "clinic_service",
+                ))
+        elif action == "APPLY_CLINIC_ATTENDANCE_EFFECT":
+            checks.append(_check(
+                "CLINIC_ATTENDANCE_EPISODE",
+                bool(payload.get("clinic_episode_id") or payload.get("episode_id")),
+                "blocker",
+                "Attendance effect is linked to a clinic episode."
+                if (payload.get("clinic_episode_id") or payload.get("episode_id"))
+                else "Attendance effect has no clinic episode id.",
+                "clinic_service",
+            ))
+    elif target is None:
         checks.append(_check(
             "SIMULATED_WRITE", True, "warning",
             f"No host writeback is registered for {action}; approval is logged only.",

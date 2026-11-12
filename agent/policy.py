@@ -29,6 +29,11 @@ REFUSAL_LOOP_DETECTED = "LOOP_DETECTED"
 REFUSAL_TOOL_FAILURE_BUDGET = "TOOL_FAILURE_BUDGET"
 REFUSAL_CROSS_SCHOOL_DENIED = "CROSS_SCHOOL_DENIED"
 REFUSAL_EVIDENCE_CONTRADICTED = "EVIDENCE_CONTRADICTED"
+REFUSAL_NO_CONSENT = "NO_CONSENT"
+REFUSAL_CONSENT_EXPIRED = "CONSENT_EXPIRED"
+REFUSAL_ALLERGY_CONFLICT = "ALLERGY_CONFLICT"
+REFUSAL_MEDICATION_UNKNOWN = "MEDICATION_UNKNOWN"
+REFUSAL_EPISODE_INCOMPLETE = "EPISODE_INCOMPLETE"
 REFUSAL_CODES = frozenset({
     REFUSAL_NO_EVIDENCE,
     REFUSAL_TOOL_UNKNOWN,
@@ -38,6 +43,11 @@ REFUSAL_CODES = frozenset({
     REFUSAL_TOOL_FAILURE_BUDGET,
     REFUSAL_CROSS_SCHOOL_DENIED,
     REFUSAL_EVIDENCE_CONTRADICTED,
+    REFUSAL_NO_CONSENT,
+    REFUSAL_CONSENT_EXPIRED,
+    REFUSAL_ALLERGY_CONFLICT,
+    REFUSAL_MEDICATION_UNKNOWN,
+    REFUSAL_EPISODE_INCOMPLETE,
 })
 
 # Identifier fields that make an evidence item citable.
@@ -72,6 +82,10 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
     "policy": frozenset({"policy_clause"}),
     "curriculum": frozenset({"rubric_evaluation", "policy_clause"}),
     "roi": frozenset({"roi_estimate"}),
+    "clinic": frozenset({"clinic_pattern", "clinic_episode",
+                         "clinic_evidence_pack", "policy_clause"}),
+    "clinic_medication": frozenset({"clinic_medication_check",
+                                    "clinic_episode", "policy_clause"}),
 }
 
 _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -79,6 +93,12 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                   "leave request", "teacher absence")),
     ("inclusion", ("inclusion", "sen", "iep", "students of determination",
                     "determination", "pass portal", "pass sync")),
+    ("clinic_medication", ("administer", "give medication", "medication safety",
+                           "can we give", "dose of", "paracetamol", "ibuprofen",
+                           "antihistamine", "salbutamol", "adrenaline", "insulin")),
+    ("clinic", ("clinic", "school nurse", "nurse", "sick bay", "medical room",
+                "clinic visit", "clinic episode", "medical episode", "repeat visit",
+                "outbreak", "allergy", "allergies")),
     ("vaccination", ("vaccination", "vaccinate", "immunisation",
                       "immunization", "immunity", "health record")),
     ("fees", ("fee", "fees", "payment", "overdue", "invoice", "bursar",

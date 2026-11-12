@@ -151,3 +151,21 @@ visible `REFUSED / <code>` banner, the verified evidence path, and the
 invariant gate. Its approval link is `/approvals#ACT-xxxxx`; the approvals page
 scrolls to and expands that row. The default demo manifest is synthetic;
 `fixtures/host/gibbon.manifest.yml` selects the full Gibbon profile.
+
+
+## Clinic episodes (CLINIC-1)
+
+`clinic_service.py` closes the clinic loop without a new service: a coded
+episode record, a medical profile, observations/actions/medications/follow-ups,
+and a hash-stamped evidence pack. Attendance effects and medication
+administration are approval-gated local side effects (`APPLY_CLINIC_ATTENDANCE_EFFECT`,
+`CLINIC_ADMINISTER_MEDICATION`) applied through `action_outbox` for replay
+safety. Parent messages reuse `SEND_PARENT_NOTIFICATION` and the existing
+curfew/preflight path; approved clinic messages are mirrored into the family
+inbox as `source_app="clinic"`.
+
+Medication safety is a hard gate: `check_medication_safety` requires a signed,
+unexpired `consent_tokens` row (`consent_given=TRUE`) and no allergy conflict.
+`execute_approval` re-checks at approval time and refuses even when
+`force=true`. `agent/` exposes five clinic read/propose tools; no clinic tool
+has `effect="write"`.

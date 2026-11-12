@@ -153,6 +153,60 @@ Emergency contact trees are tested quarterly and after any staffing change.
 - [ ] Transport compliance pack
 - [ ] Incident register with closed corrective actions
 
+## 11. Clinic Episode Management
+
+Every clinic attendance is recorded as a closed episode, not as a line in a
+free-text logbook. An episode records the student, arrival source, one coded
+presenting complaint, triage level, observations, actions, medication,
+notifications, attendance effect, outcome and follow-up.
+
+The episode remains open until the outcome, attendance effect and any required
+parent notification are settled by a named member of staff. An episode with a
+missing outcome is marked **incomplete** with a reason; it is never presented
+as complete. A clinic visit must reconcile with the attendance register through
+the approved workflow so that a student receiving care is not recorded absent
+without a recorded attendance effect.
+
+Where a follow-up is required, the episode records a due date and an owner.
+Repeat visits, incomplete episodes and absence patterns are surfaced for human
+review; they are not a diagnosis and do not trigger an automatic consequence.
+
+## 12. Medication Safety and Consent
+
+Medication may be administered only where a valid Medication Consent Form
+(MC-02) is on record and the student's allergy record has been checked. The
+consent record must be signed by the parent or guardian, must name the
+medication or an explicit all-medication scope, and must not be expired or
+declined.
+
+Every administration is recorded in the Medication Administration Record:
+student, medication, dose, route, date and time, the staff member who
+administered it, the consent record relied on, and the human approval that
+authorised it. Missing, expired or declined consent is a hard refusal. Allergy
+conflict is a hard refusal. A member of staff cannot override either refusal.
+
+## 13. Communicable Disease and Outbreak Control
+
+A cluster of students presenting with the same coded communicable symptom is
+surfaced as a **possible outbreak** for human review. The school's default
+threshold is five distinct students with the same coded complaint within seven
+days; the threshold may be tightened by the campus health lead.
+
+The pattern is evidence, not a diagnosis. The Lead Nurse and Principal decide
+whether to notify MoHAP or any other authority. Any notifiable condition is
+reported by a human within the statutory window; the system only records the
+decision and the evidence.
+
+## 14. Safeguarding and Injury Review
+
+Repeated injury presentations, an unexplained injury, or a staff-raised
+safeguarding concern are surfaced to the designated safeguarding lead for human
+review. The system does not investigate, accuse or decide that abuse occurred.
+
+The designated person records the outcome of the review. A safeguarding flag
+creates a follow-up due on the next school day and remains visible in the
+evidence pack. No external referral is made without a named human decision.
+
 ---
 
 *This document is a controlled artefact of the Mock School Operating Environment

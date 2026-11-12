@@ -813,7 +813,7 @@ hr.rule {
         <span class="brand-name">Alchemist</span>
         <span class="brand-tag">Proof Book · K-12 Automation</span>
       </div>
-      <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live engine runs · 07–10 Nov 2026 · v2</div>
+      <div class="stamp"><span class="stamp-dot" aria-hidden="true"></span> Live engine runs · 07–12 Nov 2026 · v2</div>
     </div>
 
     <p class="eyebrow">What this is</p>
@@ -825,12 +825,13 @@ hr.rule {
     </p>
 
     <div class="chip-row" style="margin-top:22px">
-      <span class="chip chip--plain">Engine: MSOE · 54 routes</span>
-      <span class="chip chip--plain">Tests: 250 collected · make test-full 224 PASS</span>
+      <span class="chip chip--plain">Engine: MSOE · 77 routes</span>
+      <span class="chip chip--plain">Tests: 264 collected · make test 225 PASS · make test-full 240 PASS</span>
       <span class="chip chip--plain">Graph: Neo4j + Python/SQL fallback</span>
       <span class="chip chip--plain">Host: synthetic stage · Gibbon profile selectable</span>
       <span class="chip chip--good">LLM: deterministic (offline) + OpenRouter on</span>
       <span class="chip chip--good">M7: split-screen sinker · drift 409 · offline · 20-run cold start</span>
+      <span class="chip chip--good">CLINIC-1: closed episodes · consent gate · patterns · evidence pack</span>
       <span class="chip chip--plain">Dataset: synthetic demo · 50 students</span>
     </div>
     <p class="tiny" style="margin-top:14px">Subsystems covered in this run: compliance audit · executive query · substitute dispatch · curriculum harmonize · approvals queue · ROI report. Layers per <code class="mono">docs/architecture.md</code>: API (<code class="mono">main.py</code>) → App (<code class="mono">sis_adapter.py · gibbon_bridge.py · roi_model.py · audit_log.py</code>) → Domain (<code class="mono">policy_pack.py</code>) → Infrastructure (<code class="mono">connectors/ · integrations/ · graph/LLM clients</code>).</p>
@@ -1250,6 +1251,94 @@ hr.rule {
       The executed-write capture remains the in-window M4 run in
       <code class="mono">evidence/g6/</code>. The portal beat is not
       curfew-gated and is green at any hour.
+    </p>
+  </div>
+</section>
+
+<!-- ============================= CLINIC ============================= -->
+<section class="band band--ink" id="clinic">
+  <div class="wrap">
+    <p class="eyebrow">CLINIC-1 · post-qualification · 12 Nov 2026</p>
+    <h2>Not a trigger. A record that thinks.</h2>
+    <p class="measure lede">
+      The clinic is the clearest example of the whole product shape: a coded
+      episode, a consent/allergy gate, an attendance consequence, a grounded
+      parent message, a closed outcome, and a pattern layer that surfaces what
+      no logbook can. The values below are from
+      <code class="mono">evidence/clinic/clinic-result.json</code>, captured by
+      <code class="mono">make e2e-clinic</code> with
+      <code class="mono">MSOE_LLM_EXTERNAL=off</code>.
+    </p>
+
+    <div class="m4-grid" style="margin-top:24px">
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--good">REFUSED / NO_CONSENT</span>
+          <span class="chip chip--plain">zero approvals · zero outbox</span>
+        </div>
+        <h3>The trust moment: medication is a hard gate</h3>
+        <ol class="m4-trace">
+          <li>Student <code class="mono">CLINIC-DEMO-003</code> has no signed medication consent.</li>
+          <li>Nurse stages paracetamol → <strong>REFUSED / NO_CONSENT</strong>; the medication row is <code class="mono">REFUSED</code>, the action row is <code class="mono">REFUSED</code>, and no <code class="mono">approval_actions</code> or <code class="mono">action_outbox</code> row exists.</li>
+          <li>Student <code class="mono">CLINIC-DEMO-002</code> has a valid seeded consent → medication stages as <code class="mono">ACT-10312</code>; a human approves it → the MAR row is <code class="mono">ADMINISTERED</code>.</li>
+          <li>A consent that expires between staging and approval is caught again at approval time; <code class="mono">force=true</code> cannot bypass it.</li>
+        </ol>
+        <p class="tiny">Proof: <code class="mono">clinic_service.check_medication_safety</code>, the hard gate in <code class="mono">main.execute_approval</code>, and <code class="mono">test_clinic.py::test_force_cannot_bypass_expired_consent</code>.</p>
+      </div>
+
+      <div class="card">
+        <h3>One episode, five closed loops</h3>
+        <ul class="m4-gate">
+          <li><span class="k">Episode</span><span class="v">#337 · CLINIC-DEMO-002 · urgent</span></li>
+          <li><span class="k">Medication</span><span class="v">ACT-10312 · approved · MAR 1</span></li>
+          <li><span class="k">Attendance</span><span class="v">ACT-10313 · attendance_logs = excused</span></li>
+          <li><span class="k">Parent message</span><span class="v">ACT-10314 · outbox executed · family inbox = clinic</span></li>
+          <li><span class="k">Outcome</span><span class="v">CLOSED · returned_to_class</span></li>
+          <li><span class="k">Episode hash</span><span class="v mono">9946eb41222a…</span></li>
+          <li><span class="k">Evidence pack</span><span class="v mono">3c433dc8634e…</span></li>
+          <li><span class="k">Pack counts</span><span class="v">3 episodes · 1 administration · 1 safeguarding flag · 2 patterns</span></li>
+        </ul>
+        <p class="tiny">The attendance write and medication administration are local side effects, but they still go through <code class="mono">approval_actions</code> → <code class="mono">action_outbox</code>. The parent message reuses <code class="mono">SEND_PARENT_NOTIFICATION</code> and the existing curfew/preflight path.</p>
+      </div>
+
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--hold">PATTERNS</span>
+          <span class="chip chip--plain">human review only</span>
+        </div>
+        <h3>What a logbook never tells you</h3>
+        <ul class="m4-gate">
+          <li><span class="k">possible_outbreak</span><span class="v">1 · 5 students with gastro / 7 days</span></li>
+          <li><span class="k">safeguarding_review</span><span class="v">1 · repeated injury / 60 days</span></li>
+          <li><span class="k">repeat_visit</span><span class="v">2 · 3+ visits / 30 days</span></li>
+          <li><span class="k">absence_correlation</span><span class="v">1 · clinic visits + unexcused absences</span></li>
+          <li><span class="k">incomplete_episode</span><span class="v">1 · open &gt; 24 hours</span></li>
+          <li><span class="k">medication_safety</span><span class="v">1 · refused medication</span></li>
+          <li><span class="k">overdue_followup</span><span class="v">1 · open past due date</span></li>
+        </ul>
+        <p class="tiny">No diagnosis, no automatic accusation. The agent surfaces the pattern and evidence; a human creates the follow-up and decides escalation. Proof: <code class="mono">clinic_service.scan_patterns</code>, <code class="mono">GET /api/v1/clinic/patterns</code>, <code class="mono">test_clinic.py</code>.</p>
+      </div>
+    </div>
+
+    <div class="m4-grid" style="margin-top:22px">
+      <div class="m4-shot">
+        <img src="evidence/clinic/clinic-refusal.png" alt="Clinic page: a staged paracetamol attempt for a student without consent returns REFUSED / NO_CONSENT; no approval row and no outbox row.">
+        <p class="tiny" style="margin-top:10px"><strong>The refusal.</strong> The page shows the refusal code and the evidence path; the medication row is <code class="mono">REFUSED</code>, and there is nothing for a human to approve.</p>
+      </div>
+      <div class="m4-shot">
+        <img src="evidence/clinic/clinic.png" alt="Clinic page: approved medication, attendance and parent message, a closed episode with a hash, the evidence pack, and the pattern panel showing repeat visits, a possible outbreak and safeguarding review.">
+        <p class="tiny" style="margin-top:10px"><strong>The closure.</strong> The same episode closes with an episode hash; the evidence pack carries its own SHA-256; the pattern panel shows repeat visits, the gastro cluster and repeated injury. Playwright: <code class="mono">web/e2e/clinic-demo.spec.ts</code>.</p>
+      </div>
+    </div>
+
+    <p class="tiny" style="margin-top:18px">
+      <strong>Why this matters commercially:</strong> the principal's demo was
+      “absent → message”. That is step 3 of 12. The clinic closes the record,
+      reconciles attendance without double entry, refuses unsafe medication,
+      and turns the visit stream into evidence and patterns. The same episode
+      model is the template for behaviour, admissions, fees, transport and
+      regulator reporting. Read <code class="mono">docs/clinic.md</code> and
+      <code class="mono">docs/clinic-demo.md</code>.
     </p>
   </div>
 </section>

@@ -50,6 +50,7 @@ from llm_client import (
     parse_grade_scope,
 )
 import audit_log
+import clinic_service
 import graph_fallback
 import roi_model
 import security
@@ -151,6 +152,7 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/audit/alef-liberator-export", "curriculum"),
     ("/api/v1/audit/log", "audit"),
     ("/api/v1/inclusion/", "compliance"),
+    ("/api/v1/clinic", "clinic"),
     ("/api/v1/families/", "compliance"),
     ("/api/v1/consent/issue", "compliance"),
     ("/api/v1/comms/whatsapp/archive-group", "compliance"),
@@ -511,6 +513,9 @@ def _startup() -> None:
     # Trace tables exist before the first demo request, so the measured
     # request path never pays for DDL.
     agent_trace.ensure_schema()
+    # Clinic tables are additive and idempotent; the UI can open an episode
+    # on the first request after `make demo-fast`.
+    clinic_service.ensure_schema()
     # Lightweight connectivity probe (NOT verify_connectivity — that can block).
     # M4: a missing Neo4j must not stop the API — the Python/SQL graph fallback
     # takes over and /health names it. An explicit MSOE_GRAPH_BACKEND=neo4j
@@ -1309,6 +1314,94 @@ class SinkerExecuteRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Clinic request models (post-qualification CLINIC-1)
+# ---------------------------------------------------------------------------
+
+class ClinicEpisodeOpenRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_id: int
+    arrival_source: str = "walk_in"
+    presenting_complaint: str
+    complaint_detail: Optional[str] = None
+    triage_level: str = "routine"
+    temperature_c: Optional[float] = None
+    observations: dict[str, Any] = Field(default_factory=dict)
+
+
+class ClinicObservationRequest(BaseModel):
+    school_id: Optional[str] = None
+    kind: str = "symptom"
+    code: str
+    value_text: Optional[str] = None
+    value_num: Optional[float] = None
+    unit: Optional[str] = None
+
+
+class ClinicActionRequest(BaseModel):
+    school_id: Optional[str] = None
+    action_code: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+    medication_code: Optional[str] = None
+    medication_name: Optional[str] = None
+    dose: Optional[str] = None
+    route: str = "oral"
+
+
+class ClinicAttendanceRequest(BaseModel):
+    school_id: Optional[str] = None
+    effect: str
+    minutes_present: Optional[int] = None
+    attendance_date: Optional[str] = None
+
+
+class ClinicNotifyRequest(BaseModel):
+    school_id: Optional[str] = None
+    channel: str = "email"
+    language: Optional[str] = None
+    priority: Optional[str] = None
+
+
+class ClinicCloseRequest(BaseModel):
+    school_id: Optional[str] = None
+    outcome: str
+    disposition_reason: Optional[str] = None
+    follow_up_due: Optional[str] = None
+    safeguarding_flag: bool = False
+
+
+class ClinicIncompleteRequest(BaseModel):
+    school_id: Optional[str] = None
+    reason: str
+
+
+class ClinicFollowupRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_id: Optional[int] = None
+    episode_id: Optional[int] = None
+    source: str = "manual"
+    reason_code: str = "CLINIC_FOLLOW_UP"
+    reason: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+    owner: str = "wellbeing_team"
+    due_date: str
+
+
+class ClinicProfileRequest(BaseModel):
+    school_id: Optional[str] = None
+    allergies: list[dict[str, Any]] = Field(default_factory=list)
+    chronic_conditions: list[dict[str, Any]] = Field(default_factory=list)
+    emergency_contact_name: Optional[str] = None
+    emergency_contact_phone: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ClinicConsentIssueRequest(BaseModel):
+    school_id: Optional[str] = None
+    medication_code: str
+    ttl_hours: int = 8760
+
+
+# ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
 
@@ -1572,6 +1665,48 @@ def _enrich_notification_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return enriched
 
 
+_CLINIC_LOCAL_TARGETS = {
+    "CLINIC_ADMINISTER_MEDICATION": "clinicMedication",
+    "APPLY_CLINIC_ATTENDANCE_EFFECT": "clinicAttendance",
+}
+
+
+def _dispatch_clinic_local(record: dict[str, Any],
+                           action_id: str) -> dict[str, Any]:
+    """Apply an approved clinic consequence locally, replay-safely."""
+    action = str(record.get("action") or "")
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id") or
+                             (record.get("payload") or {}).get("school_id") or "default"}
+    target = _CLINIC_LOCAL_TARGETS[action]
+    outbox_row = action_outbox_store.start(action_id, target, payload)
+    if outbox_row["status"] == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "simulated": False, "idempotent": True,
+                "outbox_id": outbox_row["id"]}
+    try:
+        if action == "CLINIC_ADMINISTER_MEDICATION":
+            result = clinic_service.apply_medication_administration(
+                payload, action_id)
+        else:
+            result = clinic_service.apply_attendance_effect(payload, action_id)
+    except Exception as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}")
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "attempts": failed["attempts"],
+        }
+    succeeded = action_outbox_store.succeed(outbox_row["id"], result)
+    return {**result, "failed": False, "simulated": False,
+            "outbox_id": succeeded["id"]}
+
+
 def _dispatch_side_effect(record: dict[str, Any],
                           action_id: str) -> dict[str, Any]:
     """Execute the approved side effect through the configured host adapter.
@@ -1582,6 +1717,8 @@ def _dispatch_side_effect(record: dict[str, Any],
     """
     action = record["action"]
     payload = record.get("payload") or {}
+    if action in _CLINIC_LOCAL_TARGETS:
+        return _dispatch_clinic_local(record, action_id)
     if action in {"SYNC_SEN_TO_ESIS_PASS", "UPDATE_ATTENDANCE_EXCUSED",
                   "SYNC_VERIFIED_GRADES"}:
         return _dispatch_dom_sinker(record, action_id)
@@ -1666,6 +1803,7 @@ def execute_approval(action_id: str, body: ApprovalDecision,
 
     if body.decision == "reject":
         resolved = approval_store.resolve(action_id, "REJECTED", None)
+        clinic_service.on_approval_resolved(action_id, "REJECTED", None)
         audit_log.record(
             audit_log.EVENT_APPROVAL,
             action=record["action"],
@@ -1685,6 +1823,38 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                              "note": body.note or "Rejected by human reviewer."},
             message=f"Action {action_id} rejected and logged. No write performed.",
         )
+
+    payload = record.get("payload") or {}
+    # Clinic medication safety is a hard gate: force cannot bypass it, and
+    # consent is re-checked at approval time (it may have expired since
+    # staging). This runs before the generic readiness block.
+    if record["action"] == "CLINIC_ADMINISTER_MEDICATION":
+        safety = clinic_service.check_medication_safety(
+            action_school,
+            int(payload.get("student_id") or 0),
+            str(payload.get("medication_code") or ""),
+        )
+        if not safety.get("allowed"):
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=record["action"],
+                outcome="BLOCKED",
+                actor=actor,
+                school_id=action_school,
+                detail={"action_id": action_id, "decision": "approve",
+                        "reviewer": body.reviewer,
+                        "api_school_id": caller_school,
+                        "refusal_code": safety.get("refusal_code")},
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "CLINIC_MEDICATION_REFUSED",
+                    "refusal_code": safety.get("refusal_code"),
+                    "message": safety.get("reason"),
+                    "evidence": safety.get("evidence", []),
+                },
+            )
 
     readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
     if not readiness["ready"] and not body.force:
@@ -1715,6 +1885,7 @@ def execute_approval(action_id: str, body: ApprovalDecision,
     if body.force:
         result["forced"] = True
     resolved = approval_store.resolve(action_id, "APPROVED", result)
+    clinic_service.on_approval_resolved(action_id, "APPROVED", result)
     side_effect_outcome = (
         "FAILED" if result.get("failed")
         else ("SIMULATED" if result.get("simulated") else "EXECUTED")
@@ -3275,8 +3446,10 @@ CREATE TABLE IF NOT EXISTS consent_tokens (
     consumed_at       TIMESTAMPTZ,
     signer_ip         VARCHAR(64),
     signer_user_agent VARCHAR(255),
+    consent_given     BOOLEAN NOT NULL DEFAULT FALSE,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE consent_tokens ADD COLUMN IF NOT EXISTS consent_given BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_consent_tokens_school ON consent_tokens (school_id, expires_at);
 """
 
@@ -3537,9 +3710,9 @@ def sign_consent_token(token: str, request: Request,
     with get_pg_cursor() as (cur, _conn):
         if not body.consent_given:
             cur.execute(
-                "UPDATE consent_tokens SET consumed_at=NOW(), signer_ip=%s, "
-                "signer_user_agent=%s WHERE token_hash=%s AND consumed_at IS NULL "
-                "RETURNING school_id, student_id, policy_slug",
+                "UPDATE consent_tokens SET consumed_at=NOW(), consent_given=FALSE, "
+                "signer_ip=%s, signer_user_agent=%s WHERE token_hash=%s "
+                "AND consumed_at IS NULL RETURNING school_id, student_id, policy_slug",
                 (signer_ip, user_agent, token_hash),
             )
             row = cur.fetchone()
@@ -3551,15 +3724,15 @@ def sign_consent_token(token: str, request: Request,
                 actor=body.signer_name or "parent", school_id=row[0],
                 detail={"token_hash_prefix": token_hash[:12],
                         "policy_slug": row[2], "student_id": row[1],
-                        "signer_ip": signer_ip},
+                        "consent_given": False, "signer_ip": signer_ip},
             )
             return {"status": "DECLINED", "school_id": row[0],
                     "policy_slug": row[2], "consumed": True}
         cur.execute(
-            "UPDATE consent_tokens SET consumed_at=NOW(), signer_ip=%s, "
-            "signer_user_agent=%s WHERE token_hash=%s AND consumed_at IS NULL "
-            "AND expires_at > NOW() RETURNING school_id, student_id, policy_slug, "
-            "expires_at, consumed_at",
+            "UPDATE consent_tokens SET consumed_at=NOW(), consent_given=TRUE, "
+            "signer_ip=%s, signer_user_agent=%s WHERE token_hash=%s "
+            "AND consumed_at IS NULL AND expires_at > NOW() RETURNING school_id, "
+            "student_id, policy_slug, expires_at, consumed_at",
             (signer_ip, user_agent, token_hash),
         )
         row = cur.fetchone()
@@ -3580,7 +3753,7 @@ def sign_consent_token(token: str, request: Request,
         actor=body.signer_name or "parent", school_id=row[0],
         detail={"token_hash_prefix": token_hash[:12],
                 "policy_slug": row[2], "student_id": row[1],
-                "signer_ip": signer_ip},
+                "consent_given": True, "signer_ip": signer_ip},
     )
     return {
         "status": "SIGNED",
@@ -3666,6 +3839,336 @@ def dispatch_family_digest(family_id: str, request: Request,
                 "redaction_count": digest["redaction_count"]},
     )
     return digest
+
+
+# ---------------------------------------------------------------------------
+# Clinic (CLINIC-1) — episodes, safety gates, patterns and evidence
+# ---------------------------------------------------------------------------
+
+def _clinic_actor(request: Request) -> str:
+    return str(getattr(request.state, "person_id", "") or "clinic")
+
+
+def _raise_clinic(exc: clinic_service.ClinicError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.as_detail())
+
+
+@app.get("/api/v1/clinic/catalog")
+def clinic_catalog(request: Request) -> dict[str, Any]:
+    return {"status": "OK", "school_id": _caller_school(request),
+            "catalog": clinic_service.catalog()}
+
+
+@app.get("/api/v1/clinic/students")
+def clinic_students(request: Request, query: Optional[str] = None,
+                    grade_level: Optional[int] = None,
+                    limit: int = 50) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = clinic_service.search_students(
+        school_id, query=query, grade_level=grade_level, limit=limit)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "students": rows}
+
+
+@app.get("/api/v1/clinic/students/{student_id}")
+def clinic_student_detail(student_id: int, request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        summary = clinic_service.student_health_summary(school_id, student_id)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "OK", "school_id": school_id, **summary}
+
+
+@app.put("/api/v1/clinic/students/{student_id}/profile")
+def clinic_profile_upsert(student_id: int, body: ClinicProfileRequest,
+                          request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "PUT /api/v1/clinic/students/{id}/profile")
+    try:
+        profile = clinic_service.upsert_profile(
+            school_id, student_id, actor=_clinic_actor(request),
+            allergies=body.allergies,
+            chronic_conditions=body.chronic_conditions,
+            emergency_contact_name=body.emergency_contact_name,
+            emergency_contact_phone=body.emergency_contact_phone,
+            notes=body.notes,
+        )
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "OK", "school_id": school_id, "profile": profile}
+
+
+@app.post("/api/v1/clinic/students/{student_id}/consents")
+def clinic_consent_issue(student_id: int, body: ClinicConsentIssueRequest,
+                         request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/students/{id}/consents")
+    _ensure_consent_schema()
+    try:
+        issued = clinic_service.issue_medication_consent(
+            school_id, student_id, medication_code=body.medication_code,
+            ttl_hours=body.ttl_hours, actor=_clinic_actor(request))
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "ISSUED", "school_id": school_id, **issued}
+
+
+@app.get("/api/v1/clinic/students/{student_id}/consents")
+def clinic_consent_list(student_id: int, request: Request,
+                        include_invalid: bool = True) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = clinic_service.list_medication_consents(
+        school_id, student_id, include_invalid=include_invalid)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "consents": rows}
+
+
+@app.post("/api/v1/clinic/episodes", status_code=201)
+def clinic_episode_open(body: ClinicEpisodeOpenRequest,
+                        request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes")
+    try:
+        episode = clinic_service.open_episode(
+            school_id, body.student_id,
+            opened_by=_clinic_actor(request),
+            arrival_source=body.arrival_source,
+            presenting_complaint=body.presenting_complaint,
+            triage_level=body.triage_level,
+            temperature_c=body.temperature_c,
+            complaint_detail=body.complaint_detail,
+            observations=body.observations,
+        )
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "OPENED", "school_id": school_id, "episode": episode}
+
+
+@app.get("/api/v1/clinic/episodes")
+def clinic_episode_list(request: Request,
+                        student_id: Optional[int] = None,
+                        status: Optional[str] = None,
+                        since: Optional[str] = None,
+                        until: Optional[str] = None,
+                        complaint: Optional[str] = None,
+                        limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = clinic_service.list_episodes(
+        school_id, student_id=student_id, status=status, since=since,
+        until=until, complaint=complaint, limit=limit, offset=offset,
+        include_student_name=True)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "episodes": rows}
+
+
+@app.get("/api/v1/clinic/episodes/{episode_id}")
+def clinic_episode_detail(episode_id: int, request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    episode = clinic_service.get_episode(school_id, episode_id)
+    if episode is None:
+        raise HTTPException(status_code=404,
+                            detail=f"Clinic episode {episode_id} not found")
+    return {"status": "OK", "school_id": school_id, "episode": episode}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/observations")
+def clinic_observation_add(episode_id: int, body: ClinicObservationRequest,
+                           request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes/{id}/observations")
+    try:
+        row = clinic_service.add_observation(
+            school_id, episode_id, recorded_by=_clinic_actor(request),
+            kind=body.kind, code=body.code, value_text=body.value_text,
+            value_num=body.value_num, unit=body.unit)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "RECORDED", "school_id": school_id, "observation": row}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/actions")
+def clinic_action_add(episode_id: int, body: ClinicActionRequest,
+                      request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes/{id}/actions")
+    try:
+        if body.action_code == "medication":
+            if not body.medication_code or not body.dose:
+                raise clinic_service.ClinicError(
+                    "ARGS_INVALID", "medication_code and dose are required",
+                    status_code=422)
+            result = clinic_service.stage_medication(
+                school_id, episode_id, actor=_clinic_actor(request),
+                medication_code=body.medication_code,
+                medication_name=body.medication_name, dose=body.dose,
+                route=body.route, approval_store=approval_store)
+            if not result.get("allowed"):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "CLINIC_MEDICATION_REFUSED",
+                        "refusal_code": result.get("refusal_code"),
+                        "message": result.get("reason"),
+                        "evidence": result.get("evidence", []),
+                        "medication": result.get("medication"),
+                    },
+                )
+            return {"status": "PENDING_HUMAN_APPROVAL",
+                    "school_id": school_id, **result}
+        row = clinic_service.add_action(
+            school_id, episode_id, acted_by=_clinic_actor(request),
+            action_code=body.action_code, detail=body.detail)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "RECORDED", "school_id": school_id, "action": row}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/attendance")
+def clinic_attendance_stage(episode_id: int, body: ClinicAttendanceRequest,
+                            request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes/{id}/attendance")
+    try:
+        result = clinic_service.stage_attendance_effect(
+            school_id, episode_id, actor=_clinic_actor(request),
+            effect=body.effect, minutes_present=body.minutes_present,
+            attendance_date=body.attendance_date, approval_store=approval_store)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "PENDING_HUMAN_APPROVAL", "school_id": school_id,
+            **result}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/notify")
+def clinic_notification_stage(episode_id: int, body: ClinicNotifyRequest,
+                              request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes/{id}/notify")
+    try:
+        result = clinic_service.stage_parent_notification(
+            school_id, episode_id, actor=_clinic_actor(request),
+            channel=body.channel, language=body.language,
+            priority=body.priority, approval_store=approval_store)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "PENDING_HUMAN_APPROVAL", "school_id": school_id,
+            **result}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/close")
+def clinic_episode_close(episode_id: int, body: ClinicCloseRequest,
+                         request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes/{id}/close")
+    try:
+        episode = clinic_service.close_episode(
+            school_id, episode_id, closed_by=_clinic_actor(request),
+            outcome=body.outcome, disposition_reason=body.disposition_reason,
+            follow_up_due=body.follow_up_due,
+            safeguarding_flag=body.safeguarding_flag)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "CLOSED", "school_id": school_id, "episode": episode}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/mark-incomplete")
+def clinic_episode_incomplete(episode_id: int, body: ClinicIncompleteRequest,
+                              request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/episodes/{id}/mark-incomplete")
+    try:
+        episode = clinic_service.mark_incomplete(
+            school_id, episode_id, actor=_clinic_actor(request),
+            reason=body.reason)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "INCOMPLETE", "school_id": school_id, "episode": episode}
+
+
+@app.post("/api/v1/clinic/episodes/{episode_id}/reopen")
+def clinic_episode_reopen(episode_id: int, request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        episode = clinic_service.reopen_episode(
+            school_id, episode_id, actor=_clinic_actor(request))
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "REOPENED", "school_id": school_id, "episode": episode}
+
+
+@app.get("/api/v1/clinic/patterns")
+def clinic_patterns(request: Request, days: int = 30,
+                    limit: int = 200) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    return clinic_service.scan_patterns(school_id, days=days, limit=limit)
+
+
+@app.get("/api/v1/clinic/followups")
+def clinic_followups(request: Request, status: str = "OPEN",
+                     limit: int = 100) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = clinic_service.list_followups(school_id, status=status, limit=limit)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "followups": rows}
+
+
+@app.post("/api/v1/clinic/followups", status_code=201)
+def clinic_followup_create(body: ClinicFollowupRequest,
+                           request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/clinic/followups")
+    try:
+        row = clinic_service.create_followup(
+            school_id, student_id=body.student_id, episode_id=body.episode_id,
+            source=body.source, reason_code=body.reason_code, reason=body.reason,
+            detail=body.detail, owner=body.owner, due_date=body.due_date,
+            created_by=_clinic_actor(request))
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "CREATED", "school_id": school_id, "followup": row}
+
+
+@app.post("/api/v1/clinic/followups/{followup_id}/complete")
+def clinic_followup_complete(followup_id: int, request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        row = clinic_service.complete_followup(
+            school_id, followup_id, actor=_clinic_actor(request))
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "DONE", "school_id": school_id, "followup": row}
+
+
+@app.get("/api/v1/clinic/evidence-pack")
+def clinic_evidence_pack(request: Request, since: Optional[str] = None,
+                         until: Optional[str] = None,
+                         student_id: Optional[int] = None) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    return clinic_service.evidence_pack(
+        school_id, since=since, until=until, student_id=student_id)
+
+
+@app.get("/api/v1/clinic/incidents/{episode_id}")
+def clinic_incident_report(episode_id: int, request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        report = clinic_service.incident_report(school_id, episode_id)
+    except clinic_service.ClinicError as exc:
+        _raise_clinic(exc)
+    return {"status": "DRAFT_ONLY", "school_id": school_id, **report}
+
+
+@app.get("/api/v1/clinic/mar")
+def clinic_mar(request: Request, since: Optional[str] = None,
+               until: Optional[str] = None,
+               student_id: Optional[int] = None,
+               limit: int = 500) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = clinic_service.medication_administration_record(
+        school_id, since=since, until=until, student_id=student_id, limit=limit)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "records": rows}
 
 
 # ---------------------------------------------------------------------------

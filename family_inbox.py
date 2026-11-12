@@ -44,7 +44,7 @@ PRIORITIES = (
 PRIORITY_RANK = {priority: index for index, priority in enumerate(PRIORITIES)}
 
 SUPPORTED_LANGUAGES = ("en", "ar", "fr", "hi")
-SOURCE_APPS = ("sis", "alef", "seesaw", "schoolvoice", "whatsapp", "other")
+SOURCE_APPS = ("sis", "alef", "seesaw", "schoolvoice", "whatsapp", "clinic", "other")
 
 _FAMILY_DDL = """
 ALTER TABLE students ADD COLUMN IF NOT EXISTS family_id VARCHAR(64);

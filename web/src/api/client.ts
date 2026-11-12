@@ -225,4 +225,113 @@ export const api = {
       "/api/v1/sinker/execute",
       { method: "POST", body: JSON.stringify(body) },
     ),
+
+  // Clinic (CLINIC-1)
+  clinicCatalog: () =>
+    request<import("./types").ClinicCatalogResponse>("/api/v1/clinic/catalog"),
+  signConsent: (token: string, consentGiven = true, signerName = "Parent") =>
+    request<Record<string, unknown>>(
+      `/api/v1/consent/${encodeURIComponent(token)}/sign`,
+      { method: "POST", body: JSON.stringify({ consent_given: consentGiven, signer_name: signerName }) },
+    ),
+  clinicStudents: (params: { query?: string; grade_level?: number; limit?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; students: import("./types").ClinicStudent[] }>(
+      `/api/v1/clinic/students${query(params)}`,
+    ),
+  clinicStudent: (studentId: number) =>
+    request<import("./types").ClinicStudentSummaryResponse>(
+      `/api/v1/clinic/students/${studentId}`,
+    ),
+  clinicProfileUpdate: (studentId: number, body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; profile: import("./types").ClinicProfile }>(
+      `/api/v1/clinic/students/${studentId}/profile`,
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+  clinicConsentIssue: (studentId: number, body: { medication_code: string; ttl_hours?: number }) =>
+    request<import("./types").ClinicIssueConsentResponse>(
+      `/api/v1/clinic/students/${studentId}/consents`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicConsents: (studentId: number, includeInvalid = true) =>
+    request<{ status: string; school_id: string; count: number; consents: import("./types").ClinicConsent[] }>(
+      `/api/v1/clinic/students/${studentId}/consents${query({ include_invalid: includeInvalid ? "true" : "false" })}`,
+    ),
+  clinicEpisodes: (params: { student_id?: number; status?: string; since?: string; until?: string; complaint?: string; limit?: number; offset?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; episodes: import("./types").ClinicEpisode[] }>(
+      `/api/v1/clinic/episodes${query(params)}`,
+    ),
+  clinicEpisode: (episodeId: number) =>
+    request<{ status: string; school_id: string; episode: import("./types").ClinicEpisode }>(
+      `/api/v1/clinic/episodes/${episodeId}`,
+    ),
+  clinicEpisodeOpen: (body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; episode: import("./types").ClinicEpisode }>(
+      "/api/v1/clinic/episodes",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicObservationAdd: (episodeId: number, body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; observation: import("./types").ClinicObservation }>(
+      `/api/v1/clinic/episodes/${episodeId}/observations`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicActionAdd: (episodeId: number, body: Record<string, unknown>) =>
+    request<Record<string, unknown>>(
+      `/api/v1/clinic/episodes/${episodeId}/actions`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicAttendanceStage: (episodeId: number, body: Record<string, unknown>) =>
+    request<Record<string, unknown>>(
+      `/api/v1/clinic/episodes/${episodeId}/attendance`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicNotifyStage: (episodeId: number, body: Record<string, unknown>) =>
+    request<Record<string, unknown>>(
+      `/api/v1/clinic/episodes/${episodeId}/notify`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicClose: (episodeId: number, body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; episode: import("./types").ClinicEpisode }>(
+      `/api/v1/clinic/episodes/${episodeId}/close`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicMarkIncomplete: (episodeId: number, reason: string) =>
+    request<{ status: string; school_id: string; episode: import("./types").ClinicEpisode }>(
+      `/api/v1/clinic/episodes/${episodeId}/mark-incomplete`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+  clinicReopen: (episodeId: number) =>
+    request<{ status: string; school_id: string; episode: import("./types").ClinicEpisode }>(
+      `/api/v1/clinic/episodes/${episodeId}/reopen`,
+      { method: "POST" },
+    ),
+  clinicPatterns: (params: { days?: number; limit?: number } = {}) =>
+    request<import("./types").ClinicPatternResponse>(
+      `/api/v1/clinic/patterns${query(params)}`,
+    ),
+  clinicFollowups: (params: { status?: string; limit?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; followups: import("./types").ClinicFollowup[] }>(
+      `/api/v1/clinic/followups${query(params)}`,
+    ),
+  clinicFollowupCreate: (body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; followup: import("./types").ClinicFollowup }>(
+      "/api/v1/clinic/followups",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  clinicFollowupComplete: (followupId: number) =>
+    request<{ status: string; school_id: string; followup: import("./types").ClinicFollowup }>(
+      `/api/v1/clinic/followups/${followupId}/complete`,
+      { method: "POST" },
+    ),
+  clinicEvidencePack: (params: { since?: string; until?: string; student_id?: number } = {}) =>
+    request<import("./types").ClinicEvidencePack>(
+      `/api/v1/clinic/evidence-pack${query(params)}`,
+    ),
+  clinicIncident: (episodeId: number) =>
+    request<import("./types").ClinicIncidentReport>(
+      `/api/v1/clinic/incidents/${episodeId}`,
+    ),
+  clinicMar: (params: { since?: string; until?: string; student_id?: number; limit?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; records: import("./types").ClinicMedication[] }>(
+      `/api/v1/clinic/mar${query(params)}`,
+    ),
 };

@@ -35,11 +35,13 @@ ALL_PERMISSIONS = (
     "approvals",
     "audit",
     "graph",
+    "clinic",
 )
 ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": ALL_PERMISSIONS,
     "principal": ALL_PERMISSIONS,
-    "compliance": ("dashboard", "compliance", "audit", "graph"),
+    "compliance": ("dashboard", "compliance", "clinic", "audit", "graph"),
+    "nurse": ("dashboard", "clinic"),
     "teacher": ("dashboard", "curriculum", "graph"),
     "service": ALL_PERMISSIONS,
 }
@@ -122,6 +124,8 @@ def normalize_role(role: Any) -> str:
         return "principal"
     if text in {"compliance", "compliance officer", "safeguarding", "safeguarding lead"}:
         return "compliance"
+    if text in {"nurse", "school nurse", "lead nurse", "health coordinator"}:
+        return "nurse"
     return DEFAULT_ROLE
 
 

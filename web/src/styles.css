@@ -1368,3 +1368,21 @@ tr:target {
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+
+/* Clinic (CLINIC-1) */
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.clinic-refusal {
+  border-left: 3px solid var(--critical, #b42318);
+}

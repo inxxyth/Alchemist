@@ -54,6 +54,35 @@ def _subject_from_goal(goal: str) -> str:
     return ""
 
 
+def _student_id_from_goal(goal: str) -> Optional[int]:
+    match = re.search(r"\bstudent\s+(?:id\s*)?#?(\d{1,8})\b", str(goal or ""),
+                      re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
+_CLINIC_MEDICATION_ALIASES = {
+    "paracetamol": "paracetamol",
+    "acetaminophen": "paracetamol",
+    "ibuprofen": "ibuprofen",
+    "antihistamine": "antihistamine",
+    "cetirizine": "antihistamine",
+    "loratadine": "antihistamine",
+    "salbutamol": "salbutamol",
+    "albuterol": "salbutamol",
+    "adrenaline": "adrenaline_autoinjector",
+    "epipen": "adrenaline_autoinjector",
+    "insulin": "insulin",
+}
+
+
+def _medication_from_goal(goal: str) -> Optional[str]:
+    text = str(goal or "").lower()
+    for alias in sorted(_CLINIC_MEDICATION_ALIASES, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(alias)}\b", text):
+            return _CLINIC_MEDICATION_ALIASES[alias]
+    return None
+
+
 def _plan_step(no: int, tool: str, args: dict[str, Any], why: str) -> dict[str, Any]:
     return {"step": no, "tool": tool, "args": args, "why": why}
 
@@ -135,7 +164,35 @@ class DeterministicPlanner:
                                     "Stage a parent notification for human approval."))
         return steps
 
+    def _clinic_plan(self) -> list[dict[str, Any]]:
+        return [
+            _plan_step(1, "clinic.pattern_scan", {"days": 30},
+                       "Measure repeat visits, outbreak clusters and incomplete episodes."),
+            _plan_step(2, "policy.lookup", {"risk_type": "CLINIC_REPEAT_VISIT"},
+                       "Resolve the governing clinic clause without a fallback."),
+            _plan_step(3, "clinic.notification_draft",
+                       {"episode_id": None, "channel": "email",
+                        "priority": "ROUTINE"},
+                       "Stage a grounded clinic follow-up for human approval."),
+        ]
+
+    def _clinic_medication_plan(self) -> list[dict[str, Any]]:
+        student_id = _student_id_from_goal(self.goal)
+        medication_code = _medication_from_goal(self.goal)
+        if student_id is None or not medication_code:
+            return []
+        return [
+            _plan_step(1, "clinic.medication_check",
+                       {"student_id": student_id,
+                        "medication_code": medication_code},
+                       "Check consent and allergies before any medication action."),
+        ]
+
     def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "clinic":
+            return self._clinic_plan()
+        if self.intent == "clinic_medication":
+            return self._clinic_medication_plan()
         if self.intent == "portal":
             return self._portal_plan()
         if self.intent == "attendance":
@@ -230,6 +287,20 @@ class DeterministicPlanner:
                 return str(value)
         return None
 
+    def _resolve_clinic_episode_id(self, history: list[dict[str, Any]]):
+        for item in reversed(history):
+            if item.get("tool") != "clinic.pattern_scan":
+                continue
+            observation = item.get("observation") or {}
+            value = observation.get("top_notification_episode_id")
+            if value is None:
+                return None
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+        return None
+
     def _compose_answer(self, history: list[dict[str, Any]]) -> str:
         parts: list[str] = []
         for item in history:
@@ -259,6 +330,16 @@ class DeterministicPlanner:
                     thought="No PostgreSQL student id to propose against.",
                 )
             args["student_id"] = student_id
+        if step["tool"] == "clinic.notification_draft":
+            episode_id = self._resolve_clinic_episode_id(history)
+            if episode_id is None:
+                return Decision(
+                    done=True,
+                    answer=self._compose_answer(history),
+                    thought=("No notifiable clinic episode; surfacing the "
+                             "pattern for human follow-up rather than messaging."),
+                )
+            args["episode_id"] = episode_id
         if step["tool"] == "portal.sink":
             # M7.0: only stage when the run actually observed a student and
             # their latest absence. Missing evidence is a refusal, never a
@@ -310,7 +391,7 @@ class LLMPlanner:
         if not self.permissions:
             return catalogue_for(frozenset(
                 {"dashboard", "compliance", "curriculum", "substitutes",
-                 "executive", "approvals", "audit", "graph"}
+                 "executive", "approvals", "audit", "graph", "clinic"}
             ))
         return catalogue_for(self.permissions)
 

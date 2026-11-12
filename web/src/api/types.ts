@@ -493,3 +493,285 @@ export interface SinkerExecuteResult {
   save_clicked?: boolean;
   [key: string]: unknown;
 }
+
+// ---------------------------------------------------------------------------
+// Clinic (CLINIC-1)
+// ---------------------------------------------------------------------------
+
+export interface ClinicCatalog {
+  arrival_sources: string[];
+  triage_levels: string[];
+  attendance_effects: string[];
+  outcomes: string[];
+  action_codes: string[];
+  episode_statuses: string[];
+  medication_routes: string[];
+  followup_sources: string[];
+  followup_owners: string[];
+  followup_reasons: string[];
+  complaints: { code: string; label: string }[];
+  outbreak_complaints: string[];
+  injury_complaints: string[];
+  medications: { code: string; label: string }[];
+  medication_consent_prefix: string;
+  medication_consent_any: string;
+  languages: string[];
+  pattern_kinds: string[];
+  thresholds: Record<string, number | string>;
+}
+
+export interface ClinicCatalogResponse {
+  status: string;
+  school_id: string;
+  catalog: ClinicCatalog;
+}
+
+export interface ClinicStudent {
+  student_id: number;
+  source_student_id?: string | null;
+  first_name: string;
+  last_name: string;
+  grade_level: number;
+  preferred_language?: string;
+  parent_full_name?: string;
+  parent_email?: string;
+  parent_email_present?: boolean;
+  vaccination_status?: string;
+  vaccination_expiry?: string | null;
+  is_active?: boolean;
+}
+
+export interface ClinicProfile {
+  profile_id?: number;
+  school_id?: string;
+  student_id: number;
+  allergies: Record<string, unknown>[];
+  chronic_conditions: Record<string, unknown>[];
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  notes?: string | null;
+}
+
+export interface ClinicConsent {
+  token_hash_prefix: string;
+  policy_slug: string;
+  expires_at?: string | null;
+  consumed_at?: string | null;
+  consent_given: boolean;
+  valid: boolean;
+}
+
+export interface ClinicCompletenessCheck {
+  code: string;
+  ok: boolean;
+  detail: string;
+  approval_status?: string | null;
+}
+
+export interface ClinicCompleteness {
+  checks: ClinicCompletenessCheck[];
+  missing: string[];
+  ready_to_close: boolean;
+  status: string;
+}
+
+export interface ClinicRecommendation {
+  recommended_action: string;
+  human_decision_required: boolean;
+  why: string[];
+  temperature_c?: number | null;
+  triage_level: string;
+  policy_clause?: Record<string, unknown>;
+}
+
+export interface ClinicEpisode {
+  episode_id: number;
+  school_id: string;
+  student_id: number;
+  opened_at: string;
+  closed_at?: string | null;
+  opened_by: string;
+  arrival_source: string;
+  presenting_complaint: string;
+  complaint_detail?: string | null;
+  triage_level: string;
+  temperature_c?: number | null;
+  attendance_effect: string;
+  attendance_minutes?: number | null;
+  attendance_approval_id?: string | null;
+  notification_required: boolean;
+  notification_approval_id?: string | null;
+  outcome?: string | null;
+  disposition_reason?: string | null;
+  follow_up_due?: string | null;
+  safeguarding_flag: boolean;
+  status: string;
+  incomplete_reason?: string | null;
+  episode_hash?: string | null;
+  student?: ClinicStudent;
+  first_name?: string;
+  last_name?: string;
+  grade_level?: number;
+  observations?: ClinicObservation[];
+  actions?: ClinicAction[];
+  medications?: ClinicMedication[];
+  followups?: ClinicFollowup[];
+  approvals?: Record<string, unknown>;
+  completeness?: ClinicCompleteness;
+  recommendation?: ClinicRecommendation;
+  already_closed?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ClinicObservation {
+  observation_id: number;
+  episode_id: number;
+  student_id: number;
+  observed_at: string;
+  kind: string;
+  code: string;
+  value_text?: string | null;
+  value_num?: number | null;
+  unit?: string | null;
+  recorded_by: string;
+}
+
+export interface ClinicAction {
+  clinic_action_id: number;
+  episode_id: number;
+  student_id: number;
+  action_code: string;
+  status: string;
+  detail?: Record<string, unknown>;
+  approval_id?: string | null;
+  acted_by: string;
+  acted_at: string;
+}
+
+export interface ClinicMedication {
+  medication_id: number;
+  episode_id: number;
+  student_id: number;
+  medication_code: string;
+  medication_name: string;
+  dose: string;
+  route: string;
+  status: string;
+  consent_policy_slug?: string | null;
+  refusal_code?: string | null;
+  refusal_reason?: string | null;
+  approval_id?: string | null;
+  administered_by?: string | null;
+  administered_at?: string | null;
+  created_at?: string;
+}
+
+export interface ClinicPattern {
+  pattern_id: string;
+  kind: string;
+  severity: "critical" | "warning" | "info" | string;
+  title: string;
+  detail: string;
+  student_id?: number | null;
+  episode_ids: number[];
+  counts: Record<string, unknown>;
+  recommended_owner: string;
+  policy_risk_type: string;
+  policy_clause?: Record<string, unknown>;
+  notifiable_parent_message: boolean;
+  evidence?: Record<string, unknown>[];
+}
+
+export interface ClinicPatternResponse {
+  status: string;
+  generated_at: string;
+  window: Record<string, unknown>;
+  thresholds: Record<string, unknown>;
+  patterns: ClinicPattern[];
+  counts: Record<string, number>;
+  top_pattern?: ClinicPattern | null;
+  top_episode_id?: number | null;
+  top_notification_episode_id?: number | null;
+  top_needs_followup: boolean;
+  top_student_id?: number | null;
+}
+
+export interface ClinicFollowup {
+  followup_id: number;
+  school_id: string;
+  student_id?: number | null;
+  episode_id?: number | null;
+  source: string;
+  reason_code: string;
+  reason: string;
+  detail?: Record<string, unknown>;
+  owner: string;
+  due_date: string;
+  status: string;
+  completed_at?: string | null;
+  completed_by?: string | null;
+  created_by: string;
+  idempotent?: boolean;
+}
+
+export interface ClinicEvidencePack {
+  status?: string;
+  school_id: string;
+  window: Record<string, unknown>;
+  episodes: ClinicEpisode[];
+  observations: ClinicObservation[];
+  actions: ClinicAction[];
+  medications: ClinicMedication[];
+  followups: ClinicFollowup[];
+  patterns: ClinicPattern[];
+  incident_drafts: Record<string, unknown>[];
+  policy_citations: Record<string, unknown>[];
+  counts: Record<string, number>;
+  pack_hash: string;
+  generated_at: string;
+}
+
+export interface ClinicIncidentReport {
+  status: string;
+  school_id: string;
+  incident_ref: string;
+  draft_only: boolean;
+  human_review_required: boolean;
+  hash: string;
+  [key: string]: unknown;
+}
+
+export interface ClinicMedicationCheck {
+  allowed: boolean;
+  refusal_code?: string | null;
+  reason?: string;
+  evidence?: Record<string, unknown>[];
+  consent?: Record<string, unknown> | null;
+  allergies?: Record<string, unknown>[];
+  policy_clause?: Record<string, unknown> | null;
+  profile_id?: number | null;
+}
+
+export interface ClinicStudentSummaryResponse {
+  status: string;
+  school_id: string;
+  student: ClinicStudent;
+  profile: ClinicProfile;
+  consents: ClinicConsent[];
+  recent_episodes: ClinicEpisode[];
+  recent_visit_count_30d: number;
+  vaccination: Record<string, unknown>;
+  open_followups: ClinicFollowup[];
+}
+
+export interface ClinicIssueConsentResponse {
+  status: string;
+  school_id: string;
+  student_id: number;
+  token: string;
+  token_hash_prefix: string;
+  policy_slug: string;
+  expires_at: string;
+  consent_url: string;
+  single_use: boolean;
+}

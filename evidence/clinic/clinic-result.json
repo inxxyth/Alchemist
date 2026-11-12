@@ -1,0 +1,35 @@
+{
+  "verified_at": "2026-11-12T05:56:58.284Z",
+  "student_no_consent": 12346,
+  "refusal_code": "REFUSED / NO_CONSENT",
+  "student_with_consent": 12345,
+  "medication_approval_id": "ACT-10312",
+  "attendance_approval_id": "ACT-10313",
+  "notification_approval_id": "ACT-10314",
+  "episode_id": 337,
+  "episode_status": "CLOSED",
+  "episode_hash": "9946eb41222aa7760b14d00030e1d1c3b5e5eda7bf73e4b73ad6169bf96ad722",
+  "pack_hash": "3c433dc8634e75cd214c651587cd03fedbce1f52c59be02869a821992a4bfbb9",
+  "pack_counts": {
+    "episodes": 3,
+    "closed": 3,
+    "incomplete": 0,
+    "open": 0,
+    "medication_administrations": 1,
+    "medication_refusals": 0,
+    "safeguarding_flags": 1,
+    "followups_open": 0,
+    "patterns": 2
+  },
+  "mar_count": 1,
+  "pattern_counts": {
+    "possible_outbreak": 1,
+    "safeguarding_review": 1,
+    "repeat_visit": 2,
+    "absence_correlation": 1,
+    "incomplete_episode": 1,
+    "medication_safety": 1,
+    "overdue_followup": 1
+  },
+  "offline": "MSOE_LLM_EXTERNAL=off"
+}

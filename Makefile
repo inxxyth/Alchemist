@@ -1,4 +1,4 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full web e2e e2e-agent e2e-sinker evidence first-run
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full web e2e e2e-agent e2e-sinker e2e-clinic clinic-seed evidence first-run
 
 COMPOSE ?= podman compose
 
@@ -79,7 +79,7 @@ test:
 	python3 -u test_query_scope.py
 	python3 -u test_security.py
 	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
-	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py test_offline_mode.py
+	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py test_offline_mode.py test_clinic.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
 
 # Live Gibbon writeback + sync integration. Requires the Gibbon profile and
@@ -123,6 +123,17 @@ e2e-agent:
 e2e-sinker:
 	mkdir -p evidence/g7
 	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/sinker-demo.spec.ts 2>&1 | tee ../evidence/g7/playwright-sinker.log'
+
+# CLINIC-1 — synthetic clinic demo data. Runs inside the API container so
+# it uses the same Postgres credentials as the service.
+clinic-seed:
+	podman exec msoe_api python scripts/seed_clinic_demo.py --school-id default --reset
+
+# CLINIC-1 browser demo: real episode -> refusal -> consent -> approvals ->
+# attendance -> evidence -> patterns. Requires `make demo-fast` first.
+e2e-clinic:
+	mkdir -p evidence/clinic
+	bash -c 'set -Eeuo pipefail; $(MAKE) clinic-seed; cd web && timeout 600 npx playwright test e2e/clinic-demo.spec.ts 2>&1 | tee ../evidence/clinic/playwright-clinic.log'
 
 # M7.4 — measured cold-start proof: stops the stack, restarts it, runs the
 # read-only roster goal 20 times, writes evidence/g7/coldstart.{json,log}.

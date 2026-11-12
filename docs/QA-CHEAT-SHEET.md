@@ -107,6 +107,42 @@ direct sinker route is itself gated behind that row; inside an agent run a
 algebra (`agent/policy.py`), `test_agent_run.py` #3/#9, the sinker
 `APPROVAL_REQUIRED` tests, `action_outbox`.
 
+## "What does the clinic actually do that a messaging tool doesn't?"
+
+It closes a **clinic episode**, not a trigger. The episode records the coded
+complaint, triage, observations, actions, medication, consent, attendance
+effect, outcome and follow-up. A 40-minute clinic visit is reconciled into
+`attendance_logs` through the approval gate instead of being double-entered as
+“absent”; medication is checked against the student's allergy profile and a
+signed, unexpired consent token; the parent message is built from coded episode
+facts; and the closed episode feeds repeat-visit, outbreak, safeguarding,
+absence-correlation and incomplete-episode patterns. *Proof:*
+`clinic_service.py`, `test_clinic.py`, `web/e2e/clinic-demo.spec.ts`,
+`docs/clinic.md`.
+
+## "What stops a medication being given without consent?"
+
+A hard gate, not a warning. `check_medication_safety` refuses when there is no
+signed consent (`NO_CONSENT`), the consent expired (`CONSENT_EXPIRED`), a
+declined token exists, or an allergy conflicts (`ALLERGY_CONFLICT`). The check
+runs before staging and again inside `execute_approval`; `force=true` cannot
+bypass it, and a refused attempt creates no `approval_actions` or
+`action_outbox` row. *Proof:* `test_clinic.py::test_medication_without_consent_refused`,
+`test_force_cannot_bypass_expired_consent`, `test_alias_allergy_conflict_refused`;
+the refusal capture is `evidence/clinic/clinic-refusal.png`.
+
+## "Is the clinic demo real, or a UI mock?"
+
+It is the real `clinic_service` + approval + outbox path on the synthetic stage.
+`make e2e-clinic` seeds synthetic `CLINIC-DEMO-*` students, refuses medication
+for one, signs consent and approves medication for another, reconciles
+attendance, sends the parent message through the real approval path, closes the
+episode with a SHA-256 hash, builds the evidence pack, and shows the pattern
+panel. *Proof:* `evidence/clinic/clinic-result.json` records the refusal
+`REFUSED / NO_CONSENT`, approvals `ACT-10312`/`ACT-10313`/`ACT-10314`, episode
+hash `9946eb41222a…`, pack hash `3c433dc8634e…`, MAR count 1 and the pattern
+counts.
+
 ## "What about messaging parents late at night?"
 
 The UAE quiet-hours gate is enforced: routine parent messages inside
@@ -146,12 +182,14 @@ number in the deck is sourced to a repo file.
 
 ## "How much of this is tested, and how do I check?"
 
-- `make test` — **211 tests green on the default offline/synthetic stack**
-  (96 host unittest + 101 pytest + 14 live API), 2026-11-10.
-- `python3 -m pytest --collect-only -q` — **250 collected** across the suite.
-- `npm --prefix web test` — **33 vitest** cases.
-- Playwright: `make e2e-agent` (trace → refusal → approval/curfew hold) and
-  `make e2e-sinker` (staged portal → 6/6 fields → drift 409 → recovery).
+- `make test` — **225 tests green on the default offline/synthetic stack**
+  (96 host unittest + 115 pytest + 14 live API), 2026-11-12.
+- `python3 -m pytest --collect-only -q` — **264 collected** across the suite.
+- `npm --prefix web test` — **38 vitest** cases.
+- Playwright: `make e2e-agent` (trace → refusal → approval/curfew hold),
+  `make e2e-sinker` (staged portal → 6/6 fields → drift 409 → recovery) and
+  `make e2e-clinic` (refusal → consent → approval → attendance → evidence →
+  patterns).
 - `bash scripts/coldstart_bench.sh` — 20 measured runs; min 52.9 ms, median
   56.7 ms, max 81.7 ms, 0 LLM calls (`evidence/g7/coldstart.json`).
 - Evidence bundle: `evidence/g6/` (M4 agent proof) and `evidence/g7/`

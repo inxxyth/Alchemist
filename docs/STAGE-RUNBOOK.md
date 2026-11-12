@@ -129,8 +129,38 @@ recovers when the portal is restored. It never saved."*
 | Stack boot from stopped: 26.6 s (reported separately; start before you present) | same file, `stack_start.ready_ms` |
 | Hero run measured 188 ms in the browser | `evidence/g7/agent-curfew-blocked.json` (`measured_elapsed_ms`); E2E gate is <300 ms |
 | Portal drift → `409 DOM_PARITY_MISMATCH`, recovery → `VERIFIED`, `save_clicked: false` | `evidence/g7/sinker-result.json`, `sinker-drift.png` |
-| `make test` → 211 tests green offline | `.scratch/PROGRESS.md`, `.scratch/BRIEF.md` |
+| `make test` → 225 tests green offline; `make test-full` → 240 | `IMPLEMENTATION-LEDGER.md`, this runbook |
 | Offline mode is derived, not asserted: no egress with trapped transports | `test_offline_mode.py`, `/health.offline` |
 
 Never quote a number you did not measure. If asked for one you do not have,
 say "I don't have that measurement" — that is the same rule the agent follows.
+
+
+## Clinic demo (CLINIC-1)
+
+```bash
+make demo-fast
+make clinic-seed
+make e2e-clinic
+```
+
+The seed is synthetic (`CLINIC-DEMO-*`). Open `/app/clinic`. The trust beat is
+medication refusal without consent, followed by a signed consent and the real
+approval path.
+
+Expected flow:
+
+1. `CLINIC-DEMO-003` + paracetamol → visible `REFUSED / NO_CONSENT`; zero
+   approval rows and zero outbox rows for that episode.
+2. `CLINIC-DEMO-002` (valid seeded consent) + paracetamol → approval staged;
+   approve it → MAR row `ADMINISTERED`.
+3. Stage `medical_excused` → approve → `attendance_logs.status = 'excused'`.
+4. Stage the parent message (urgent episode) → approve → outbox success and a
+   `family_inbox` event with `source_app = clinic`.
+5. Close the episode → `CLOSED` with a 64-character `episode_hash`; build the
+   evidence pack → 64-character `pack_hash`.
+6. Patterns panel shows repeat visits, possible outbreak, safeguarding review,
+   incomplete episode and overdue follow-up.
+
+Evidence: `evidence/clinic/clinic-result.json` (real approval ids, hashes,
+pattern counts), `clinic.png`, `clinic-refusal.png`.

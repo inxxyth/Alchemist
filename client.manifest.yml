@@ -48,6 +48,8 @@ host:
     "System Administrator": "admin"
     "Head Teacher": "principal"
     "Safeguarding Lead": "compliance"
+    "School Nurse": "nurse"
+    "Lead Nurse": "nurse"
   theme:
     primary: "#2a78d6"
     mode: "synthetic"

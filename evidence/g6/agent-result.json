@@ -1,18 +1,19 @@
 {
-  "verified_at": "2026-11-09T14:37:21.632Z",
-  "hero_run_id": "e0f13308d7ee4c8081caffc5",
+  "verified_at": "2026-11-12T05:57:03.485Z",
+  "hero_run_id": "7a1c9de807cc433e8dcbf4a3",
   "hero_status": "AWAITING_HUMAN",
-  "measured_elapsed_ms": 285.80000000074506,
-  "first_hero_elapsed_ms": 258.19999999925494,
+  "measured_elapsed_ms": 164.20000000018626,
+  "first_hero_elapsed_ms": 182.29999999981374,
   "offline": "MSOE_LLM_EXTERNAL=off",
   "refusal": {
     "goal": "What is our carbon footprint?",
     "status": "REFUSED",
     "code": "NO_EVIDENCE"
   },
-  "approval_id": "ACT-08137",
+  "approval_id": "ACT-10316",
+  "curfew_blocked": false,
   "audit": {
-    "approval_entry_id": 3447,
-    "side_effect_entry_id": 3448
+    "approval_entry_id": 5707,
+    "side_effect_entry_id": 5708
   }
 }
