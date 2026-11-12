@@ -60,6 +60,18 @@ def _student_id_from_goal(goal: str) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
+def _submission_id_from_goal(goal: str) -> Optional[int]:
+    match = re.search(r"\bsubmission\s+(?:id\s*)?#?(\d{1,8})\b",
+                      str(goal or ""), re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
+def _assessment_id_from_goal(goal: str) -> Optional[int]:
+    match = re.search(r"\bassessment\s+(?:id\s*)?#?(\d{1,8})\b",
+                      str(goal or ""), re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
 _CLINIC_MEDICATION_ALIASES = {
     "paracetamol": "paracetamol",
     "acetaminophen": "paracetamol",
@@ -164,6 +176,30 @@ class DeterministicPlanner:
                                     "Stage a parent notification for human approval."))
         return steps
 
+    def _grading_plan(self) -> list[dict[str, Any]]:
+        text = str(self.goal or "").lower()
+        assessment_id = _assessment_id_from_goal(self.goal)
+        if "rubric" in text and ("gap" in text or "weak" in text):
+            args: dict[str, Any] = {}
+            if assessment_id is not None:
+                args["assessment_id"] = assessment_id
+            return [_plan_step(1, "grading.rubric_gap_scan", args,
+                               "Find rubric criteria with weak evidence coverage.")]
+        if any(term in text for term in ("analytics", "distribution",
+                                         "difficulty", "review rate")):
+            args = {}
+            if assessment_id is not None:
+                args["assessment_id"] = assessment_id
+            return [_plan_step(1, "grading.analytics", args,
+                               "Summarise the assessment distribution and review rate.")]
+        submission_id = _submission_id_from_goal(self.goal)
+        if submission_id is not None:
+            return [_plan_step(1, "grading.submission_summary",
+                               {"submission_id": submission_id},
+                               "Show per-question grading evidence for one submission.")]
+        return [_plan_step(1, "grading.queue_scan", {"limit": 20},
+                           "List the grading submissions that need moderation.")]
+
     def _clinic_plan(self) -> list[dict[str, Any]]:
         return [
             _plan_step(1, "clinic.pattern_scan", {"days": 30},
@@ -189,6 +225,8 @@ class DeterministicPlanner:
         ]
 
     def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "grading":
+            return self._grading_plan()
         if self.intent == "clinic":
             return self._clinic_plan()
         if self.intent == "clinic_medication":
@@ -391,7 +429,8 @@ class LLMPlanner:
         if not self.permissions:
             return catalogue_for(frozenset(
                 {"dashboard", "compliance", "curriculum", "substitutes",
-                 "executive", "approvals", "audit", "graph", "clinic"}
+                 "executive", "approvals", "audit", "graph", "clinic",
+                 "curriculum"}
             ))
         return catalogue_for(self.permissions)
 

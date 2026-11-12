@@ -39,12 +39,37 @@ make e2e-clinic      # refusal -> consent -> approval -> attendance -> evidence
 Open <http://127.0.0.1:8000/app/clinic>. Evidence:
 `evidence/clinic/clinic-result.json`; detail: [`docs/clinic.md`](docs/clinic.md).
 
+## AI grading (GRADING-1)
+
+The grading engine is the school's own record, not an Alef exporter:
+
+```text
+assessment + mark scheme → submission → per-question evidence
+        → human moderation → approval-gated publish → analytics
+```
+
+Objective questions grade deterministically; structured/essay answers use the
+rubric engine with a deterministic offline fallback. Every mark carries
+evidence, confidence and review reasons. A scan without a transcript or a
+low-confidence answer enters the moderation queue instead of guessing. There is
+no automatic publication: `PUBLISH_GRADING_RESULT` is approved by a human and
+writes one local `grade_submissions` row with source `alchemist_grading`.
+
+```bash
+make demo-fast
+make grading-seed    # synthetic GRADING-DEMO-* students only
+make e2e-grading     # evidence -> moderation -> publish approval -> analytics
+```
+
+Open <http://127.0.0.1:8000/app/grading>. Evidence:
+`evidence/grading/grading-result.json`; detail: [`docs/grading.md`](docs/grading.md).
+
 ## Stack
 
 | Service | Purpose |
 | --- | --- |
-| `msoe_api` | FastAPI app: compliance, curriculum, substitutes, executive, clinic, approvals, audit, graph, SIS status |
-| `msoe_postgres` | Canonical roster, clinic episodes, approvals, outbox, audit |
+| `msoe_api` | FastAPI app: compliance, curriculum, grading, substitutes, executive, clinic, approvals, audit, graph, SIS status |
+| `msoe_postgres` | Canonical roster, clinic episodes, grading record, approvals, outbox, audit |
 | `msoe_neo4j` | Graph-grounded policy and risk queries |
 | `gibbon_app` + `gibbon_db` | Reference SIS (PHP/Apache + MySQL) — optional `gibbon` profile |
 | `msoe_sync` | Unattended Gibbon roster sync — optional `gibbon` profile |
@@ -110,12 +135,13 @@ least-privilege database roles, DPA/DPIA notes, and the Gibbon GPLv3 boundary.
 ## Tests
 
 ```bash
-make test                 # default synthetic stack (225 tests)
-make test-full            # release gate: + Gibbon writeback/sync (240 tests)
-npm --prefix web test     # 38 Vitest cases
+make test                 # default synthetic stack (251 tests)
+make test-full            # release gate: + Gibbon writeback/sync (266 tests)
+npm --prefix web test     # 45 Vitest cases
 make e2e-agent            # Agent beat (trace, refusal, approval/curfew hold)
 make e2e-sinker           # split-screen portal, drift -> 409, recovery
 make e2e-clinic           # clinic refusal -> consent -> approval -> evidence
+make e2e-grading          # grading evidence -> moderation -> publish approval
 make offline              # the offline/hotspot switch; asserts /health
 make coldstart            # 20 measured cold-start runs -> evidence/g7/
 make evidence             # full G6 browser E2E (needs `make demo-gibbon`)
@@ -132,6 +158,7 @@ demo stack when it finishes.
 - [`docs/first-run.md`](docs/first-run.md) — clean-machine runbook
 - [`ALCHEMIST-PROOF-BOOK-v2.html`](ALCHEMIST-PROOF-BOOK-v2.html) — live trace, screenshots and the invariant gate
 - [`docs/clinic.md`](docs/clinic.md) — clinic episodes, safety gates and patterns
+- [`docs/grading.md`](docs/grading.md) — assessment → evidence → moderation → publish gate
 - [`docs/architecture.md`](docs/architecture.md) — components, layers, adapter flow
 - [`docs/security.md`](docs/security.md) — hardening, privacy, licensing
 - [`docs/gibbon-sso.md`](docs/gibbon-sso.md) — SSO wire contract

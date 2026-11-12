@@ -1386,3 +1386,70 @@ tr:target {
 .clinic-refusal {
   border-left: 3px solid var(--critical, #b42318);
 }
+
+
+/* GRADING-1 — grading desk */
+.grading-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.grading-list li button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.grading-list li button.active {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.grading-answer {
+  border-left: 3px solid var(--accent);
+  margin-top: 0.75rem;
+}
+
+.grading-answer-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.grading-answer-head h3 {
+  margin: 0;
+}
+
+.grading-answer-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+.grading-evidence {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.grading-evidence li {
+  margin-bottom: 0.4rem;
+}
+
+.grading-review {
+  margin-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+  padding-top: 0.75rem;
+}

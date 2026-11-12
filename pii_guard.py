@@ -220,6 +220,55 @@ def strip_pii_for_broadcast(text: str, *,
     return result
 
 
+def redact_for_model(text: str, school_id: str = "default") -> dict[str, Any]:
+    """Pure redaction for a model payload: no audit row, no data retention.
+
+    Removes e-mails, Emirates IDs, phones and every known student name in the
+    school roster (with the conservative capitalised-name fallback when the
+    roster is unavailable). The grader calls this before any external
+    inference; ``redact_free_text`` alone only removes the hard identifiers.
+    """
+    original = str(text or "")
+    sanitized = original
+    redacted_types: list[str] = []
+    count = 0
+    sanitized, n = _replace_counting(EMAIL_PATTERN, REDACTED_EMAIL, sanitized)
+    if n:
+        count += n
+        redacted_types.append("email")
+    sanitized, n = _replace_counting(EID_PATTERN, REDACTED_EID, sanitized)
+    if n:
+        count += n
+        redacted_types.append("emirates_id")
+    for pattern in PHONE_PATTERNS:
+        sanitized, n = _replace_counting(pattern, REDACTED_PHONE, sanitized)
+        if n:
+            count += n
+            redacted_types.append("phone")
+    names = _load_known_student_names(school_id)
+    if names:
+        for name in sorted((name for name in names if len(name) >= 4),
+                           key=len, reverse=True):
+            pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+            sanitized, n = _replace_counting(pattern, REDACTED_NAME, sanitized)
+            if n:
+                count += n
+    else:
+        for candidate in sorted(_heuristic_full_names(sanitized, set()),
+                                key=len, reverse=True):
+            pattern = re.compile(rf"(?<!\w){re.escape(candidate)}(?!\w)")
+            sanitized, n = _replace_counting(pattern, REDACTED_NAME, sanitized)
+            if n:
+                count += n
+    if count:
+        redacted_types.append("student_name" if names else "name_like")
+    return {
+        "sanitized_text": sanitized,
+        "redaction_count": count,
+        "redacted_types": list(dict.fromkeys(redacted_types)),
+    }
+
+
 # ---------------------------------------------------------------------------
 # WhatsApp .txt group export archive
 # ---------------------------------------------------------------------------

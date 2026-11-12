@@ -15,6 +15,7 @@ const NAV: { to: string; labelKey: MessageKey; end?: boolean }[] = [
   { to: "/agent", labelKey: "agent" },
   { to: "/clinic", labelKey: "clinic" },
   { to: "/compliance", labelKey: "compliance" },
+  { to: "/grading", labelKey: "grading" },
   { to: "/curriculum", labelKey: "curriculum" },
   { to: "/substitutes", labelKey: "substitutes" },
   { to: "/executive", labelKey: "executive" },

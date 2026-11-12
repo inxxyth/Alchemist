@@ -34,6 +34,8 @@ REFUSAL_CONSENT_EXPIRED = "CONSENT_EXPIRED"
 REFUSAL_ALLERGY_CONFLICT = "ALLERGY_CONFLICT"
 REFUSAL_MEDICATION_UNKNOWN = "MEDICATION_UNKNOWN"
 REFUSAL_EPISODE_INCOMPLETE = "EPISODE_INCOMPLETE"
+REFUSAL_GRADING_NOT_READY = "GRADING_NOT_READY"
+REFUSAL_GRADING_NEEDS_REVIEW = "GRADING_NEEDS_REVIEW"
 REFUSAL_CODES = frozenset({
     REFUSAL_NO_EVIDENCE,
     REFUSAL_TOOL_UNKNOWN,
@@ -48,6 +50,8 @@ REFUSAL_CODES = frozenset({
     REFUSAL_ALLERGY_CONFLICT,
     REFUSAL_MEDICATION_UNKNOWN,
     REFUSAL_EPISODE_INCOMPLETE,
+    REFUSAL_GRADING_NOT_READY,
+    REFUSAL_GRADING_NEEDS_REVIEW,
 })
 
 # Identifier fields that make an evidence item citable.
@@ -86,6 +90,9 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
                          "clinic_evidence_pack", "policy_clause"}),
     "clinic_medication": frozenset({"clinic_medication_check",
                                     "clinic_episode", "policy_clause"}),
+    "grading": frozenset({"grading_queue", "grading_submission",
+                           "grading_rubric_gap", "grading_analytics",
+                           "rubric_evaluation"}),
 }
 
 _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -114,6 +121,12 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("roster", ("roster", "enrolment count", "enrollment count",
                 "how many students", "how many active students",
                 "student count")),
+    # GRADING-1: grading sits immediately before curriculum so "assessment",
+    # "rubric" and "marks" goals resolve to the grading tools. Earlier intents
+    # (attendance, clinic, ...) still win when their keywords are present.
+    ("grading", ("grade", "grades", "grading", "mark", "marks", "re-mark",
+                  "remark", "moderation", "moderate", "submission",
+                  "submissions", "assessment", "rubric", "mark scheme")),
     ("curriculum", ("rubric", "lesson plan", "curriculum", "assessment",
                     "competency")),
     ("roi", ("roi", "time saved", "minutes saved", "hours saved")),

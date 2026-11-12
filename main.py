@@ -51,6 +51,7 @@ from llm_client import (
 )
 import audit_log
 import clinic_service
+import grading_engine
 import graph_fallback
 import roi_model
 import security
@@ -152,6 +153,7 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/audit/alef-liberator-export", "curriculum"),
     ("/api/v1/audit/log", "audit"),
     ("/api/v1/inclusion/", "compliance"),
+    ("/api/v1/grading", "curriculum"),
     ("/api/v1/clinic", "clinic"),
     ("/api/v1/families/", "compliance"),
     ("/api/v1/consent/issue", "compliance"),
@@ -516,6 +518,9 @@ def _startup() -> None:
     # Clinic tables are additive and idempotent; the UI can open an episode
     # on the first request after `make demo-fast`.
     clinic_service.ensure_schema()
+    # GRADING-1: six additive tables plus the grade_submissions source
+    # extension; idempotent, so the first request never pays for DDL.
+    grading_engine.ensure_schema()
     # Lightweight connectivity probe (NOT verify_connectivity — that can block).
     # M4: a missing Neo4j must not stop the API — the Python/SQL graph fallback
     # takes over and /health names it. An explicit MSOE_GRAPH_BACKEND=neo4j
@@ -1402,6 +1407,48 @@ class ClinicConsentIssueRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Grading request models (post-qualification GRADING-1)
+# ---------------------------------------------------------------------------
+
+class GradingAssessmentRequest(BaseModel):
+    school_id: Optional[str] = None
+    title: str
+    subject: str
+    grade_level: int
+    curriculum_track: str
+    language: str = "en"
+    grade_boundaries: dict[str, float] = Field(default_factory=dict)
+    rubric_code: Optional[str] = None
+    questions: list[dict[str, Any]] = Field(default_factory=list)
+    status: str = "DRAFT"
+
+
+class GradingSubmissionRequest(BaseModel):
+    school_id: Optional[str] = None
+    student_id: int
+    external_submission_id: Optional[str] = None
+    source_system: str = "manual"
+    answers: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class GradingCsvRequest(BaseModel):
+    school_id: Optional[str] = None
+    csv_text: str
+
+
+class GradingReviewRequest(BaseModel):
+    school_id: Optional[str] = None
+    answer_id: int
+    decision: str
+    new_score: Optional[float] = None
+    reason: str = ""
+
+
+class GradingPublishRequest(BaseModel):
+    school_id: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
 
@@ -1631,6 +1678,30 @@ def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
     _reject_cross_school(request, record.get("school_id"),
                          f"GET /api/v1/approvals/{action_id}")
+    # GRADING-1: a hard, non-forgeable re-check at approval time. The
+    # submission must still exist, belong to the approval's school and be
+    # PENDING_APPROVAL (or already published for replay).
+    if record["action"] == grading_engine.PUBLISH_ACTION:
+        publish_submission = grading_engine.get_submission(
+            action_school,
+            int(payload.get("grading_submission_id") or 0),
+        )
+        if publish_submission is None:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "GRADING_PUBLISH_REFUSED",
+                        "message": "Grading submission is missing or belongs to another school."},
+            )
+        if str(publish_submission.get("status")) not in {
+                "PENDING_APPROVAL", "PUBLISHED"}:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "GRADING_PUBLISH_REFUSED",
+                        "message": (f"Grading submission status is "
+                                    f"{publish_submission.get('status')}; "
+                                    "publish can only execute from PENDING_APPROVAL.")},
+            )
+
     readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
     payload = record.get("payload") or {}
     recipient = readiness.get("context", {}).get("recipient")
@@ -1707,6 +1778,37 @@ def _dispatch_clinic_local(record: dict[str, Any],
             "outbox_id": succeeded["id"]}
 
 
+def _dispatch_grading_local(record: dict[str, Any],
+                            action_id: str) -> dict[str, Any]:
+    """Apply an approved grade publish locally, replay-safely."""
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id") or
+                             (record.get("payload") or {}).get("school_id") or "default"}
+    target = "gradingPublish"
+    outbox_row = action_outbox_store.start(action_id, target, payload)
+    if outbox_row["status"] == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "simulated": False, "idempotent": True,
+                "outbox_id": outbox_row["id"]}
+    try:
+        result = grading_engine.apply_publish(payload, action_id)
+    except Exception as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}")
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "attempts": failed["attempts"],
+        }
+    succeeded = action_outbox_store.succeed(outbox_row["id"], result)
+    return {**result, "failed": False, "simulated": False,
+            "outbox_id": succeeded["id"]}
+
+
 def _dispatch_side_effect(record: dict[str, Any],
                           action_id: str) -> dict[str, Any]:
     """Execute the approved side effect through the configured host adapter.
@@ -1717,6 +1819,8 @@ def _dispatch_side_effect(record: dict[str, Any],
     """
     action = record["action"]
     payload = record.get("payload") or {}
+    if action == grading_engine.PUBLISH_ACTION:
+        return _dispatch_grading_local(record, action_id)
     if action in _CLINIC_LOCAL_TARGETS:
         return _dispatch_clinic_local(record, action_id)
     if action in {"SYNC_SEN_TO_ESIS_PASS", "UPDATE_ATTENDANCE_EXCUSED",
@@ -1804,6 +1908,7 @@ def execute_approval(action_id: str, body: ApprovalDecision,
     if body.decision == "reject":
         resolved = approval_store.resolve(action_id, "REJECTED", None)
         clinic_service.on_approval_resolved(action_id, "REJECTED", None)
+        grading_engine.on_approval_resolved(action_id, "REJECTED", None)
         audit_log.record(
             audit_log.EVENT_APPROVAL,
             action=record["action"],
@@ -1886,6 +1991,7 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         result["forced"] = True
     resolved = approval_store.resolve(action_id, "APPROVED", result)
     clinic_service.on_approval_resolved(action_id, "APPROVED", result)
+    grading_engine.on_approval_resolved(action_id, "APPROVED", result)
     side_effect_outcome = (
         "FAILED" if result.get("failed")
         else ("SIMULATED" if result.get("simulated") else "EXECUTED")
@@ -4169,6 +4275,188 @@ def clinic_mar(request: Request, since: Optional[str] = None,
         school_id, since=since, until=until, student_id=student_id, limit=limit)
     return {"status": "OK", "school_id": school_id, "count": len(rows),
             "records": rows}
+
+
+
+# ---------------------------------------------------------------------------
+# Grading (GRADING-1) — assessment → submission → evidence → moderation → publish
+# ---------------------------------------------------------------------------
+
+def _grading_actor(request: Request) -> str:
+    return str(getattr(request.state, "person_id", "") or "grading")
+
+
+def _raise_grading(exc: grading_engine.GradingError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.as_detail())
+
+
+@app.post("/api/v1/grading/assessments", status_code=201)
+def grading_assessment_create(body: GradingAssessmentRequest,
+                              request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(request, body.school_id,
+                                     "POST /api/v1/grading/assessments")
+    try:
+        assessment = grading_engine.create_assessment(
+            school_id,
+            created_by=_grading_actor(request),
+            title=body.title,
+            subject=body.subject,
+            grade_level=body.grade_level,
+            curriculum_track=body.curriculum_track,
+            language=body.language,
+            grade_boundaries=body.grade_boundaries,
+            rubric_code=body.rubric_code,
+            questions=body.questions,
+            status=body.status,
+        )
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    return {"status": "CREATED", "school_id": school_id,
+            "assessment": assessment}
+
+
+@app.get("/api/v1/grading/assessments")
+def grading_assessment_list(request: Request, subject: Optional[str] = None,
+                            status: Optional[str] = None,
+                            limit: int = 100) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = grading_engine.list_assessments(
+        school_id, subject=subject, status=status, limit=limit)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "assessments": rows}
+
+
+@app.get("/api/v1/grading/assessments/{assessment_id}")
+def grading_assessment_detail(assessment_id: int, request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    assessment = grading_engine.get_assessment(school_id, assessment_id)
+    if assessment is None:
+        raise HTTPException(status_code=404, detail="Assessment not found")
+    submissions = grading_engine.list_submissions(
+        school_id, assessment_id=assessment_id, limit=500)
+    return {"status": "OK", "school_id": school_id,
+            "assessment": assessment,
+            "submission_count": len(submissions),
+            "submissions": submissions}
+
+
+@app.post("/api/v1/grading/assessments/{assessment_id}/submissions",
+          status_code=201)
+def grading_submission_ingest(assessment_id: int,
+                              body: GradingSubmissionRequest,
+                              request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/assessments/{id}/submissions")
+    try:
+        submission = grading_engine.ingest_submission(
+            school_id, assessment_id, student_id=body.student_id,
+            external_submission_id=body.external_submission_id,
+            source_system=body.source_system, answers=body.answers)
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    return {"status": "IDEMPOTENT" if submission.get("idempotent") else "RECEIVED",
+            "school_id": school_id, "submission": submission}
+
+
+@app.post("/api/v1/grading/assessments/{assessment_id}/import/csv")
+def grading_submission_import(assessment_id: int, body: GradingCsvRequest,
+                              request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/assessments/{id}/import/csv")
+    try:
+        result = grading_engine.import_csv(
+            school_id, assessment_id, body.csv_text,
+            actor=_grading_actor(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    return {"school_id": school_id, **result}
+
+
+@app.get("/api/v1/grading/assessments/{assessment_id}/submissions")
+def grading_submission_list(assessment_id: int, request: Request,
+                            status: Optional[str] = None,
+                            limit: int = 100) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = grading_engine.list_submissions(
+        school_id, assessment_id=assessment_id, status=status, limit=limit)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "submissions": rows}
+
+
+@app.get("/api/v1/grading/submissions/{submission_id}")
+def grading_submission_detail(submission_id: int,
+                              request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    submission = grading_engine.get_submission(school_id, submission_id)
+    if submission is None:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    return {"status": "OK", "school_id": school_id, "submission": submission}
+
+
+@app.post("/api/v1/grading/submissions/{submission_id}/grade")
+def grading_submission_grade(submission_id: int, request: Request,
+                             force: bool = False) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        submission = grading_engine.grade_submission(
+            school_id, submission_id, actor=_grading_actor(request),
+            force=force)
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    return {"status": "IDEMPOTENT" if submission.get("idempotent") else "GRADED",
+            "school_id": school_id, "submission": submission}
+
+
+@app.post("/api/v1/grading/submissions/{submission_id}/review")
+def grading_submission_review(submission_id: int,
+                              body: GradingReviewRequest,
+                              request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/submissions/{id}/review")
+    try:
+        submission = grading_engine.review_answer(
+            school_id, submission_id, body.answer_id,
+            reviewer=_grading_actor(request), decision=body.decision,
+            new_score=body.new_score, reason=body.reason)
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    return {"status": "REVIEWED", "school_id": school_id,
+            "submission": submission}
+
+
+@app.post("/api/v1/grading/submissions/{submission_id}/publish")
+def grading_submission_publish(submission_id: int,
+                               body: GradingPublishRequest,
+                               request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/submissions/{id}/publish")
+    try:
+        result = grading_engine.publish_submission(
+            school_id, submission_id, actor=_grading_actor(request),
+            approval_store=approval_store)
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    return {"school_id": school_id, **result}
+
+
+@app.get("/api/v1/grading/queue")
+def grading_queue(request: Request, status: str = "NEEDS_REVIEW",
+                  limit: int = 100) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    rows = grading_engine.grading_queue(school_id, status=status, limit=limit)
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "queue": rows}
+
+
+@app.get("/api/v1/grading/analytics")
+def grading_analytics(request: Request,
+                      assessment_id: Optional[int] = None) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    return grading_engine.analytics(school_id, assessment_id=assessment_id)
 
 
 # ---------------------------------------------------------------------------

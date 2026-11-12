@@ -334,4 +334,76 @@ export const api = {
     request<{ status: string; school_id: string; count: number; records: import("./types").ClinicMedication[] }>(
       `/api/v1/clinic/mar${query(params)}`,
     ),
+  gradingAssessments: (params: { subject?: string; status?: string; limit?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; assessments: import("./types").GradingAssessment[] }>(
+      `/api/v1/grading/assessments${query(params)}`,
+    ),
+  gradingAssessment: (assessmentId: number) =>
+    request<{
+      status: string;
+      school_id: string;
+      assessment: import("./types").GradingAssessment;
+      submission_count: number;
+      submissions: import("./types").GradingSubmission[];
+    }>(`/api/v1/grading/assessments/${assessmentId}`),
+  gradingAssessmentCreate: (body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; assessment: import("./types").GradingAssessment }>(
+      "/api/v1/grading/assessments",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  gradingSubmissions: (assessmentId: number, params: { status?: string; limit?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; submissions: import("./types").GradingSubmission[] }>(
+      `/api/v1/grading/assessments/${assessmentId}/submissions${query(params)}`,
+    ),
+  gradingSubmissionIngest: (assessmentId: number, body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; submission: import("./types").GradingSubmission }>(
+      `/api/v1/grading/assessments/${assessmentId}/submissions`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  gradingCsvImport: (assessmentId: number, csvText: string) =>
+    request<{
+      status: string;
+      school_id: string;
+      assessment_id: number;
+      imported: number;
+      idempotent: number;
+      rejected: Record<string, unknown>[];
+      submissions: import("./types").GradingSubmission[];
+    }>(`/api/v1/grading/assessments/${assessmentId}/import/csv`, {
+      method: "POST",
+      body: JSON.stringify({ csv_text: csvText }),
+    }),
+  gradingSubmission: (submissionId: number) =>
+    request<{ status: string; school_id: string; submission: import("./types").GradingSubmission }>(
+      `/api/v1/grading/submissions/${submissionId}`,
+    ),
+  gradingGrade: (submissionId: number, force = false) =>
+    request<{ status: string; school_id: string; submission: import("./types").GradingSubmission }>(
+      `/api/v1/grading/submissions/${submissionId}/grade${query({ force: force ? "true" : undefined })}`,
+      { method: "POST" },
+    ),
+  gradingReview: (submissionId: number, body: Record<string, unknown>) =>
+    request<{ status: string; school_id: string; submission: import("./types").GradingSubmission }>(
+      `/api/v1/grading/submissions/${submissionId}/review`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  gradingPublish: (submissionId: number) =>
+    request<{
+      status: string;
+      school_id: string;
+      approval_id?: string | null;
+      idempotent?: boolean;
+      submission: import("./types").GradingSubmission;
+    }>(`/api/v1/grading/submissions/${submissionId}/publish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  gradingQueue: (params: { status?: string; limit?: number } = {}) =>
+    request<{ status: string; school_id: string; count: number; queue: import("./types").GradingQueueItem[] }>(
+      `/api/v1/grading/queue${query(params)}`,
+    ),
+  gradingAnalytics: (params: { assessment_id?: number } = {}) =>
+    request<import("./types").GradingAnalytics>(
+      `/api/v1/grading/analytics${query(params)}`,
+    ),
 };

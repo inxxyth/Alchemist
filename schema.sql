@@ -647,3 +647,163 @@ CREATE INDEX IF NOT EXISTS clinic_followups_school_status_due_idx
 CREATE UNIQUE INDEX IF NOT EXISTS clinic_followups_open_uidx
     ON clinic_followups (school_id, COALESCE(student_id, 0), reason_code)
     WHERE status = 'OPEN';
+
+
+-- ---------------------------------------------------------------------------
+-- GRADING-1 (post-qualification) — assessments, submissions, evidence, runs
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS grading_assessments (
+    assessment_id      BIGSERIAL PRIMARY KEY,
+    school_id          VARCHAR(64) NOT NULL DEFAULT 'default',
+    title              VARCHAR(160) NOT NULL,
+    subject            VARCHAR(64) NOT NULL,
+    grade_level        SMALLINT NOT NULL,
+    curriculum_track   VARCHAR(16) NOT NULL,
+    language           VARCHAR(8) NOT NULL DEFAULT 'en',
+    total_marks        NUMERIC(7,2) NOT NULL DEFAULT 0,
+    rubric_code        VARCHAR(64),
+    grade_boundaries   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status             VARCHAR(24) NOT NULL DEFAULT 'DRAFT',
+    created_by         VARCHAR(128) NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT grading_assessments_track_check CHECK (
+        curriculum_track IN ('British','IB','CBSE','MoE')),
+    CONSTRAINT grading_assessments_status_check CHECK (
+        status IN ('DRAFT','ACTIVE','ARCHIVED'))
+);
+CREATE INDEX IF NOT EXISTS grading_assessments_school_subject_idx
+    ON grading_assessments (school_id, subject, grade_level);
+
+CREATE TABLE IF NOT EXISTS grading_questions (
+    question_id        BIGSERIAL PRIMARY KEY,
+    school_id          VARCHAR(64) NOT NULL DEFAULT 'default',
+    assessment_id      BIGINT NOT NULL REFERENCES grading_assessments(assessment_id) ON DELETE CASCADE,
+    question_no        SMALLINT NOT NULL,
+    question_type      VARCHAR(24) NOT NULL,
+    prompt             TEXT NOT NULL,
+    max_marks          NUMERIC(6,2) NOT NULL,
+    answer_key         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    rubric             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    cognitive_dimension VARCHAR(16),
+    language           VARCHAR(8) NOT NULL DEFAULT 'en',
+    media_required     BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT grading_questions_type_check CHECK (
+        question_type IN ('mcq','multi_select','numeric','short_answer',
+                          'structured','essay','math_working','file_upload')),
+    CONSTRAINT grading_questions_marks_check CHECK (max_marks > 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS grading_questions_assessment_no_uidx
+    ON grading_questions (assessment_id, question_no);
+
+CREATE TABLE IF NOT EXISTS grading_submissions (
+    submission_id      BIGSERIAL PRIMARY KEY,
+    school_id          VARCHAR(64) NOT NULL DEFAULT 'default',
+    assessment_id      BIGINT NOT NULL REFERENCES grading_assessments(assessment_id) ON DELETE CASCADE,
+    student_id         BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    external_submission_id VARCHAR(128),
+    source_system      VARCHAR(32) NOT NULL DEFAULT 'manual',
+    status             VARCHAR(24) NOT NULL DEFAULT 'RECEIVED',
+    total_score        NUMERIC(7,2),
+    max_score          NUMERIC(7,2),
+    percentage         NUMERIC(5,2),
+    confidence         NUMERIC(4,3),
+    final_grade        VARCHAR(8),
+    engine             VARCHAR(32),
+    requires_human_review BOOLEAN NOT NULL DEFAULT FALSE,
+    review_reasons     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    anomaly_reasons    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    grading_run_id     VARCHAR(24),
+    evidence_hash      VARCHAR(64),
+    graded_at          TIMESTAMPTZ,
+    published_at       TIMESTAMPTZ,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT grading_submissions_source_check CHECK (
+        source_system IN ('manual','csv','sis','alef','arabits','other')),
+    CONSTRAINT grading_submissions_status_check CHECK (
+        status IN ('RECEIVED','GRADING','DRAFT','NEEDS_REVIEW','READY',
+                   'PENDING_APPROVAL','PUBLISHED','REFUSED'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS grading_submissions_external_uidx
+    ON grading_submissions (school_id, assessment_id, external_submission_id)
+    WHERE external_submission_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS grading_submissions_queue_idx
+    ON grading_submissions (school_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS grading_answers (
+    answer_id          BIGSERIAL PRIMARY KEY,
+    school_id          VARCHAR(64) NOT NULL DEFAULT 'default',
+    submission_id      BIGINT NOT NULL REFERENCES grading_submissions(submission_id) ON DELETE CASCADE,
+    question_id        BIGINT NOT NULL REFERENCES grading_questions(question_id) ON DELETE CASCADE,
+    response_text      TEXT,
+    response_media_ref TEXT,
+    ocr_text           TEXT,
+    ocr_confidence     NUMERIC(4,3),
+    score              NUMERIC(6,2),
+    max_score          NUMERIC(6,2) NOT NULL,
+    confidence         NUMERIC(4,3),
+    requires_human_review BOOLEAN NOT NULL DEFAULT FALSE,
+    review_reasons     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    evidence           JSONB NOT NULL DEFAULT '[]'::jsonb,
+    engine             VARCHAR(32),
+    graded_at          TIMESTAMPTZ,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT grading_answers_score_check CHECK (
+        score IS NULL OR score >= 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS grading_answers_submission_question_uidx
+    ON grading_answers (submission_id, question_id);
+
+CREATE TABLE IF NOT EXISTS grading_reviews (
+    review_id          BIGSERIAL PRIMARY KEY,
+    school_id          VARCHAR(64) NOT NULL DEFAULT 'default',
+    submission_id      BIGINT NOT NULL REFERENCES grading_submissions(submission_id) ON DELETE CASCADE,
+    answer_id          BIGINT REFERENCES grading_answers(answer_id) ON DELETE SET NULL,
+    reviewer           VARCHAR(128) NOT NULL,
+    decision           VARCHAR(24) NOT NULL,
+    previous_score     NUMERIC(6,2),
+    new_score          NUMERIC(6,2),
+    reason             TEXT NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT grading_reviews_decision_check CHECK (
+        decision IN ('ACCEPT','OVERRIDE','REJECT'))
+);
+CREATE INDEX IF NOT EXISTS grading_reviews_submission_idx
+    ON grading_reviews (school_id, submission_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS grading_runs (
+    run_id             VARCHAR(24) PRIMARY KEY,
+    school_id          VARCHAR(64) NOT NULL DEFAULT 'default',
+    submission_id      BIGINT NOT NULL REFERENCES grading_submissions(submission_id) ON DELETE CASCADE,
+    status             VARCHAR(24) NOT NULL DEFAULT 'RUNNING',
+    engine             VARCHAR(32),
+    model              VARCHAR(64),
+    prompt_digest      VARCHAR(64),
+    llm_calls          SMALLINT NOT NULL DEFAULT 0,
+    latency_ms         INTEGER,
+    evidence_hash      VARCHAR(64),
+    error_detail       TEXT,
+    started_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at           TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS grading_runs_submission_idx
+    ON grading_runs (school_id, submission_id, started_at DESC);
+
+DO $$
+BEGIN
+    IF to_regclass('public.grade_submissions') IS NOT NULL THEN
+        ALTER TABLE grade_submissions
+            ADD COLUMN IF NOT EXISTS grading_submission_id BIGINT;
+        ALTER TABLE grade_submissions
+            DROP CONSTRAINT IF EXISTS grade_submissions_source_check;
+        ALTER TABLE grade_submissions
+            ADD CONSTRAINT grade_submissions_source_check CHECK (
+                source_system IN ('alef','arabits','lunero','manual','sis',
+                                  'igcse_ib_rubric','alchemist_grading'));
+        CREATE UNIQUE INDEX IF NOT EXISTS grade_submissions_grading_uidx
+            ON grade_submissions (school_id, grading_submission_id)
+            WHERE grading_submission_id IS NOT NULL;
+    END IF;
+END $$;

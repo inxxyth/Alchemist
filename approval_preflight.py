@@ -12,10 +12,16 @@ from typing import Any
 
 import clinic_service
 import curfew_guard
+import grading_engine
 
 _CLINIC_LOCAL_ACTIONS = {
     "CLINIC_ADMINISTER_MEDICATION",
     "APPLY_CLINIC_ATTENDANCE_EFFECT",
+}
+# GRADING-1: an approved grade publish is a local, replay-safe write. There is
+# no external SIS/gradebook write in v1.
+_GRADING_LOCAL_ACTIONS = {
+    grading_engine.PUBLISH_ACTION,
 }
 
 
@@ -83,7 +89,67 @@ def build_readiness(record: dict[str, Any], adapter: Any,
     context: dict[str, Any] = {}
 
     target = adapter.target(action)
-    if action in _CLINIC_LOCAL_ACTIONS:
+    if action in _GRADING_LOCAL_ACTIONS:
+        checks.append(_check(
+            "LOCAL_GRADING_WRITE", True, "warning",
+            f"{action} is an approval-gated local gradebook write; "
+            "no external SIS write.",
+            "grading_engine",
+        ))
+        submission_id = int(payload.get("grading_submission_id") or 0)
+        try:
+            submission = grading_engine.get_submission(
+                str(payload.get("school_id") or record.get("school_id")
+                    or "default"),
+                submission_id,
+            )
+        except Exception as exc:
+            submission = None
+            context["grading_publish"] = {
+                "submission_id": submission_id,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        if submission is None:
+            checks.append(_check(
+                "GRADING_SUBMISSION_MISSING", False, "blocker",
+                f"Grading submission {submission_id} does not exist in this school.",
+                "grading_engine",
+            ))
+        else:
+            unresolved = [
+                answer for answer in submission.get("answers") or []
+                if answer.get("score") is None
+                or answer.get("requires_human_review")
+            ]
+            context["grading_publish"] = {
+                "submission_id": submission_id,
+                "status": submission.get("status"),
+                "percentage": submission.get("percentage"),
+                "final_grade": submission.get("final_grade"),
+                "unresolved_answers": len(unresolved),
+                "anomaly_reasons": submission.get("anomaly_reasons") or [],
+            }
+            if str(submission.get("status")) == "PUBLISHED":
+                checks.append(_check(
+                    "ALREADY_PUBLISHED", True, "warning",
+                    "This grading submission is already published; "
+                    "the write is replay-safe.",
+                    "grading_engine",
+                ))
+            elif str(submission.get("status")) != "PENDING_APPROVAL":
+                checks.append(_check(
+                    "GRADING_NOT_PENDING", False, "blocker",
+                    f"Grading submission status is {submission.get('status')}, "
+                    "not PENDING_APPROVAL.",
+                    "grading_engine",
+                ))
+            if unresolved:
+                checks.append(_check(
+                    "GRADING_UNRESOLVED_REVIEW", False, "blocker",
+                    f"{len(unresolved)} answer(s) still need moderation.",
+                    "grading_engine",
+                ))
+    elif action in _CLINIC_LOCAL_ACTIONS:
         checks.append(_check(
             "LOCAL_CLINIC_WRITE", True, "warning",
             f"{action} is an approval-gated local clinic write; no host write.",

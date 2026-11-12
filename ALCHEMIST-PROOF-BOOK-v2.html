@@ -832,6 +832,7 @@ hr.rule {
       <span class="chip chip--good">LLM: deterministic (offline) + OpenRouter on</span>
       <span class="chip chip--good">M7: split-screen sinker · drift 409 · offline · 20-run cold start</span>
       <span class="chip chip--good">CLINIC-1: closed episodes · consent gate · patterns · evidence pack</span>
+      <span class="chip chip--good">GRADING-1: per-question evidence · moderation · publish approval</span>
       <span class="chip chip--plain">Dataset: synthetic demo · 50 students</span>
     </div>
     <p class="tiny" style="margin-top:14px">Subsystems covered in this run: compliance audit · executive query · substitute dispatch · curriculum harmonize · approvals queue · ROI report. Layers per <code class="mono">docs/architecture.md</code>: API (<code class="mono">main.py</code>) → App (<code class="mono">sis_adapter.py · gibbon_bridge.py · roi_model.py · audit_log.py</code>) → Domain (<code class="mono">policy_pack.py</code>) → Infrastructure (<code class="mono">connectors/ · integrations/ · graph/LLM clients</code>).</p>
@@ -1577,6 +1578,73 @@ hr.rule {
   </div>
 </section>
 
+
+<!-- ============================= GRADING ============================= -->
+<section class="band" id="grading">
+  <div class="wrap">
+    <p class="eyebrow">GRADING-1 · post-qualification · 12 Nov 2026</p>
+    <h2>Alef is optional. The grading engine is ours.</h2>
+    <p class="measure lede">
+      The grading desk is not an Alef exporter. It is the school's own
+      assessment record: a mark scheme, per-question evidence, a moderation
+      queue and an approval-gated publish. The values below are from
+      <code class="mono">evidence/grading/grading-result.json</code>, captured by
+      <code class="mono">make e2e-grading</code> with
+      <code class="mono">MSOE_LLM_EXTERNAL=off</code>.
+    </p>
+
+    <div class="m4-grid" style="margin-top:24px">
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--good">DETERMINISTIC FIRST</span>
+          <span class="chip chip--plain">offline path</span>
+        </div>
+        <h3>Evidence for every mark</h3>
+        <ul class="m4-gate">
+          <li><span class="k">Assessment</span><span class="v">#404 · IGCSE Physics — Forces · 11 marks</span></li>
+          <li><span class="k">Questions</span><span class="v">MCQ · numeric · short answer · structured · essay</span></li>
+          <li><span class="k">Exact submission</span><span class="v">#448 · objective answers at 100% confidence</span></li>
+          <li><span class="k">Low-confidence essay</span><span class="v">#451 · rubric evidence · NEEDS_REVIEW</span></li>
+          <li><span class="k">Scan</span><span class="v">#452 · NO_TRANSCRIPT · score —</span></li>
+          <li><span class="k">Engine</span><span class="v">deterministic_keyword_match + deterministic MCQ/numeric</span></li>
+          <li><span class="k">Evidence hash</span><span class="v">SHA-256 over canonical answer evidence</span></li>
+        </ul>
+        <p class="tiny">A scan is triaged before grading. No transcript means the answer is left unscored and queued — the engine never invents a mark. <code class="mono">rubric_engine</code> is reused, not forked.</p>
+      </div>
+
+      <div class="card">
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip chip--hold">PUBLISH GATE</span>
+          <span class="chip chip--plain">one aggregate row</span>
+        </div>
+        <h3>Moderation, then approval</h3>
+        <ul class="m4-gate">
+          <li><span class="k">Review decisions</span><span class="v">ACCEPT / OVERRIDE / REJECT · reason stored</span></li>
+          <li><span class="k">Staged approval</span><span class="v mono">ACT-11261 · PUBLISH_GRADING_RESULT</span></li>
+          <li><span class="k">Gradebook row</span><span class="v">#97 · source <code class="mono">alchemist_grading</code></span></li>
+          <li><span class="k">Status</span><span class="v">PUBLISHED · published_at set</span></li>
+          <li><span class="k">Rejection</span><span class="v">returns to READY · no aggregate row</span></li>
+          <li><span class="k">Replay</span><span class="v">unique (school, grading_submission) + outbox</span></li>
+        </ul>
+        <p class="tiny">The publish route only stages. The human approval re-checks the submission, applies the local write through <code class="mono">action_outbox</code>, and never calls an external SIS.</p>
+      </div>
+
+      <div class="card">
+        <h3>What the school can see afterwards</h3>
+        <ul class="m4-gate">
+          <li><span class="k">Analytics</span><span class="v">NEEDS_REVIEW 4 · PUBLISHED 1</span></li>
+          <li><span class="k">Question difficulty</span><span class="v">average %, review rate, blank rate</span></li>
+          <li><span class="k">Rubric gaps</span><span class="v">low evidence coverage / awarded ratio</span></li>
+          <li><span class="k">Anomalies</span><span class="v">blank · systemic cap · outlier · Arabic CER</span></li>
+          <li><span class="k">PII</span><span class="v">no student names in the aggregate payload</span></li>
+          <li><span class="k">Agent</span><span class="v">queue / summary / rubric-gap / analytics · read-only</span></li>
+        </ul>
+        <p class="tiny">The agent can explain the queue but has no write-effect grading tool. Model payloads contain the question, rubric and a redacted response under a pseudonymous <code class="mono">candidate_ref</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ============================= ENGAGEMENT ============================= -->
 <section class="band">
   <div class="wrap">
@@ -1643,9 +1711,9 @@ hr.rule {
     <div>
       <strong style="color:var(--fg-2)">Services in the run:</strong>
       compliance audit · executive query · substitute dispatch · curriculum harmonize ·
-      approvals queue · ROI report. Engine sources: <code class="mono">main.py</code>,
-      <code class="mono">roi_model.py</code>, <code class="mono">llm_client.py</code>,
-      <code class="mono">gibbon_bridge.py</code>. Engine: 48 routes (<code class="mono">len(main.app.routes)</code>), 162 tests collected; proof subset <code class="mono">test_security.py test_dom_sinker.py test_model_router.py</code> — 32 passed, server still running (Postgres + Neo4j connected). Residency note: health reports <code class="mono">degraded</code> solely because <code class="mono">MSOE_DATA_REGION</code> is unset locally — no claim is made about data residency in this lab run.
+      approvals queue · ROI report · grading desk. Engine sources: <code class="mono">main.py</code>,
+      <code class="mono">roi_model.py</code>, <code class="mono">grading_engine.py</code>, <code class="mono">llm_client.py</code>,
+      <code class="mono">gibbon_bridge.py</code>. Engine: 88 routes (<code class="mono">len(main.app.routes)</code>), 290 pytest cases collected; proof subset <code class="mono">test_security.py test_dom_sinker.py test_model_router.py</code> — 32 passed, server still running (Postgres + Neo4j connected). Residency note: health reports <code class="mono">degraded</code> solely because <code class="mono">MSOE_DATA_REGION</code> is unset locally — no claim is made about data residency in this lab run.
     </div>
     <div>
       Alchemist — B2B AI automation for K-12. Automation grounded in your knowledge

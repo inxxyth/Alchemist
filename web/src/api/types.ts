@@ -775,3 +775,187 @@ export interface ClinicIssueConsentResponse {
   consent_url: string;
   single_use: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// GRADING-1 — assessment → submission → evidence → moderation → publish
+// ---------------------------------------------------------------------------
+
+export interface GradingQuestion {
+  question_id?: number;
+  assessment_id?: number;
+  question_no: number;
+  question_type: string;
+  prompt: string;
+  max_marks: number;
+  answer_key?: Record<string, unknown>;
+  rubric?: {
+    criteria?: { criterion_id?: string; title?: string; max_marks?: number }[];
+    source_scheme_type?: string;
+    max_marks?: number;
+    [key: string]: unknown;
+  };
+  cognitive_dimension?: string | null;
+  language?: string;
+  media_required?: boolean;
+}
+
+export interface GradingAssessment {
+  assessment_id: number;
+  school_id: string;
+  title: string;
+  subject: string;
+  grade_level: number;
+  curriculum_track: string;
+  language: string;
+  total_marks: number;
+  rubric_code?: string | null;
+  grade_boundaries: Record<string, number>;
+  status: string;
+  created_by: string;
+  created_at?: string;
+  updated_at?: string;
+  question_count?: number;
+  submission_count?: number;
+  questions?: GradingQuestion[];
+}
+
+export interface GradingEvidenceItem {
+  criterion_id?: string;
+  criterion?: string;
+  awarded?: number | null;
+  max_marks?: number | null;
+  matched_evidence?: string[];
+  rationale?: string;
+  cognitive_dimension?: string;
+}
+
+export interface GradingAnswer {
+  answer_id: number;
+  submission_id: number;
+  question_id: number;
+  question_no: number;
+  question_type: string;
+  prompt?: string;
+  response_text?: string | null;
+  response_media_ref?: string | null;
+  ocr_text?: string | null;
+  ocr_confidence?: number | null;
+  score: number | null;
+  max_score: number;
+  confidence: number | null;
+  requires_human_review: boolean;
+  review_reasons: string[];
+  evidence: GradingEvidenceItem[];
+  engine?: string | null;
+  candidate_ref?: string;
+  graded_at?: string | null;
+}
+
+export interface GradingReview {
+  review_id: number;
+  answer_id?: number | null;
+  reviewer: string;
+  decision: string;
+  previous_score?: number | null;
+  new_score?: number | null;
+  reason: string;
+  created_at: string;
+}
+
+export interface GradingRun {
+  run_id: string;
+  status: string;
+  engine?: string | null;
+  llm_calls?: number;
+  latency_ms?: number | null;
+  evidence_hash?: string | null;
+  started_at?: string;
+  ended_at?: string | null;
+}
+
+export interface GradingSubmission {
+  submission_id: number;
+  assessment_id: number;
+  student_id: number;
+  external_submission_id?: string | null;
+  source_system: string;
+  status: string;
+  total_score?: number | null;
+  max_score?: number | null;
+  percentage?: number | null;
+  confidence?: number | null;
+  final_grade?: string | null;
+  engine?: string | null;
+  requires_human_review: boolean;
+  review_reasons: string[];
+  anomaly_reasons: string[];
+  evidence_hash?: string | null;
+  graded_at?: string | null;
+  published_at?: string | null;
+  created_at?: string;
+  candidate_ref?: string;
+  assessment_title?: string;
+  answers: GradingAnswer[];
+  reviews: GradingReview[];
+  runs: GradingRun[];
+  grade_submission?: {
+    submission_id: number;
+    source_system: string;
+    raw_score?: number | null;
+    max_score?: number | null;
+    anomaly_status?: string;
+    created_at?: string;
+  } | null;
+  idempotent?: boolean;
+}
+
+export interface GradingQueueItem {
+  submission_id: number;
+  assessment_id: number;
+  student_id: number;
+  status: string;
+  total_score?: number | null;
+  max_score?: number | null;
+  percentage?: number | null;
+  confidence?: number | null;
+  final_grade?: string | null;
+  requires_human_review: boolean;
+  review_reasons: string[];
+  anomaly_reasons: string[];
+  created_at?: string;
+  graded_at?: string | null;
+}
+
+export interface GradingQuestionStat {
+  question_no: number;
+  question_type: string;
+  max_marks: number;
+  answers: number;
+  scored: number;
+  average_pct: number | null;
+  review_rate: number;
+  blank_rate: number;
+}
+
+export interface GradingRubricGap {
+  criterion_id: string;
+  criterion?: string | null;
+  attempts: number;
+  evidence_coverage: number;
+  awarded_ratio: number;
+}
+
+export interface GradingAnalytics {
+  status: string;
+  school_id: string;
+  assessment_id?: number | null;
+  thresholds: Record<string, number>;
+  submission_counts: Record<string, number>;
+  total_submissions: number;
+  score_buckets: Record<string, number>;
+  questions: GradingQuestionStat[];
+  review_reasons: Record<string, number>;
+  anomaly_counts: Record<string, number>;
+  rubric_gaps: GradingRubricGap[];
+  no_student_identifiers: boolean;
+}

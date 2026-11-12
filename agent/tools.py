@@ -16,6 +16,7 @@ from typing import Any, Callable, Literal, Optional
 import attendance_policy
 import clinic_service
 import curfew_guard
+import grading_engine
 import graph_fallback
 import pii_guard
 import policy_pack
@@ -30,6 +31,7 @@ from integrations.dom_sinker.mapper import (
 )
 from llm_client import DeterministicLLM
 
+from . import policy
 from .schema import AgentServices
 
 Effect = Literal["read", "propose", "write"]
@@ -1181,6 +1183,161 @@ def clinic_evidence_pack(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     }, evidence=evidence)
 
 
+
+
+# ---------------------------------------------------------------------------
+# GRADING-1 — read-only grading visibility (never writes a grade)
+# ---------------------------------------------------------------------------
+
+def _grading_evidence(kind: str, evidence_id: str, **extra: Any) -> dict[str, Any]:
+    return {"kind": kind, "id": evidence_id,
+            "submission_id": extra.pop("submission_id", None),
+            **extra}
+
+
+def grading_queue_scan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    status = str(args.get("status") or "NEEDS_REVIEW").strip().upper()
+    limit = max(1, min(int(args.get("limit") or 20), 100))
+    rows = grading_engine.grading_queue(ctx.school_id, status=status, limit=limit)
+    if not rows:
+        return ToolResult(
+            ok=True,
+            observation={
+                "status": status,
+                "count": 0,
+                "summary": f"No grading submissions are in {status}.",
+            },
+            evidence=[_grading_evidence(
+                "grading_queue", f"grading_queue:{ctx.school_id}:{status}:empty",
+                count=0, status=status)],
+        )
+    evidence = [
+        _grading_evidence(
+            "grading_queue",
+            f"grading_queue:{ctx.school_id}:{status}:{row['submission_id']}",
+            submission_id=int(row["submission_id"]),
+            assessment_id=int(row["assessment_id"]),
+            status=row["status"],
+            percentage=_num_or_none(row.get("percentage")),
+            review_reasons=row.get("review_reasons") or [],
+        )
+        for row in rows[:5]
+    ]
+    return ToolResult(ok=True, observation={
+        "status": status,
+        "count": len(rows),
+        "assessment_ids": sorted({int(r["assessment_id"]) for r in rows}),
+        "submission_ids": [int(r["submission_id"]) for r in rows[:20]],
+        "review_reasons": sorted({reason for row in rows
+                                  for reason in (row.get("review_reasons") or [])}),
+        "summary": (f"{len(rows)} grading submission(s) in {status}; "
+                    "moderation is required before publication."),
+    }, evidence=evidence)
+
+
+def grading_submission_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    submission_id = int(args["submission_id"])
+    submission = grading_engine.get_submission(ctx.school_id, submission_id)
+    if submission is None:
+        return _fail(policy.REFUSAL_NO_EVIDENCE,
+                     f"Grading submission {submission_id} not found")
+    answers = [
+        {
+            "question_no": answer.get("question_no"),
+            "question_type": answer.get("question_type"),
+            "score": _num_or_none(answer.get("score")),
+            "max_score": _num_or_none(answer.get("max_score")),
+            "confidence": _num_or_none(answer.get("confidence")),
+            "engine": answer.get("engine"),
+            "requires_human_review": bool(answer.get("requires_human_review")),
+            "review_reasons": answer.get("review_reasons") or [],
+            "evidence_count": len(answer.get("evidence") or []),
+        }
+        for answer in submission.get("answers") or []
+    ]
+    evidence = [_grading_evidence(
+        "grading_submission",
+        f"grading_submission:{submission_id}",
+        submission_id=submission_id,
+        status=submission.get("status"),
+        percentage=_num_or_none(submission.get("percentage")),
+        requires_human_review=bool(submission.get("requires_human_review")),
+    )]
+    return ToolResult(ok=True, observation={
+        "submission_id": submission_id,
+        "assessment_id": int(submission["assessment_id"]),
+        "status": submission.get("status"),
+        "total_score": _num_or_none(submission.get("total_score")),
+        "max_score": _num_or_none(submission.get("max_score")),
+        "percentage": _num_or_none(submission.get("percentage")),
+        "confidence": _num_or_none(submission.get("confidence")),
+        "final_grade": submission.get("final_grade"),
+        "review_reasons": submission.get("review_reasons") or [],
+        "anomaly_reasons": submission.get("anomaly_reasons") or [],
+        "answers": answers,
+        "summary": (f"Submission {submission_id} is {submission.get('status')} at "
+                    f"{_num_or_none(submission.get('percentage'))}% across "
+                    f"{len(answers)} question(s); "
+                    f"{sum(1 for a in answers if a['requires_human_review'])} "
+                    "answer(s) need moderation."),
+    }, evidence=evidence)
+
+
+def grading_rubric_gap_scan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    assessment_id = (int(args["assessment_id"])
+                     if args.get("assessment_id") is not None else None)
+    report = grading_engine.analytics(ctx.school_id, assessment_id=assessment_id)
+    gaps = report.get("rubric_gaps") or []
+    evidence_id = (f"grading_rubric_gap:{ctx.school_id}:"
+                   f"{assessment_id if assessment_id is not None else 'all'}")
+    evidence = [_grading_evidence(
+        "grading_rubric_gap", evidence_id,
+        assessment_id=assessment_id,
+        gaps=len(gaps),
+        criteria=[gap.get("criterion_id") for gap in gaps[:10]],
+    )]
+    return ToolResult(ok=True, observation={
+        "assessment_id": assessment_id,
+        "gap_count": len(gaps),
+        "rubric_gaps": gaps[:10],
+        "summary": (f"{len(gaps)} rubric criterion/criteria show weak evidence or "
+                    "low awarded ratios." if gaps else
+                    "No rubric gaps detected in the graded evidence."),
+    }, evidence=evidence)
+
+
+def grading_analytics_report(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    assessment_id = (int(args["assessment_id"])
+                     if args.get("assessment_id") is not None else None)
+    report = grading_engine.analytics(ctx.school_id, assessment_id=assessment_id)
+    evidence_id = (f"grading_analytics:{ctx.school_id}:"
+                   f"{assessment_id if assessment_id is not None else 'all'}")
+    evidence = [_grading_evidence(
+        "grading_analytics", evidence_id,
+        assessment_id=assessment_id,
+        total_submissions=report.get("total_submissions"),
+        review_reasons=report.get("review_reasons") or {},
+    )]
+    return ToolResult(ok=True, observation={
+        "assessment_id": assessment_id,
+        "total_submissions": report.get("total_submissions"),
+        "submission_counts": report.get("submission_counts") or {},
+        "score_buckets": report.get("score_buckets") or {},
+        "questions": report.get("questions") or [],
+        "review_reasons": report.get("review_reasons") or {},
+        "anomaly_counts": report.get("anomaly_counts") or {},
+        "summary": (f"{report.get('total_submissions')} grading submission(s); "
+                    f"{report.get('submission_counts', {}).get('NEEDS_REVIEW', 0)} "
+                    "need moderation."),
+    }, evidence=evidence)
+
+
+def _num_or_none(value: Any) -> Any:
+    try:
+        return round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
+
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
@@ -1437,6 +1594,63 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_evidence_pack,
+    ),
+    "grading.queue_scan": ToolSpec(
+        name="grading.queue_scan",
+        summary="List grading submissions awaiting moderation with ids and counts (read-only).",
+        params={
+            "type": "object",
+            "properties": {
+                "status": {"type": "string",
+                           "enum": ["NEEDS_REVIEW", "READY", "PENDING_APPROVAL",
+                                    "PUBLISHED", "DRAFT", "RECEIVED"]},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="curriculum",
+        effect="read",
+        idempotent=True,
+        handler=grading_queue_scan,
+    ),
+    "grading.submission_summary": ToolSpec(
+        name="grading.submission_summary",
+        summary="Per-question scores, confidence, review reasons and evidence counts for one submission.",
+        params={
+            "type": "object",
+            "properties": {"submission_id": {"type": "integer"}},
+            "required": ["submission_id"],
+        },
+        permission="curriculum",
+        effect="read",
+        idempotent=True,
+        handler=grading_submission_summary,
+    ),
+    "grading.rubric_gap_scan": ToolSpec(
+        name="grading.rubric_gap_scan",
+        summary="Find rubric criteria whose evidence coverage or awarded ratio is weak.",
+        params={
+            "type": "object",
+            "properties": {"assessment_id": {"type": "integer"}},
+            "required": [],
+        },
+        permission="curriculum",
+        effect="read",
+        idempotent=True,
+        handler=grading_rubric_gap_scan,
+    ),
+    "grading.analytics": ToolSpec(
+        name="grading.analytics",
+        summary="Aggregate score distribution, question difficulty and review rate. No student identifiers.",
+        params={
+            "type": "object",
+            "properties": {"assessment_id": {"type": "integer"}},
+            "required": [],
+        },
+        permission="curriculum",
+        effect="read",
+        idempotent=True,
+        handler=grading_analytics_report,
     ),
 }
 

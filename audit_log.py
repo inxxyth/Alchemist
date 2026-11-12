@@ -47,9 +47,11 @@ EVENT_SYNC = "sync_run"
 EVENT_AUTH = "auth_rejection"
 EVENT_AGENT = "agent_run"
 EVENT_CLINIC = "clinic_episode"
+# GRADING-1: assessment, moderation and publication facts.
+EVENT_GRADING = "grading_event"
 EVENT_TYPES = frozenset({
     EVENT_APPROVAL, EVENT_SIDE_EFFECT, EVENT_SYNC, EVENT_AUTH, EVENT_AGENT,
-    EVENT_CLINIC,
+    EVENT_CLINIC, EVENT_GRADING,
 })
 
 # school_id stamped on rows where no client school could be resolved

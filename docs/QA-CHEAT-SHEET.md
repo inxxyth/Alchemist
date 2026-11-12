@@ -215,3 +215,35 @@ Audit page, `test_security.py` approval-scope tests.
 
 *If a number is not in this file or in `evidence/`, it is not a claim we can
 defend on stage. Do not improvise one.*
+
+
+## "How is AI grading different from a vendor's grading tool?"
+
+It is the school's own record, with evidence and a human gate. Objective
+answers are deterministic; structured/essay answers use the curriculum
+normaliser with per-criterion evidence, confidence and review reasons. A blank
+answer, a low-confidence answer or a scan with no transcript enters the
+moderation queue instead of receiving an invented mark. Publishing requires a
+`PUBLISH_GRADING_RESULT` approval and writes exactly one local
+`grade_submissions` row with source `alchemist_grading`. Alef is optional; the
+engine does not depend on it. *Proof:* `grading_engine.py`,
+`test_grading_engine.py` (26 cases), `web/e2e/grading-demo.spec.ts`,
+`docs/grading.md`.
+
+## "Can a teacher just accept the AI mark?"
+
+They can, but they must record it. `ACCEPT`, `OVERRIDE` and `REJECT` are stored
+in `grading_reviews`; `OVERRIDE` requires a new score and a reason. While any
+answer remains unresolved the publish button is disabled and the API returns
+`GRADING_NOT_READY`. The approval row is a second, independent gate. *Proof:*
+`test_publish_blocks_unresolved_review`,
+`test_override_recalculates_totals_and_audits`,
+`test_rejected_publish_returns_to_ready_without_row`.
+
+## "Does student data go to the model?"
+
+Only the question, rubric/key, a redacted response and a pseudonymous
+`candidate_ref`. E-mails, Emirates IDs, phones and known student names are
+scrubbed before egress; `MSOE_LLM_EXTERNAL=off` makes no external call.
+*Proof:* `test_model_payload_has_no_student_identity`,
+`pii_guard.redact_for_model`, `docs/compliance/GRADING-DATA-NOTE.md`.

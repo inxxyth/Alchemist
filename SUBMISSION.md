@@ -18,7 +18,10 @@ carries the graph path that produced it, and when the path does not exist it
 refuses instead of answering. It also closes the school clinic loop: a coded
 episode, consent/allergy gate, attendance reconciliation, grounded parent
 message, outcome, evidence pack and pattern detection — with the same
-approval gate. It is built for the UAE regulatory surface — KHDA, ADEK, SPEA,
+approval gate. It also grades assessments itself: deterministic objective
+marks, rubric evidence for structured/essay answers, a moderation queue and a
+`PUBLISH_GRADING_RESULT` approval that writes the school's own gradebook row.
+It is built for the UAE regulatory surface — KHDA, ADEK, SPEA,
 MoE — and is host-agnostic: the same agent runs against Gibbon, PowerSchool,
 iSAMS, OneRoster or a CSV drop.
 
@@ -28,13 +31,14 @@ iSAMS, OneRoster or a CSV drop.
 
 | Module | Lines | Responsibility |
 | --- | ---: | --- |
-| `main.py` | 4,821 | FastAPI app, 77 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
+| `main.py` | 5,109 | FastAPI app, 88 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
 | `connectors/` | 6,122 | 8 SIS dialects: Gibbon, PowerSchool, iSAMS, OneRoster, OpenEduCat, Graph Education, Canvas, CSV drop |
 | `sis_adapter.py` | 1,559 | Canonical mapping engine — normalises every dialect into one roster shape |
 | `llm_client.py` | 1,000 | OpenRouter client, 3 workload tiers, deterministic offline fallback, number-guarded grounding |
 | `build_knowledge_graph.py` | 945 | Policy → Standard → RiskFlag graph builder (Neo4j) |
 | `integrations/` | 1,108 | `HostAdapter` protocol, Gibbon + synthetic adapters, DOM sinker, split-screen preview + drift |
-| `rubric_engine.py` | 557 | IGCSE / IB / CBSE / MoE rubric evaluation |
+| `rubric_engine.py` | 574 | IGCSE / IB / CBSE / MoE rubric evaluation (deterministic + optional FAST_JSON) |
+| `grading_engine.py` | 2,473 | Assessments, submissions, per-question evidence, moderation, publish gate, analytics |
 | `family_inbox.py` | 560 | Deduplicated family inbox, priority classes, quiet-hours release |
 | `clinic_service.py` | 2,830 | Clinic episodes: coded record, consent/allergy gate, attendance reconciliation, medication MAR, patterns, evidence pack |
 | `grade_integrity.py` | 493 | Grade anomaly detection, adjudication SLA |
@@ -52,12 +56,12 @@ iSAMS, OneRoster or a CSV drop.
 | `auth_gibbon.py` | 242 | HMAC SSO assertion verify, nonce + TTL, role map |
 | `approval_preflight.py` | 134 | Pre-approval readiness check |
 | `integrations/gibbon/` | 781 | Reference host adapter (our code, not upstream) |
-| `agent/` | 3,110 | AgentRun loop: schema, trace, effect algebra, 10 typed tools, deterministic + LLM planners, runtime |
+| `agent/` | 3,755 | AgentRun loop: schema, trace, effect algebra, 14 typed tools, deterministic + LLM planners, runtime |
 | `policy_vault/` | 7 docs | UAE regulatory corpus + pack config |
-| `schema.sql` | — | 25 tables, idempotent migrations only (never DROP) |
-| `web/src/` | 6,622 | React SPA — dashboard, compliance, curriculum, substitutes, executive, graph, approvals, agent run, portal sinker, clinic desk |
-| `test_*.py` | 10,673 | 225 release-gate tests across 30 test files (264 pytest cases collected) |
-| **Total** | **~43,400** | |
+| `schema.sql` | 809 | 31 tables, idempotent migrations only (never DROP) |
+| `web/src/` | 7,952 | React SPA — dashboard, compliance, curriculum, grading, substitutes, executive, graph, approvals, agent run, portal sinker, clinic desk |
+| `test_*.py` | 11,448 | Release-gate tests across 31 test files (290 pytest cases collected) |
+| **Total** | **~48,000** | |
 
 ## What is not ours
 
@@ -107,10 +111,12 @@ git clone --recurse-submodules https://github.com/inxxyth/Alchemist.git
 cd Alchemist
 
 make demo-fast     # synthetic host, offline: Postgres + Neo4j + API + MailHog
-make test          # default-stack suite (225 tests)
-make test-full     # release gate incl. Gibbon writeback/sync (240 tests)
+make test          # default-stack suite (251 tests)
+make test-full     # release gate incl. Gibbon writeback/sync (266 tests)
 make clinic-seed   # synthetic CLINIC-DEMO-* students, episodes and patterns
 make e2e-clinic    # refusal -> consent -> approval -> attendance -> evidence
+make grading-seed  # synthetic GRADING-DEMO-* assessment and submissions
+make e2e-grading   # evidence -> moderation -> publish approval -> analytics
 ```
 
 ```bash
@@ -132,7 +138,7 @@ curl -s -X POST localhost:8000/api/v1/executive/query \
 
 Proof run with figures, screenshots and logs:
 `ALCHEMIST-PROOF-BOOK-v2.html`, `evidence/g6/`, `evidence/g7/`,
-`evidence/clinic/`.
+`evidence/clinic/`, `evidence/grading/`.
 
 ---
 
@@ -141,7 +147,7 @@ Proof run with figures, screenshots and logs:
 | Criterion | Where it is answered |
 | --- | --- |
 | **Identify** — a real challenge and the people affected | UAE school compliance: an inspector asks "on what basis?", and nobody can produce a traceable path from a student's case to the regulation that governs it. Affected: principals, compliance officers, 50–5,000 students per campus, and their families. |
-| **Build** — reasoning, tools, action | Policy graph as the reasoning substrate; 8 SIS connectors + DOM portal driver as tools; approval-gated outbox as action. Clinic episodes add consent/allergy safety and attendance reconciliation without a new service. |
+| **Build** — reasoning, tools, action | Policy graph as the reasoning substrate; 8 SIS connectors + DOM portal driver as tools; approval-gated outbox as action. Clinic episodes add consent/allergy safety and attendance reconciliation without a new service. The grading engine adds deterministic + rubric grading with per-question evidence and an approval-gated publish. |
 | **Validate** — need, business potential, measurable impact | `roi_model.py` measures removed coordination time against published, editable assumptions — the module deliberately refuses to inflate "cost avoided". `Roi` is surfaced in the SPA and exposed at `/api/v1/roi/report`. |
 | **Final** — a fully functional agent, live | Synthetic host mode (`integrations/synthetic.py`) runs the full agent with no PHP and no MySQL. Neo4j is the primary graph backend; the M4 Python/SQL four-hop fallback keeps the evidence path (and `/health`'s reported backend) alive when Neo4j is unavailable. |
 

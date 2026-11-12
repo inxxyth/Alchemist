@@ -169,3 +169,26 @@ unexpired `consent_tokens` row (`consent_given=TRUE`) and no allergy conflict.
 `execute_approval` re-checks at approval time and refuses even when
 `force=true`. `agent/` exposes five clinic read/propose tools; no clinic tool
 has `effect="write"`.
+
+
+## AI grading (GRADING-1)
+
+`grading_engine.py` adds an assessment/submission/evidence layer above the
+existing `rubric_engine` primitive. It does not fork the mark-scheme
+normaliser: `structured`, `essay` and `math_working` questions are normalised
+through `rubric_engine.normalize_mark_scheme`, then graded with the
+deterministic matcher or the optional FAST_JSON model.
+
+Six additive tables hold the record: `grading_assessments`,
+`grading_questions`, `grading_submissions`, `grading_answers`,
+`grading_reviews` and `grading_runs`. Objective answers are deterministic
+(`confidence=1.0`); rubric answers always require review. Scan answers are
+triaged by `scan_triage` before any grading; no transcript means no invented
+mark. `MSOE_LLM_EXTERNAL=off` is a complete path, not an error path.
+
+Publication is a two-key operation: the teacher moderates every unresolved
+answer, then `PUBLISH_GRADING_RESULT` is staged in `approval_actions`; the human
+approval path applies an idempotent local write to `grade_submissions` with
+`source_system='alchemist_grading'`. There is no direct grade write route and no
+external SIS write in v1. `agent/` exposes four read-only grading tools; none
+has `effect="write"`.

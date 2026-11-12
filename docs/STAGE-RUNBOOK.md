@@ -164,3 +164,41 @@ Expected flow:
 
 Evidence: `evidence/clinic/clinic-result.json` (real approval ids, hashes,
 pattern counts), `clinic.png`, `clinic-refusal.png`.
+
+
+## Grading demo (GRADING-1)
+
+```bash
+make demo-fast
+make grading-seed
+make e2e-grading
+```
+
+The seed is synthetic (`GRADING-DEMO-*`). Open `/app/grading`. The trust beat is
+that a low-confidence essay and an untranscribed scan are **not** given a raw
+published mark: they enter the moderation queue, and publication only happens
+through the real approval inbox.
+
+Expected flow:
+
+1. Select **IGCSE Physics — Forces**; show the five questions, boundaries and
+   normalised rubric.
+2. Grade the exact submission in the UI → deterministic MCQ/numeric/short
+   answer evidence at 100% confidence.
+3. Open the low-confidence essay → rubric evidence, confidence below 0.80,
+   `LOW_CONFIDENCE` / `DETERMINISTIC_FALLBACK`.
+4. Open the scan → `SCAN_TRIAGE_MANUAL` / `NO_TRANSCRIPT`, score `—`.
+5. Moderate the essay answers with a reason → totals recalculate.
+6. Stage publish → a `PUBLISH_GRADING_RESULT` approval; approve it → one
+   `grade_submissions` row with `source_system='alchemist_grading'`.
+7. Analytics shows score distribution, question difficulty, review rate and
+   rubric gaps. The agent can explain the queue but cannot write a grade.
+
+Measured run (2026-11-12, `MSOE_LLM_EXTERNAL=off`):
+assessment `404`, submissions `448–452`, low-confidence essay `451`, scan
+`452`, approval `ACT-11261`, gradebook row `97`, source `alchemist_grading`,
+analytics `NEEDS_REVIEW 4 / PUBLISHED 1`.
+
+Evidence: `evidence/grading/grading-result.json`, `grading-exact-evidence.png`,
+`grading-queue.png`, `grading-essay-review.png`, `grading-scan-queue.png`,
+`grading-publish-staged.png`, `grading-analytics.png`.
