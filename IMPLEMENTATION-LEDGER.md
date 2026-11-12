@@ -126,3 +126,22 @@ Scope for this session: `handoff.md` §0 quick start + §5 "Next unblocked tasks
 | ID | Task | Status | Files changed | Evidence/command | Notes |
 |----|------|--------|---------------|------------------|-------|
 | CLINIC-1 | Clinic episode automation (post-qualification G7 amendment) | DONE | `clinic_service.py` (new), `schema.sql`, `main.py`, `approval_preflight.py`, `auth_gibbon.py`, `audit_log.py`, `family_inbox.py`, `client.manifest.yml`, `policy_vault/*`, `agent/*`, `web/src/*`, `test_clinic.py` (new), `scripts/seed_clinic_demo.py` (new), `web/e2e/clinic-demo.spec.ts` (new), `Makefile`, `docs/clinic*.md`, `docs/compliance/CLINIC-DATA-NOTE.md` | `python3 -m pytest -q test_clinic.py` → 14 passed; `make test` → pytest suites + 14/14 API smoke; `make test-full` → Gibbon writeback 10/10 + sync 5/5; `make e2e-clinic` / `e2e-agent` / `e2e-sinker` → 1 passed each; `python3 validate_policy_pack.py policy_vault/` → 0 violations, 0 warnings; `npm --prefix web test` → 38 passed; `npm --prefix web run build` → success; evidence `evidence/clinic/clinic-result.json` | Adds six clinic tables + `consent_tokens.consent_given`; `/api/v1/clinic/*`; five agent tools; `clinic` permission + `nurse` role; health-policy clauses 11–14. No new services/containers/connectors/dependencies. No live portal. No external write without `approval_actions`. Not part of the January 2027 qualification submission. |
+
+## GRADING-1 — post-qualification amendment (2026-11-12)
+
+```text
+G7 AMENDMENT — GRADING-1 (post-qualification)
+Adds: grading_engine.py; six tables (grading_assessments, grading_questions,
+grading_submissions, grading_answers, grading_reviews, grading_runs);
+grade_submissions source 'alchemist_grading' + grading_submission_id;
+/api/v1/grading/* routes; four read-only agent tools (grading.queue_scan,
+grading.submission_summary, grading.rubric_gap_scan, grading.analytics);
+PUBLISH_GRADING_RESULT approval action; EVENT_GRADING audit event.
+No new services, containers, connectors or dependencies. No Alef dependency.
+No external write without approval_actions. No automatic publication.
+Not part of the January 2027 qualification submission.
+```
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| GRADING-1 | AI Grading Engine v1 (post-qualification G7 amendment) | IN_PROGRESS | `grading_engine.py` (new), `schema.sql`, `main.py`, `approval_preflight.py`, `audit_log.py`, `agent/*`, `web/src/*`, `test_grading_engine.py` (new), `scripts/seed_grading_demo.py` (new), `web/e2e/grading-demo.spec.ts` (new), `Makefile`, `docs/grading*.md`, `docs/compliance/GRADING-DATA-NOTE.md` | — | Plan: `scratch/AI-GRADING-PLAN.md`. Execution branch `grading-v1`, cut after `clinic-v1`. Deterministic path ships; AI optional; no raw score published without an approval row. |
