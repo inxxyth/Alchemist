@@ -1,0 +1,10 @@
+# Generated evidence files are binary: never diff them as text, never let
+# `git diff --check` inspect their bytes for trailing whitespace.
+*.pdf   binary
+*.docx  binary
+*.xlsx  binary
+*.pptx  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.ico   binary

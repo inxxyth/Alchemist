@@ -25,6 +25,10 @@ COPY connectors/ ./connectors/
 COPY integrations/ ./integrations/
 # AgentRun loop (M3) — planner, tools, trace and policy.
 COPY agent/ ./agent/
+# ALAN-1 — Alan runtime seams (schema, models, artifacts, connectors, tools).
+COPY alan/ ./alan/
+# ALAN-1 — persistent artifact template specs read by artifact_service.
+COPY templates/ ./templates/
 # Policy-pack library (Phase 5) — the reference pack + format spec, and the
 # synthetic fixture packs used by test_policy_pack.py.  policy_pack.py is
 # required at import time by sis_adapter; policy_vault/ is the default pack
