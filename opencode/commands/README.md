@@ -1,0 +1,18 @@
+# Alan commands
+
+These are the reusable slash commands for the Alchemist/Alan workflow. The
+canonical files live here; `make opencode-sync` copies them to
+`.opencode/commands/`.
+
+| Command | Agent | Purpose |
+|---|---|---|
+| `/alan-plan <task>` | `alan-lead` | Produce a bounded task brief and route specialists |
+| `/alan-status <area>` | `alan-explorer` | Read-only map of an area before planning |
+| `/alan-review [scope]` | `alan-reviewer` | Adversarial review of the current diff |
+| `/alan-verify [scope]` | `alan-qa` | Run the verification matrix and return a verdict |
+| `/alan-handoff` | `alan-lead` | Produce the end-of-task handoff report |
+| `/alan-release` | `alan-lead` | Run the final commit / Alan branch readiness gate |
+| `/alan-day1` | `alan-lead` | Start Alan Day 1 from the official kickoff prompt |
+
+Do not edit `.opencode/commands/` directly; edit here and run
+`make opencode-sync`.

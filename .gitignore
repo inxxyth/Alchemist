@@ -28,6 +28,8 @@ web/dist/
 .claude/
 .scratch/
 scratch/
+# Local screen-recording workspace — never committed, never shipped.
+my-video/
 # Bounded local command output
 .claude/state/spool-*
 .claude/state/openrouter-models.json
