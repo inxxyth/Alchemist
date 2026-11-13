@@ -22,6 +22,7 @@ explains, renders and proposes. It never writes, sends, submits or approves.
 | `BASELINE.md` | Recorded pre-Day-1 baseline: exact commands, counts, environment state |
 | `REPO-CONTEXT-PACK.md` | Ground-truth repo context for a model that cannot see the code |
 | `ORACLE-PROMPT.md` | Copy-paste review prompt for a chat-only frontier model |
+| `ORACLE-BRIEF.md` | **Frozen, corrected execution brief** from the oracle review — the instruction the executor follows |
 
 Local plans under the founder's gitignored `scratch/` are **not normative** and
 must not be assumed present.

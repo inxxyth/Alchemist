@@ -19,7 +19,8 @@ does the implementation. Do not ask the oracle to write code it cannot test.
 3. Paste §The prompt below.
 4. When it answers, do **not** ask it to "now write the code". Instead:
    - take its ranked moves and revised sequence;
-   - freeze the accepted ones into `scratch/ORACLE-BRIEF.md` (gitignored);
+   - freeze the accepted ones into `docs/planning/alan/ORACLE-BRIEF.md`
+     (already done for the first run; copy to `scratch/` if you prefer);
    - hand that brief to the executor with `/alan-kickoff`;
    - send back only **deltas** (what reality contradicted), not the whole repo.
 5. Keep one oracle thread per milestone. One thread per day is too fragmented;
@@ -157,8 +158,9 @@ Keep it under 500 words.
 
 - **Accept** only moves that name an existing module or a named seam, have a
   60-second proof, and fit the slice.
-- **Freeze** the accepted set into `scratch/ORACLE-BRIEF.md` (gitignored) as an
-  ordered list with acceptance conditions.
+- **Freeze** the accepted set into `docs/planning/alan/ORACLE-BRIEF.md` as an
+  ordered list with acceptance conditions (keep a copy in `scratch/` for the
+  executor if useful).
 - **Execute** with the coding agent against that brief. The executor may not
   re-plan; it returns a delta when reality differs.
 - **Feed back** only the delta. Do not re-upload the repository.

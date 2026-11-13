@@ -129,6 +129,8 @@ Tables:
 
 Extend:
 
+- `approval_actions` with `rejection_reason TEXT` (additive column; powers the
+  rejection reconciler — see `ORACLE-BRIEF.md` M1).
 - `agent_runs` with `thread_id`, `parent_run_id`, `agent_name`.
 - `agent_steps.phase` to include `ROUTE`, `SUBAGENT`, `SYNTHESIS`, `ARTIFACT`,
   `MEMORY`.
