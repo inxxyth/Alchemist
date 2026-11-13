@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Literal, Optional
 
+import attendance_comms
 import attendance_policy
 import clinic_service
 import curfew_guard
@@ -560,9 +561,11 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
     sen = {int(s["student_id"]): bool(s["sen_exempt"]) for s in students}
     grade_by_id = {int(s["student_id"]): int(s["grade_level"]) for s in students}
+    holidays = attendance_comms.load_public_holidays(school_id=ctx.school_id)
     results: list[dict[str, Any]] = []
     for student_id, dates in by_student.items():
-        effective = attendance_policy.compute_effective_absence_days(dates)
+        effective = attendance_policy.compute_effective_absence_days(
+            dates, public_holidays=holidays)
         stage = attendance_policy.resolve_escalation_stage(
             effective["effective_days"], is_sen_exempt=sen.get(student_id, False)
         )

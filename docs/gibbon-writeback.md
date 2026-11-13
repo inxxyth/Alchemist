@@ -11,6 +11,7 @@ Nothing is written before a human approval resolves the action.
 | `ASSIGN_SUBSTITUTE` | `gibbonStaffCoverage`, `gibbonStaffCoverageDate` | `requestType='Assigned'`, `Requested`, substitute in `gibbonPersonIDCoverage` |
 | `SEND_PARENT_NOTIFICATION` | `gibbonMessenger`, `gibbonMessengerTarget`, `gibbonMessengerReceipt` | `status='Draft'`, `email='Y'`, receipt `sent='N'`; never sent from Gibbon |
 | `SEND_PARENT_NOTIFICATION` (delivery) | MailHog SMTP + API | Message id recorded in the outbox result |
+| `SEND_FAMILY_DIGEST` | `gibbonMessenger`, `gibbonMessengerTarget`, `gibbonMessengerReceipt` | One sibling-consolidated digest; same draft-never-sent path as a parent notification. Source `family_notifications` rows flip to `dispatched` only after the write succeeds |
 
 `UPDATE_SCHEDULE` remains a logged simulation; it has no Gibbon target.
 

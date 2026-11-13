@@ -20,6 +20,7 @@ _TARGETS = {
     "CREATE_LEAVE_REQUEST": "gibbonStaffAbsence",
     "ASSIGN_SUBSTITUTE": "gibbonStaffCoverage",
     "SEND_PARENT_NOTIFICATION": "gibbonMessenger",
+    "SEND_FAMILY_DIGEST": "gibbonMessenger",
 }
 
 

@@ -347,6 +347,58 @@ CREATE UNIQUE INDEX IF NOT EXISTS family_notifications_dedup_uidx ON family_noti
 CREATE INDEX IF NOT EXISTS idx_family_notifications_inbox ON family_notifications (school_id, family_id, dispatched, created_at DESC);
 
 -- ---------------------------------------------------------------------------
+-- attendance_outreach  (attendance escalation → approved WhatsApp/email)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS attendance_outreach (
+    outreach_id      BIGSERIAL PRIMARY KEY,
+    batch_id         VARCHAR(32)  NOT NULL,
+    school_id        VARCHAR(64)  NOT NULL DEFAULT 'default',
+    student_id       BIGINT       NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    outreach_key     VARCHAR(64)  NOT NULL UNIQUE,
+    channel          VARCHAR(16)  NOT NULL,
+    escalation_stage VARCHAR(40)  NOT NULL,
+    effective_days   NUMERIC(5,2) NOT NULL,
+    absence_dates    JSONB        NOT NULL DEFAULT '[]',
+    language         VARCHAR(8)   NOT NULL DEFAULT 'en',
+    status           VARCHAR(24)  NOT NULL DEFAULT 'STAGED',
+    approval_id      VARCHAR(16),
+    outbox_id        BIGINT,
+    provider_message_id VARCHAR(128),
+    last_error       TEXT,
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    sent_at          TIMESTAMPTZ,
+    delivered_at     TIMESTAMPTZ,
+    read_at          TIMESTAMPTZ
+);
+ALTER TABLE attendance_outreach ADD COLUMN IF NOT EXISTS provider_message_id VARCHAR(128);
+ALTER TABLE attendance_outreach ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+ALTER TABLE attendance_outreach ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_attendance_outreach_student
+    ON attendance_outreach (school_id, student_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attendance_outreach_batch
+    ON attendance_outreach (batch_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_outreach_status
+    ON attendance_outreach (school_id, status);
+CREATE INDEX IF NOT EXISTS idx_attendance_outreach_provider
+    ON attendance_outreach (school_id, provider_message_id);
+
+-- ---------------------------------------------------------------------------
+-- school_calendar  (holiday dates used by attendance effective-day math)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS school_calendar (
+    calendar_id     BIGSERIAL PRIMARY KEY,
+    school_id       VARCHAR(64) NOT NULL DEFAULT 'default',
+    calendar_date   DATE        NOT NULL,
+    kind            VARCHAR(24) NOT NULL DEFAULT 'PUBLIC_HOLIDAY',
+    label           VARCHAR(128),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (school_id, calendar_date, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_school_calendar_window
+    ON school_calendar (school_id, calendar_date);
+
+-- ---------------------------------------------------------------------------
 -- grade_submissions  (Play #3 — grade integrity & adjudication SLA)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS grade_submissions (

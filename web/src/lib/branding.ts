@@ -26,6 +26,7 @@ const messages = {
   en: {
     dashboard: "Dashboard",
     agent: "Agent",
+    attendance: "Attendance",
     clinic: "Clinic",
     compliance: "Compliance",
     grading: "Grading desk",
@@ -53,6 +54,7 @@ const messages = {
   ar: {
     dashboard: "لوحة المعلومات",
     agent: "العميل الذكي",
+    attendance: "الحضور",
     clinic: "العيادة",
     compliance: "الامتثال",
     grading: "مكتب التصحيح",
@@ -88,6 +90,7 @@ export function translate(locale: Locale, key: MessageKey): string {
 export const navPermission: Record<string, string | null> = {
   "/": "dashboard",
   "/agent": "executive",
+  "/attendance": "approvals",
   "/clinic": "clinic",
   "/compliance": "compliance",
   "/grading": "curriculum",

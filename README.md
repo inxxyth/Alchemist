@@ -161,6 +161,8 @@ demo stack when it finishes.
 - [`docs/grading.md`](docs/grading.md) — assessment → evidence → moderation → publish gate
 - [`docs/architecture.md`](docs/architecture.md) — components, layers, adapter flow
 - [`docs/security.md`](docs/security.md) — hardening, privacy, licensing
+- [`docs/email-transport.md`](docs/email-transport.md) — one approval-gated outbound email path (SMTP or Gmail)
+- [`docs/composio-setup.md`](docs/composio-setup.md) — school IT handover: connect Gmail through Composio
 - [`docs/gibbon-sso.md`](docs/gibbon-sso.md) — SSO wire contract
 - [`docs/gibbon-writeback.md`](docs/gibbon-writeback.md) — approved writes
 - [`docs/gibbon-operations.md`](docs/gibbon-operations.md) — sync and grants

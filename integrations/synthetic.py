@@ -30,6 +30,7 @@ _TARGETS = {
     "CREATE_LEAVE_REQUEST": "syntheticLeave",
     "ASSIGN_SUBSTITUTE": "syntheticCoverage",
     "SEND_PARENT_NOTIFICATION": "syntheticMessage",
+    "SEND_FAMILY_DIGEST": "syntheticMessage",
 }
 _KIND_ACTION = {
     "leave": "CREATE_LEAVE_REQUEST",

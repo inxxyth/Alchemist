@@ -49,13 +49,18 @@ export function ApprovalList({
   const [actionFilter, setActionFilter] = useState("");
   const location = useLocation();
   const hashTarget = location.hash.replace(/^#/, "");
+  const search = new URLSearchParams(location.search);
+  const outreachKind = search.get("outreach_kind") || "";
+  const batchId = search.get("batch_id") || "";
   const { data, error, loading } = useAsync(
     () =>
       api.approvals({
         action: actionFilter || undefined,
+        outreach_kind: outreachKind || undefined,
+        batch_id: batchId || undefined,
         limit: compact ? undefined : 100,
       }),
-    [nonce, refreshToken, actionFilter, compact],
+    [nonce, refreshToken, actionFilter, outreachKind, batchId, compact],
   );
 
   useEffect(() => {
@@ -67,6 +72,33 @@ export function ApprovalList({
       behavior: "smooth",
     });
   }, [hashTarget, data]);
+
+  async function decideBatch(decision: "approve" | "reject") {
+    if (!batchId) return;
+    setBusy(`batch:${batchId}`);
+    setMessage(null);
+    try {
+      const result = await api.executeApprovalBatch({
+        batch_id: batchId,
+        decision,
+        reviewer,
+        note,
+      });
+      const counts = result.counts;
+      setMessage(
+        `Batch ${result.batch_id}: ${counts.executed ?? 0} executed, ` +
+          `${counts.rejected ?? 0} rejected, ${counts.failed ?? 0} failed, ` +
+          `${counts.blocked ?? 0} blocked.`,
+      );
+      setNonce((value) => value + 1);
+      setExpanded(null);
+      onChanged?.();
+    } catch (problem) {
+      setMessage(problem instanceof Error ? problem.message : String(problem));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function decide(
     action: PendingAction,
@@ -138,6 +170,46 @@ export function ApprovalList({
           </label>
         ) : null}
       </div>
+      {outreachKind || batchId ? (
+        <div className="button-row">
+          {outreachKind ? (
+            <StatusBadge tone="warning">
+              {humanize(outreachKind)} notices
+            </StatusBadge>
+          ) : null}
+          {batchId ? (
+            <>
+              <span className="muted">Batch {batchId}</span>
+              <button
+                type="button"
+                className="btn btn-approve"
+                disabled={busy === `batch:${batchId}`}
+                onClick={() => void decideBatch("approve")}
+              >
+                {busy === `batch:${batchId}` ? "Executing batch…" : "Approve batch"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-reject"
+                disabled={busy === `batch:${batchId}`}
+                onClick={() => void decideBatch("reject")}
+              >
+                Reject batch
+              </button>
+              <a
+                className="btn btn-ghost"
+                href={
+                  outreachKind
+                    ? `?outreach_kind=${encodeURIComponent(outreachKind)}`
+                    : "?"
+                }
+              >
+                Clear batch filter
+              </a>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {message ? (
         <p className="inline-message" role="status">
           {message}

@@ -84,6 +84,17 @@ services:
       MSOE_SMTP_PORT: ${MSOE_SMTP_PORT:-1025}
       MSOE_SMTP_FROM: ${MSOE_SMTP_FROM:-alchemist@msoe.localhost}
       MSOE_MAILHOG_API: ${MSOE_MAILHOG_API:-http://mailhog:8025}
+      # Email transport (one path for every approved email). "host" keeps the
+      # SIS adapter + SMTP/MailHog; "composio" sends through Gmail via the
+      # Composio MCP session. Secrets come from the host env, never from here.
+      MSOE_EMAIL_TRANSPORT: ${MSOE_EMAIL_TRANSPORT:-host}
+      COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
+      MSOE_COMPOSIO_MCP_URL: ${MSOE_COMPOSIO_MCP_URL:-}
+      MSOE_COMPOSIO_MCP_HEADERS: ${MSOE_COMPOSIO_MCP_HEADERS:-}
+      MSOE_COMPOSIO_USER_ID: ${MSOE_COMPOSIO_USER_ID:-alchemist-school}
+      MSOE_COMPOSIO_TOOLKIT: ${MSOE_COMPOSIO_TOOLKIT:-gmail}
+      MSOE_COMPOSIO_EMAIL_TOOL: ${MSOE_COMPOSIO_EMAIL_TOOL:-GMAIL_SEND_EMAIL}
+      MSOE_EMAIL_FROM: ${MSOE_EMAIL_FROM:-}
       # Policy-pack library (Phase 5) — see policy_vault/FORMAT.md.
       # MSOE_POLICY_PACK is the pack governing school_id "default".
       # MSOE_POLICY_PACK_MAP is a JSON object {"school_id": "/path/to/pack"}

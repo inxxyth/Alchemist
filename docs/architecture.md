@@ -170,6 +170,33 @@ unexpired `consent_tokens` row (`consent_given=TRUE`) and no allergy conflict.
 `force=true`. `agent/` exposes five clinic read/propose tools; no clinic tool
 has `effect="write"`.
 
+## Family digest outbound staging
+
+`POST /api/v1/families/{family_id}/stage-digest` turns the sibling-consolidated
+digest into a `SEND_FAMILY_DIGEST` approval row instead of a direct dispatch.
+The payload carries the rendered message, the resolved parent contact, the
+source `notification_ids`, the language and the curfew decision. Approval
+preflight blocks an empty body, a missing recipient, an empty event set, an
+unconfigured channel, and a routine digest inside the 20:00–07:00 GST window.
+
+Channels are explicit, not implied:
+
+| Channel | Transport | Refusal |
+|---|---|---|
+| `email` | `mail_transport.deliver` → host adapter `write_message` (Gibbon messenger draft + SMTP, or synthetic host) **or** Composio MCP → Gmail | `CHANNEL_NOT_CONFIGURED` / `EMAIL_TRANSPORT_CONFIGURED` |
+| `whatsapp` | `messaging.deliver_whatsapp` → Meta WhatsApp Cloud API (`MSOE_WHATSAPP_TOKEN`, `MSOE_WHATSAPP_PHONE_NUMBER_ID`) | `CHANNEL_NOT_CONFIGURED` at staging and as a preflight blocker |
+
+`mail_transport.py` is the single outbound email path for the platform and
+requires an approval id (`UnapprovedSend` otherwise). `MSOE_EMAIL_TRANSPORT`
+selects `host` or `composio`; there is no silent fallback between them. See
+`docs/email-transport.md`.
+
+Execution runs through `_dispatch_family_digest`, writes a replay-safe
+`action_outbox` row under the channel target (`whatsappCloud`, `composioGmail`
+or the host message target), and only after a successful send marks the source
+notifications dispatched. `POST .../dispatch-digest` remains for backwards
+compatibility but bypasses the approval gate.
+
 
 ## AI grading (GRADING-1)
 

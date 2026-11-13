@@ -18,7 +18,9 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+import audit_log
 import curfew_guard
+import messaging
 import pii_guard
 
 try:
@@ -558,3 +560,235 @@ def render_family_digest(family_id: str, events: list[dict[str, Any]], *,
 def notification_ids(events: list[dict[str, Any]]) -> list[int]:
     return [int(e["notification_id"]) for e in events
             if e.get("notification_id") is not None]
+
+
+# ---------------------------------------------------------------------------
+# Outbound staging — a digest becomes a human-approved message
+# ---------------------------------------------------------------------------
+
+DIGEST_ACTION = "SEND_FAMILY_DIGEST"
+SUPPORTED_CHANNELS = ("email", "whatsapp")
+_RECIPIENT_COLUMNS = {"email": "parent_email", "whatsapp": "parent_phone"}
+
+
+def _norm_channel(channel: Optional[str]) -> str:
+    value = str(channel or "email").strip().lower()
+    if value in {"sms", "phone", "whatsapp"}:
+        return "whatsapp"
+    return "email" if value not in _RECIPIENT_COLUMNS else value
+
+
+def digest_key(school_id: str, family_id: str, ids: list[int], *,
+               language: str, channel: str) -> str:
+    """Stable identity for one digest of one event set."""
+    raw = "|".join([
+        str(school_id)[:64],
+        str(family_id)[:64],
+        ",".join(str(int(i)) for i in sorted(int(x) for x in ids or [])),
+        str(language or "en").lower(),
+        str(channel or "email").lower(),
+    ])
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+
+def _family_recipient(family_id: str, school_id: str,
+                      channel: str = "email") -> Optional[str]:
+    """Resolve the family's real parent contact for the chosen channel.
+
+    Returns ``None`` when no active student in the family has one — the caller
+    must refuse rather than invent an address.
+    """
+    column = _RECIPIENT_COLUMNS.get(_norm_channel(channel))
+    if column is None:  # pragma: no cover - guarded by _norm_channel
+        return None
+    try:
+        conn = _connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT {column} FROM students "
+                    "WHERE school_id=%s AND family_id=%s AND is_active=TRUE "
+                    "ORDER BY student_id LIMIT 1",
+                    (str(school_id)[:64], str(family_id)[:64]),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute(
+                        f"SELECT {column} FROM students "
+                        "WHERE school_id=%s AND family_id=%s "
+                        "ORDER BY student_id LIMIT 1",
+                        (str(school_id)[:64], str(family_id)[:64]),
+                    )
+                    row = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return None
+    value = str(row[0]).strip() if row and row[0] else ""
+    return value or None
+
+
+def _pending_digest(school_id: str, key: str) -> Optional[dict[str, Any]]:
+    """Return an existing PENDING_HUMAN_APPROVAL digest for this event set."""
+    try:
+        conn = _connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT action_id, payload FROM approval_actions "
+                    "WHERE school_id=%s AND action=%s "
+                    "AND status='PENDING_HUMAN_APPROVAL' "
+                    "AND payload->>'digest_key'=%s "
+                    "ORDER BY created_at DESC LIMIT 1",
+                    (str(school_id)[:64], DIGEST_ACTION, key),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return None
+    if not row:
+        return None
+    return {"action_id": row[0], "payload": row[1] or {}}
+
+
+def stage_family_digest(family_id: str, school_id: str = "default", *,
+                        approval_store: Any,
+                        channel: str = "email",
+                        language: Optional[str] = None,
+                        priority: Optional[str] = None,
+                        include_dispatched: bool = False,
+                        now_utc: Optional[datetime] = None,
+                        actor: str = "family_digest") -> dict[str, Any]:
+    """Stage one sibling-consolidated digest as PENDING_HUMAN_APPROVAL.
+
+    Nothing is sent here. The digest becomes an approval row carrying the
+    rendered message, its recipients, the source notification ids and the
+    curfew decision. Execution (and only execution) sends it through the host
+    adapter and then marks the source notifications dispatched.
+    """
+    ensure_family_schema()
+    sid = str(school_id)[:64]
+    fid = str(family_id)[:64]
+    events = list_family_events(fid, sid, include_dispatched=include_dispatched)
+    if not events:
+        return {"status": "EMPTY", "school_id": sid, "family_id": fid,
+                "event_count": 0,
+                "detail": "No undispatched notifications for this family."}
+
+    lang = str(language or family_preferred_language(fid, sid)).lower()
+    if lang not in SUPPORTED_LANGUAGES:
+        lang = "en"
+    chan = _norm_channel(channel)
+    channel_status = messaging.channel_status(chan)
+    if not channel_status["configured"]:
+        audit_log.record(
+            audit_log.EVENT_APPROVAL, action="family.digest.stage",
+            outcome="REFUSED", actor=actor or sid, school_id=sid,
+            detail={"family_id": fid, "channel": chan,
+                    "refusal_code": "CHANNEL_NOT_CONFIGURED",
+                    "event_count": len(events)},
+        )
+        return {"status": "REFUSED", "refusal_code": "CHANNEL_NOT_CONFIGURED",
+                "school_id": sid, "family_id": fid, "channel": chan,
+                "event_count": len(events),
+                "detail": channel_status["detail"]}
+    digest = render_family_digest(fid, events, language=lang, school_id=sid,
+                                  now_utc=now_utc, priority=priority)
+    ids = notification_ids(events)
+    key = digest_key(sid, fid, ids, language=lang, channel=chan)
+
+    existing = _pending_digest(sid, key)
+    if existing:
+        return {"status": "STAGED", "idempotent": True,
+                "approval_id": existing["action_id"], "school_id": sid,
+                "family_id": fid, "channel": chan, "language": lang,
+                "event_count": digest["event_count"],
+                "notification_ids": ids, "digest_key": key,
+                "digest": digest}
+
+    to = _family_recipient(fid, sid, chan)
+    if not to:
+        audit_log.record(
+            audit_log.EVENT_APPROVAL, action="family.digest.stage",
+            outcome="REFUSED", actor=actor or sid, school_id=sid,
+            detail={"family_id": fid, "channel": chan,
+                    "refusal_code": "NO_RECIPIENT", "event_count": len(ids)},
+        )
+        return {"status": "REFUSED", "refusal_code": "NO_RECIPIENT",
+                "school_id": sid, "family_id": fid, "channel": chan,
+                "event_count": len(ids),
+                "detail": (f"The family has no {chan} contact on file; "
+                           "nothing was staged.")}
+
+    payload = {
+        "school_id": sid,
+        "channel": chan,
+        "to": to,
+        "family_id": fid,
+        "language": lang,
+        "direction": digest["direction"],
+        "subject": digest["subject"],
+        "body": digest["body"],
+        "html_body": digest["html_body"],
+        "priority": digest["priority"],
+        "event_count": digest["event_count"],
+        "notification_ids": ids,
+        "digest_key": key,
+        "allowed_now": digest["allowed_now"],
+        "release_at_utc": digest["release_at_utc"],
+        "curfew_reason": digest["curfew_reason"],
+        "redaction_count": digest["redaction_count"],
+        "source_apps": sorted({str(e.get("source_app") or "sis")
+                               for e in digest["events"]}),
+        "basis": {
+            "source": "Family digest — deduplicated, ranked, localized",
+            "dedup": "content-hash across SIS/Alef/Seesaw/SchoolVoice/WhatsApp",
+            "notification_ids": ids,
+            "language": lang,
+            "curfew": digest["curfew_reason"],
+        },
+    }
+    approval_id = approval_store.stage(
+        DIGEST_ACTION, "WRITE",
+        (f"Family digest for {fid} covering {digest['event_count']} "
+         f"deduplicated event(s) in {lang}; rendered and staged. "
+         "Awaiting human approval — nothing sent."),
+        payload,
+    )
+    queued_until = None
+    if not digest["allowed_now"]:
+        schedule_release(fid, sid, ids, digest["release_at_utc"])
+        queued_until = digest["release_at_utc"]
+    audit_log.record(
+        audit_log.EVENT_APPROVAL, action="family.digest.stage",
+        outcome="STAGED", actor=actor or sid, school_id=sid,
+        detail={"family_id": fid, "approval_id": approval_id,
+                "channel": chan, "language": lang,
+                "event_count": digest["event_count"],
+                "notification_ids": ids,
+                "curfew_reason": digest["curfew_reason"],
+                "redaction_count": digest["redaction_count"]},
+    )
+    return {"status": "STAGED", "idempotent": False,
+            "approval_id": approval_id, "school_id": sid,
+            "family_id": fid, "channel": chan, "language": lang,
+            "event_count": digest["event_count"],
+            "notification_ids": ids, "digest_key": key,
+            "queued_until": queued_until, "digest": digest,
+            "payload": payload}
+
+
+def mark_digest_dispatched(payload: dict[str, Any]) -> int:
+    """Flip source notifications to dispatched after a successful send.
+
+    Called only from the approved side-effect path. Returns the row count.
+    """
+    ids = payload.get("notification_ids") or []
+    if not ids:
+        return 0
+    return mark_dispatched(
+        str(payload.get("family_id") or ""),
+        str(payload.get("school_id") or "default"),
+        [int(i) for i in ids],
+    )

@@ -8,11 +8,16 @@ impossible.  It never mutates the host, the approval, or the outbox.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
+import attendance_comms
+import attendance_policy
 import clinic_service
 import curfew_guard
 import grading_engine
+import mail_transport
+import messaging
 
 _CLINIC_LOCAL_ACTIONS = {
     "CLINIC_ADMINISTER_MEDICATION",
@@ -45,7 +50,7 @@ def _curfew_check(action: str, payload: dict[str, Any]) -> dict[str, Any] | None
     guard documents. The check is read-only: it blocks execution, it never
     schedules or sends anything.
     """
-    if action != "SEND_PARENT_NOTIFICATION":
+    if action not in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST"}:
         return None
     priority = str(payload.get("priority") or "").strip().upper()
     if not priority:
@@ -149,6 +154,251 @@ def build_readiness(record: dict[str, Any], adapter: Any,
                     f"{len(unresolved)} answer(s) still need moderation.",
                     "grading_engine",
                 ))
+    elif action == "SEND_FAMILY_DIGEST":
+        body_text = str(payload.get("body") or "").strip()
+        recipient = str(payload.get("to") or "").strip()
+        notification_ids = payload.get("notification_ids") or []
+        checks.append(_check(
+            "FAMILY_DIGEST_BODY", bool(body_text), "blocker",
+            "Digest body is rendered." if body_text
+            else "Digest body is empty; nothing to send.",
+            "family_inbox",
+        ))
+        checks.append(_check(
+            "FAMILY_DIGEST_RECIPIENT", bool(recipient), "blocker",
+            f"Digest recipient present ({payload.get('channel') or 'email'})."
+            if recipient else "No parent contact on file for this family.",
+            "family_inbox",
+        ))
+        checks.append(_check(
+            "FAMILY_DIGEST_EVENTS", bool(notification_ids), "blocker",
+            f"{len(notification_ids)} source notification(s) will be marked "
+            "dispatched after the send." if notification_ids
+            else "Digest has no source notification ids.",
+            "family_inbox",
+        ))
+        channel = messaging.channel_status(payload.get("channel"))
+        checks.append(_check(
+            "CHANNEL_CONFIGURED", channel["configured"], "blocker",
+            channel["detail"], "messaging",
+        ))
+        context["family_digest"] = {
+            "family_id": payload.get("family_id"),
+            "channel": payload.get("channel"),
+            "language": payload.get("language"),
+            "priority": payload.get("priority"),
+            "event_count": payload.get("event_count"),
+            "notification_ids": list(notification_ids),
+            "source_apps": payload.get("source_apps") or [],
+            "redaction_count": payload.get("redaction_count"),
+        }
+    elif (action == "SEND_PARENT_NOTIFICATION"
+          and str(payload.get("outreach_kind") or "")
+          == attendance_comms.OUTREACH_KIND):
+        recipient = str(payload.get("to") or "").strip()
+        body_text = str(payload.get("body") or "").strip()
+        absence_dates = list(payload.get("absence_dates") or [])
+        stored_stage = str(payload.get("escalation_stage") or "")
+        family_students = list(payload.get("students") or [])
+        is_family = bool(payload.get("consolidated") and family_students)
+        checks.append(_check(
+            "ATTENDANCE_RECIPIENT", bool(recipient), "blocker",
+            (f"Recipient present for {payload.get('channel') or 'email'}."
+             if recipient else "No parent contact on file for this student."),
+            "attendance_comms",
+        ))
+        checks.append(_check(
+            "ATTENDANCE_BODY", bool(body_text), "blocker",
+            "Notice body is rendered." if body_text
+            else "Notice body is empty; nothing to send.",
+            "attendance_comms",
+        ))
+        evidence_count = len(family_students) if is_family else len(absence_dates)
+        evidence_ok = bool(evidence_count) and bool(stored_stage)
+        checks.append(_check(
+            "ATTENDANCE_EVIDENCE", evidence_ok, "blocker",
+            (f"{evidence_count} student(s)/date(s) back the "
+             f"{stored_stage} notice." if evidence_ok
+             else "Notice has no absence evidence or escalation stage."),
+            "attendance_comms",
+        ))
+        current_stage = None
+        if stored_stage == attendance_comms.STAGE_LATE_PATTERN:
+            try:
+                threshold = max(1, int(attendance_comms.DEFAULT_LATE_THRESHOLD))
+                late_count = int(payload.get("late_count") or 0)
+                still_current = late_count >= threshold
+                checks.append(_check(
+                    "ATTENDANCE_LATE_PATTERN", still_current, "blocker",
+                    (f"{late_count} late arrival(s) still meet the "
+                     f"{threshold}-arrival threshold."
+                     if still_current else
+                     f"Only {late_count} late arrival(s) remain; the stored "
+                     f"lateness notice is stale. Rescan before sending."),
+                    "attendance_comms",
+                ))
+                context["attendance_notice"] = {
+                    "student_id": payload.get("student_id"),
+                    "stage": stored_stage,
+                    "current_stage": stored_stage,
+                    "issue_type": "LATENESS",
+                    "late_count": late_count,
+                    "late_threshold": threshold,
+                    "window": payload.get("attendance_window"),
+                    "channel": payload.get("channel"),
+                    "language": payload.get("language"),
+                    "outreach_key": payload.get("outreach_key"),
+                    "batch_id": payload.get("batch_id"),
+                    "sen_exempt": bool(payload.get("sen_exempt")),
+                }
+            except Exception as exc:
+                checks.append(_check(
+                    "ATTENDANCE_EVIDENCE_CHANGED", False, "blocker",
+                    f"Lateness evidence could not be re-checked: "
+                    f"{type(exc).__name__}: {exc}",
+                    "attendance_comms",
+                ))
+        else:
+            try:
+                holidays = payload.get("public_holidays")
+                holiday_set = (
+                    attendance_comms.load_public_holidays(holidays)
+                    if holidays else attendance_comms.load_public_holidays(
+                        school_id=str(payload.get("school_id")
+                                      or record.get("school_id")
+                                      or "default"))
+                )
+                if is_family:
+                    evidence_rows: list[dict[str, Any]] = []
+                    mismatches: list[str] = []
+                    for student in family_students:
+                        dates = [
+                            date.fromisoformat(str(d)[:10])
+                            for d in (student.get("absence_dates") or [])
+                        ]
+                        effective = attendance_policy.compute_effective_absence_days(
+                            dates, public_holidays=holiday_set)
+                        current_stage = attendance_policy.resolve_escalation_stage(
+                            effective["effective_days"],
+                            is_sen_exempt=bool(payload.get("sen_exempt")),
+                        )["stage"]
+                        evidence_rows.append({
+                            "student_id": student.get("student_id"),
+                            "student_name": student.get("student_name"),
+                            "effective_days": effective["effective_days"],
+                            "raw_days": effective["raw_days"],
+                            "current_stage": current_stage,
+                            "absence_dates": student.get("absence_dates") or [],
+                        })
+                        if (attendance_comms.stage_index(current_stage)
+                                != attendance_comms.stage_index(stored_stage)):
+                            mismatches.append(
+                                f"{student.get('student_name') or student.get('student_id')}"
+                                f" now resolves to {current_stage}")
+                    still_current = not mismatches
+                    checks.append(_check(
+                        "ATTENDANCE_STAGE_CURRENT", still_current, "blocker",
+                        (f"All {len(family_students)} sibling(s) still match "
+                         f"the stored {stored_stage} stage."
+                         if still_current else
+                         "; ".join(mismatches)
+                         + ". Rescan before sending the family notice."),
+                        "attendance_comms",
+                    ))
+                    context["attendance_notice"] = {
+                        "student_id": payload.get("student_id"),
+                        "student_ids": payload.get("student_ids") or [],
+                        "stage": stored_stage,
+                        "current_stage": (
+                            stored_stage if still_current else None),
+                        "issue_type": "ABSENCE",
+                        "consolidated": True,
+                        "students": evidence_rows,
+                        "window": payload.get("attendance_window"),
+                        "channel": payload.get("channel"),
+                        "language": payload.get("language"),
+                        "outreach_keys": payload.get("outreach_keys") or [],
+                        "batch_id": payload.get("batch_id"),
+                        "sen_exempt": bool(payload.get("sen_exempt")),
+                    }
+                else:
+                    parsed = [date.fromisoformat(str(d)[:10]) for d in absence_dates]
+                    effective = attendance_policy.compute_effective_absence_days(
+                        parsed, public_holidays=holiday_set)
+                    current_stage = attendance_policy.resolve_escalation_stage(
+                        effective["effective_days"],
+                        is_sen_exempt=bool(payload.get("sen_exempt")),
+                    )["stage"]
+                    still_current = (
+                        attendance_comms.stage_index(current_stage)
+                        == attendance_comms.stage_index(stored_stage)
+                    )
+                    checks.append(_check(
+                        "ATTENDANCE_STAGE_CURRENT", still_current, "blocker",
+                        (f"Stored {stored_stage} still matches the current evidence "
+                         f"({current_stage}, {effective['effective_days']:.1f} days)."
+                         if still_current else
+                         f"Attendance evidence now resolves to {current_stage}; the "
+                         f"stored {stored_stage} notice is stale. Rescan before sending."),
+                        "attendance_comms",
+                    ))
+                    context["attendance_notice"] = {
+                        "student_id": payload.get("student_id"),
+                        "stage": stored_stage,
+                        "current_stage": current_stage,
+                        "issue_type": payload.get("issue_type") or "ABSENCE",
+                        "effective_days": effective["effective_days"],
+                        "raw_days": effective["raw_days"],
+                        "double_counted_dates": effective["double_counted_dates"],
+                        "window": payload.get("attendance_window"),
+                        "channel": payload.get("channel"),
+                        "language": payload.get("language"),
+                        "outreach_key": payload.get("outreach_key"),
+                        "batch_id": payload.get("batch_id"),
+                        "sen_exempt": bool(payload.get("sen_exempt")),
+                    }
+            except Exception as exc:
+                checks.append(_check(
+                    "ATTENDANCE_EVIDENCE_CHANGED", False, "blocker",
+                    f"Attendance evidence could not be re-checked: "
+                    f"{type(exc).__name__}: {exc}",
+                    "attendance_comms",
+                ))
+        channel = messaging.channel_status(payload.get("channel"))
+        checks.append(_check(
+            "CHANNEL_CONFIGURED", channel["configured"], "blocker",
+            channel["detail"], "messaging",
+        ))
+        keys_to_check = list(payload.get("outreach_keys") or [])
+        if not keys_to_check and payload.get("outreach_key"):
+            keys_to_check = [payload.get("outreach_key")]
+        already_sent = []
+        for key in keys_to_check:
+            existing = attendance_comms.lookup_outreach(
+                str(payload.get("school_id") or record.get("school_id")
+                    or "default"),
+                str(key),
+            )
+            if existing and str(existing.get("status") or "").upper() == "SENT":
+                already_sent.append(existing.get("outreach_id"))
+        if already_sent:
+            checks.append(_check(
+                "ATTENDANCE_NOT_ALREADY_SENT", False, "blocker",
+                (f"Ledger row(s) {already_sent} are already SENT for this "
+                 "outreach; no second send is allowed."),
+                "attendance_comms",
+            ))
+        if payload.get("sen_exempt"):
+            checks.append(_check(
+                "ATTENDANCE_SEN_TONE", True, "warning",
+                "Student of Determination: this routes to support review, not "
+                "a punitive escalation.",
+                "attendance_comms",
+            ))
+        if target is not None:
+            result = adapter.preflight(action, payload) or {}
+            checks.extend(result.get("checks") or [])
+            context.update(result.get("context") or {})
     elif action in _CLINIC_LOCAL_ACTIONS:
         checks.append(_check(
             "LOCAL_CLINIC_WRITE", True, "warning",
@@ -205,6 +455,24 @@ def build_readiness(record: dict[str, Any], adapter: Any,
         result = adapter.preflight(action, payload) or {}
         checks.extend(result.get("checks") or [])
         context.update(result.get("context") or {})
+
+    # Email is delivered by exactly one provider platform-wide. An approval
+    # must not be offered when that provider cannot send.
+    if action in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST"}:
+        channel = str(payload.get("channel") or "email").strip().lower()
+        if channel not in {"whatsapp", "sms", "phone"}:
+            transport = mail_transport.status()
+            checks.append(_check(
+                "EMAIL_TRANSPORT_CONFIGURED", transport["configured"],
+                "blocker",
+                str(transport.get("detail")
+                    or f"Email provider: {transport['provider']}"),
+                "mail_transport",
+            ))
+            context["email_transport"] = {
+                "provider": transport["provider"],
+                "configured": transport["configured"],
+            }
 
     curfew = _curfew_check(action, payload)
     if curfew is not None:

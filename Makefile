@@ -1,4 +1,4 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full web e2e e2e-agent e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed evidence first-run
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed evidence first-run opencode-sync opencode-check opencode-verify
 
 COMPOSE ?= podman compose
 
@@ -80,7 +80,12 @@ test:
 	python3 -u test_security.py
 	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
 	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py test_offline_mode.py test_clinic.py test_grading_engine.py
+	python3 -m pytest -q test_attendance_comms.py test_attendance_api.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
+
+# Attendance outreach: scanner + approval-gated staging + batch execution.
+test-attendance:
+	python3 -m pytest -q test_attendance_comms.py test_attendance_api.py
 
 # Live Gibbon writeback + sync integration. Requires the Gibbon profile and
 # the Gibbon host manifest: `make demo-gibbon` first (or use `make test-full`).
@@ -161,3 +166,14 @@ web:
 	npm --prefix web test
 
 first-run: web build up-gibbon restore-db writeback-grants bootstrap bridge probe test-full
+
+# ---------------------------------------------------------------------------
+# OpenCode project setup
+# ---------------------------------------------------------------------------
+opencode-sync:
+	bash opencode/sync-opencode.sh
+
+opencode-check:
+	bash opencode/check-opencode.sh
+
+opencode-verify: opencode-sync opencode-check

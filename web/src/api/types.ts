@@ -959,3 +959,185 @@ export interface GradingAnalytics {
   rubric_gaps: GradingRubricGap[];
   no_student_identifiers: boolean;
 }
+
+export interface AttendanceIssue {
+  student_id: number;
+  student_name: string;
+  issue_type: "ABSENCE" | "LATENESS" | string;
+  late_count: number;
+  first_name?: string | null;
+  last_name?: string | null;
+  grade_level?: number | null;
+  school_name?: string | null;
+  parent_full_name?: string | null;
+  family_id?: string | null;
+  preferred_language?: string | null;
+  channel: string;
+  to?: string | null;
+  recipient_present: boolean;
+  effective_days: number;
+  raw_days: number;
+  double_counted_dates: string[];
+  absence_dates: string[];
+  last_absence_date?: string | null;
+  sen_exempt: boolean;
+  stage: string;
+  stage_label: string;
+  stage_description?: string;
+  priority: string;
+  window: { since: string; until: string };
+  outreach_status: string;
+  reason_code?: string | null;
+  existing_approval_id?: string | null;
+  last_sent_stage?: string | null;
+  last_sent_at?: string | null;
+  cooldown_until?: string | null;
+}
+
+export interface AttendanceScanResponse {
+  status: string;
+  school_id: string;
+  generated_at: string;
+  window: { since: string; until: string };
+  channel: string;
+  min_stage: string;
+  include_lateness?: boolean;
+  late_threshold?: number;
+  public_holidays: string[];
+  count: number;
+  counts_by_stage: Record<string, number>;
+  counts_by_status: Record<string, number>;
+  issues: AttendanceIssue[];
+}
+
+export interface AttendanceStageBody {
+  student_ids?: number[];
+  grade_level?: number;
+  since?: string;
+  until?: string;
+  min_stage?: string;
+  channel?: "email" | "whatsapp";
+  language?: string;
+  priority?: string;
+  include_sen_support?: boolean;
+  include_lateness?: boolean;
+  late_threshold?: number;
+  consolidate_family?: boolean;
+  dry_run?: boolean;
+  force?: boolean;
+  batch_label?: string;
+  public_holidays?: string[];
+  now_utc?: string;
+}
+
+export interface AttendanceStageItem {
+  student_id?: number;
+  student_name?: string;
+  student_ids?: number[];
+  student_names?: string[];
+  consolidated?: boolean;
+  outreach_keys?: string[];
+  grade_level?: number | null;
+  stage?: string;
+  channel?: string;
+  language?: string;
+  to?: string | null;
+  effective_days?: number;
+  status: string;
+  reason_code?: string | null;
+  approval_id?: string | null;
+  outreach_key?: string | null;
+  allowed_now?: boolean;
+  release_at_utc?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  cooldown_until?: string | null;
+  last_sent_stage?: string | null;
+  detail?: string | null;
+}
+
+export interface AttendanceStageResponse {
+  status: string;
+  batch_id: string;
+  school_id: string;
+  channel: string;
+  dry_run: boolean;
+  batch_label?: string | null;
+  truncated?: boolean;
+  count: number;
+  counts: Record<string, number>;
+  items: AttendanceStageItem[];
+  detail?: string | null;
+}
+
+export interface AttendanceOutreachRow {
+  outreach_id: number;
+  batch_id: string;
+  school_id: string;
+  student_id: number;
+  outreach_key: string;
+  channel: string;
+  escalation_stage: string;
+  effective_days: number;
+  absence_dates: string[];
+  language: string;
+  status: string;
+  approval_id?: string | null;
+  outbox_id?: number | null;
+  provider_message_id?: string | null;
+  last_error?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  sent_at?: string | null;
+  delivered_at?: string | null;
+  read_at?: string | null;
+  approval_status?: string | null;
+}
+
+export interface AttendanceCalendarEntry {
+  calendar_id: number;
+  school_id: string;
+  calendar_date: string;
+  kind: string;
+  label?: string | null;
+  created_at?: string | null;
+}
+
+export interface AttendanceCalendarResponse {
+  status: string;
+  school_id: string;
+  count: number;
+  entries: AttendanceCalendarEntry[];
+}
+
+export interface AttendanceCalendarUpdateBody {
+  action: "ADD" | "REMOVE";
+  dates: string[];
+  kind?: string;
+  label?: string;
+}
+
+export interface AttendanceOutreachResponse {
+  status: string;
+  school_id: string;
+  count: number;
+  items: AttendanceOutreachRow[];
+}
+
+export interface ApprovalBatchResponse {
+  status: string;
+  batch_id: string;
+  school_id: string;
+  decision: string;
+  requested: number;
+  counts: Record<string, number>;
+  items: Array<{
+    action_id: string;
+    student_id?: number | null;
+    status: string;
+    message?: string | null;
+    outbox_id?: number | null;
+    error?: string | null;
+    detail?: unknown;
+  }>;
+}

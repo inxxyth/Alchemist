@@ -89,7 +89,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-function query(params: Record<string, string | number | undefined>): string {
+function query(
+  params: Record<string, string | number | boolean | undefined>,
+): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") search.set(key, String(value));
@@ -149,9 +151,26 @@ export const api = {
   health: () => request<import("./types").Health>("/health"),
   sisStatus: () =>
     request<import("./types").SisStatus>("/api/v1/sis/status"),
-  approvals: (params: { action?: string; limit?: number; offset?: number } = {}) =>
+  approvals: (params: {
+    action?: string;
+    outreach_kind?: string;
+    batch_id?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) =>
     request<import("./types").ApprovalsResponse>(
       `/api/v1/approvals/pending${query(params)}`,
+    ),
+  executeApprovalBatch: (body: {
+    batch_id: string;
+    decision: "approve" | "reject";
+    reviewer?: string;
+    note?: string;
+    force?: boolean;
+  }) =>
+    request<import("./types").ApprovalBatchResponse>(
+      "/api/v1/approvals/execute-batch",
+      { method: "POST", body: JSON.stringify(body) },
     ),
   approval: (actionId: string) =>
     request<import("./types").ApprovalDetail>(
@@ -223,6 +242,52 @@ export const api = {
   sinkerExecute: (body: import("./types").SinkerExecuteBody) =>
     request<import("./types").SinkerExecuteResult>(
       "/api/v1/sinker/execute",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  // Attendance outreach
+  attendanceIssues: (params: {
+    since?: string;
+    until?: string;
+    grade_level?: number;
+    min_stage?: string;
+    channel?: string;
+    language?: string;
+    include_sen_support?: boolean;
+    limit?: number;
+  } = {}) =>
+    request<import("./types").AttendanceScanResponse>(
+      `/api/v1/attendance/issues${query(params)}`,
+    ),
+  stageAttendance: (body: import("./types").AttendanceStageBody) =>
+    request<import("./types").AttendanceStageResponse>(
+      "/api/v1/attendance/stage-outreach",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  attendanceOutreach: (params: {
+    status?: string;
+    student_id?: number;
+    batch_id?: string;
+    limit?: number;
+  } = {}) =>
+    request<import("./types").AttendanceOutreachResponse>(
+      `/api/v1/attendance/outreach${query(params)}`,
+    ),
+  attendanceCalendar: (params: {
+    since?: string;
+    until?: string;
+    kind?: string;
+    limit?: number;
+  } = {}) =>
+    request<import("./types").AttendanceCalendarResponse>(
+      `/api/v1/attendance/calendar${query(params)}`,
+    ),
+  attendanceCalendarUpdate: (
+    body: import("./types").AttendanceCalendarUpdateBody,
+  ) =>
+    request<{ status: string; school_id: string; updated?: number;
+              removed?: number; dates?: string[] }>(
+      "/api/v1/attendance/calendar",
       { method: "POST", body: JSON.stringify(body) },
     ),
 

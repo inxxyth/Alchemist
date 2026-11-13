@@ -49,10 +49,13 @@ from llm_client import (
     model_routing_status,
     parse_grade_scope,
 )
+import attendance_comms
 import audit_log
 import clinic_service
 import grading_engine
 import graph_fallback
+import mail_transport
+import messaging
 import roi_model
 import security
 import substitute_ranking
@@ -134,6 +137,7 @@ AUTH_RATE_LIMIT_PER_MINUTE = int(os.environ.get("MSOE_AUTH_RATE_LIMIT_PER_MINUTE
 _PUBLIC_PATHS = frozenset({
     "/", "/health", "/docs", "/redoc", "/openapi.json", "/favicon.ico",
     "/api/v1/host", "/api/v1/comms/whatsapp/webhook",
+    "/api/v1/comms/whatsapp/status",
 })
 _AUTH_EXCHANGE_PATH = HOST_CONFIG.exchange_path
 _AUTH_EXCHANGE_PATHS = frozenset({
@@ -162,6 +166,7 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/assessments/", "curriculum"),
     ("/api/v1/operations/substitute-dispatch", "substitutes"),
     ("/api/v1/executive/", "executive"),
+    ("/api/v1/attendance", "approvals"),
     ("/api/v1/approvals", "approvals"),
     ("/api/v1/outbox", "approvals"),
     ("/api/v1/sinker/", "approvals"),
@@ -1263,6 +1268,68 @@ class FamilyDigestRequest(BaseModel):
     now_utc: Optional[datetime] = None
 
 
+class FamilyDigestStageRequest(BaseModel):
+    """Stage one family digest as PENDING_HUMAN_APPROVAL (never sends)."""
+
+    channel: str = "email"
+    language: Optional[str] = None
+    priority: Optional[str] = None
+    include_dispatched: bool = False
+    now_utc: Optional[datetime] = None
+
+
+class AttendanceStageRequest(BaseModel):
+    """Stage attendance notices as PENDING_HUMAN_APPROVAL (never sends)."""
+
+    school_id: Optional[str] = None
+    student_ids: Optional[list[int]] = None
+    grade_level: Optional[int] = None
+    since: Optional[date] = None
+    until: Optional[date] = None
+    min_stage: str = "DAY_1_NOTICE"
+    channel: str = "email"
+    language: Optional[str] = None
+    priority: str = "ATTENDANCE_ALERT"
+    include_sen_support: bool = True
+    include_lateness: bool = True
+    late_threshold: Optional[int] = None
+    consolidate_family: bool = False
+    dry_run: bool = False
+    force: bool = False
+    batch_label: Optional[str] = None
+    public_holidays: Optional[list[str]] = None
+    now_utc: Optional[datetime] = None
+
+
+class ApprovalBatchDecision(BaseModel):
+    """Approve or reject every pending action in one staged attendance batch."""
+
+    batch_id: str = Field(..., min_length=4, max_length=64)
+    decision: str = Field(..., pattern="^(approve|reject)$")
+    reviewer: Optional[str] = "principal"
+    note: Optional[str] = None
+    force: bool = False
+
+
+class AttendanceCalendarRequest(BaseModel):
+    """Add or remove reference calendar dates used by the attendance scanner."""
+
+    school_id: Optional[str] = None
+    action: str = Field("ADD", pattern="^(ADD|REMOVE)$")
+    dates: list[date] = Field(default_factory=list)
+    kind: str = "PUBLIC_HOLIDAY"
+    label: Optional[str] = None
+
+
+class WhatsAppStatusPayload(BaseModel):
+    """Delivery receipt relayed from the WhatsApp provider webhook."""
+
+    school_id: Optional[str] = "default"
+    message_id: str = Field(..., min_length=4)
+    status: str = Field(..., pattern="^(sent|delivered|read|failed)$")
+    timestamp: Optional[str] = None
+
+
 class GradeIntegrityRequest(BaseModel):
     school_id: Optional[str] = None
     submissions: list[dict[str, Any]] = Field(default_factory=list)
@@ -1621,6 +1688,8 @@ def whoami(request: Request) -> dict[str, Any]:
 def list_pending_approvals(request: Request,
                            action: Optional[str] = None,
                            school_id: Optional[str] = None,
+                           outreach_kind: Optional[str] = None,
+                           batch_id: Optional[str] = None,
                            limit: Optional[int] = None,
                            offset: int = 0) -> dict[str, Any]:
     guardrail.assert_no_write("list_pending_approvals")
@@ -1629,6 +1698,19 @@ def list_pending_approvals(request: Request,
     items = approval_store.list_pending(school_id=caller_school)
     if action:
         items = [item for item in items if item.get("action") == action]
+    if outreach_kind:
+        wanted = str(outreach_kind).strip().upper()
+        items = [
+            item for item in items
+            if str((item.get("payload") or {}).get("outreach_kind") or "").upper()
+            == wanted
+        ]
+    if batch_id:
+        items = [
+            item for item in items
+            if str((item.get("payload") or {}).get("batch_id") or "")
+            == str(batch_id)
+        ]
     total = len(items)
     start = max(0, int(offset))
     if limit is None:
@@ -1809,6 +1891,142 @@ def _dispatch_grading_local(record: dict[str, Any],
             "outbox_id": succeeded["id"]}
 
 
+_AUDIT_RESULT_KEYS = (
+    "outbox_id", "failed", "simulated", "idempotent", "message_id",
+    "channel", "provider", "table", "truncated", "dispatched_count",
+    "outreach_marked", "target",
+)
+
+
+def _audit_result(result: Any) -> dict[str, Any]:
+    """Whitelist side-effect result fields before writing to ``audit_log``.
+
+    Provider responses can echo the recipient address and the message body.
+    Audit rows carry identifiers and outcomes, never provider payloads or PII.
+    """
+    if not isinstance(result, dict):
+        return {}
+    return {key: result.get(key) for key in _AUDIT_RESULT_KEYS if key in result}
+
+
+def _dispatch_family_digest(record: dict[str, Any],
+                            action_id: str) -> dict[str, Any]:
+    """Send one approved family digest on its chosen channel, replay-safely.
+
+    Email reuses the host adapter's ``write_message`` (Gibbon messenger draft +
+    SMTP, or the synthetic host). WhatsApp goes through the Cloud API transport
+    in :mod:`messaging` and refuses unless credentials are configured. Source
+    notifications flip to dispatched only after a successful send.
+    """
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id")
+                             or (record.get("payload") or {}).get("school_id")
+                             or "default"}
+    channel = family_inbox._norm_channel(payload.get("channel"))
+    target = ("whatsappCloud" if channel == "whatsapp"
+              else mail_transport.target(HOST_ADAPTER))
+    outbox_row = action_outbox_store.start(action_id, target, payload)
+    if outbox_row["status"] == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "simulated": False, "idempotent": True,
+                "outbox_id": outbox_row["id"]}
+    try:
+        if channel == "whatsapp":
+            result = messaging.deliver_whatsapp(
+                payload, approval_id=action_id)
+        else:
+            result = mail_transport.deliver(
+                payload, approval_id=action_id, host_adapter=HOST_ADAPTER,
+                enrich=_enrich_notification_payload)
+    except Exception as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}")
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "attempts": failed["attempts"],
+        }
+    succeeded = action_outbox_store.succeed(outbox_row["id"], result)
+    try:
+        dispatched = family_inbox.mark_digest_dispatched(payload)
+        mark_error = None
+    except Exception as exc:  # pragma: no cover - defensive
+        # The message already left; never turn a bookkeeping failure into a
+        # retry that could send it twice.
+        dispatched, mark_error = 0, f"{type(exc).__name__}: {exc}"
+    outcome = {**result, "failed": False, "simulated": False,
+               "outbox_id": succeeded["id"], "dispatched_count": dispatched}
+    if mark_error:
+        outcome["dispatch_mark_error"] = mark_error
+    return outcome
+
+
+def _dispatch_attendance_notice(record: dict[str, Any],
+                                action_id: str) -> dict[str, Any]:
+    """Send one approved attendance notice on its chosen channel.
+
+    Email reuses the host adapter. WhatsApp uses the Cloud API transport in
+    :mod:`messaging` and refuses unless credentials are configured. The ledger
+    flips to SENT only after the transport succeeds.
+    """
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id")
+                             or (record.get("payload") or {}).get("school_id")
+                             or "default"}
+    channel = attendance_comms._norm_channel(payload.get("channel"))
+    target = ("whatsappCloud" if channel == "whatsapp"
+              else mail_transport.target(HOST_ADAPTER))
+    outbox_row = action_outbox_store.start(action_id, target, payload)
+    if outbox_row["status"] == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "simulated": False, "idempotent": True,
+                "outbox_id": outbox_row["id"]}
+    try:
+        if channel == "whatsapp":
+            result = messaging.deliver_whatsapp(
+                payload, approval_id=action_id)
+        else:
+            result = mail_transport.deliver(
+                payload, approval_id=action_id, host_adapter=HOST_ADAPTER,
+                enrich=_enrich_notification_payload)
+    except Exception as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}")
+        try:
+            attendance_comms.mark_outreach_failed(
+                payload, f"{type(exc).__name__}: {exc}")
+        except Exception:
+            pass
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "attempts": failed["attempts"],
+        }
+    succeeded = action_outbox_store.succeed(outbox_row["id"], result)
+    try:
+        sent_marked = attendance_comms.mark_outreach_sent(
+            payload, action_id, int(succeeded["id"]),
+            provider_message_id=str(result.get("message_id") or "") or None)
+        mark_error = None
+    except Exception as exc:  # pragma: no cover - defensive
+        # The message already left. Never turn a bookkeeping failure into a
+        # retry that could send it twice.
+        sent_marked, mark_error = 0, f"{type(exc).__name__}: {exc}"
+    outcome = {**result, "failed": False, "simulated": False,
+               "outbox_id": succeeded["id"], "outreach_marked": sent_marked}
+    if mark_error:
+        outcome["outreach_mark_error"] = mark_error
+    return outcome
+
+
 def _dispatch_side_effect(record: dict[str, Any],
                           action_id: str) -> dict[str, Any]:
     """Execute the approved side effect through the configured host adapter.
@@ -1819,14 +2037,24 @@ def _dispatch_side_effect(record: dict[str, Any],
     """
     action = record["action"]
     payload = record.get("payload") or {}
+    if (action == "SEND_PARENT_NOTIFICATION"
+            and str(payload.get("outreach_kind") or "")
+            == attendance_comms.OUTREACH_KIND):
+        return _dispatch_attendance_notice(record, action_id)
     if action == grading_engine.PUBLISH_ACTION:
         return _dispatch_grading_local(record, action_id)
+    if action == "SEND_FAMILY_DIGEST":
+        return _dispatch_family_digest(record, action_id)
     if action in _CLINIC_LOCAL_TARGETS:
         return _dispatch_clinic_local(record, action_id)
     if action in {"SYNC_SEN_TO_ESIS_PASS", "UPDATE_ATTENDANCE_EXCUSED",
                   "SYNC_VERIFIED_GRADES"}:
         return _dispatch_dom_sinker(record, action_id)
     target = HOST_ADAPTER.target(action)
+    if action == "SEND_PARENT_NOTIFICATION" and target is not None:
+        # One email path for the whole platform: host adapter or Composio
+        # Gmail, selected once by MSOE_EMAIL_TRANSPORT.
+        target = mail_transport.target(HOST_ADAPTER)
     if target is None:
         return {"simulated": True,
                 "note": f"No external writeback registered for {action}; logged only."}
@@ -1847,9 +2075,12 @@ def _dispatch_side_effect(record: dict[str, Any],
                 payload, idempotency_key=action_id
             )
         elif action == "SEND_PARENT_NOTIFICATION":
-            result = HOST_ADAPTER.write_message(
-                _enrich_notification_payload(payload), idempotency_key=action_id
-            )
+            result = mail_transport.deliver(
+                payload, approval_id=action_id, host_adapter=HOST_ADAPTER,
+                enrich=_enrich_notification_payload)
+        elif action == "SEND_FAMILY_DIGEST":
+            # Handled by _dispatch_family_digest before host target routing.
+            raise RuntimeError("SEND_FAMILY_DIGEST must not reach the host path")
         else:  # pragma: no cover - target map and branches stay in lockstep
             raise RuntimeError(f"unhandled writeback action {action}")
     except Exception as exc:
@@ -1909,6 +2140,12 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         resolved = approval_store.resolve(action_id, "REJECTED", None)
         clinic_service.on_approval_resolved(action_id, "REJECTED", None)
         grading_engine.on_approval_resolved(action_id, "REJECTED", None)
+        if str((record.get("payload") or {}).get("outreach_kind") or "") \
+                == attendance_comms.OUTREACH_KIND:
+            try:
+                attendance_comms.mark_outreach_rejected(record.get("payload") or {})
+            except Exception:
+                pass
         audit_log.record(
             audit_log.EVENT_APPROVAL,
             action=record["action"],
@@ -2014,7 +2251,7 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         outcome=side_effect_outcome,
         actor=actor,
         school_id=action_school,
-        detail={"action_id": action_id, "result": result},
+        detail={"action_id": action_id, "result": _audit_result(result)},
     )
     if result.get("failed"):
         message = (f"Action {action_id} approved by {body.reviewer}, but the "
@@ -2029,6 +2266,106 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         executed_result=result,
         message=message,
     )
+
+
+@app.post("/api/v1/approvals/execute-batch")
+def execute_approval_batch(body: ApprovalBatchDecision,
+                           request: Request) -> dict[str, Any]:
+    """Approve or reject every pending action in one staged batch.
+
+    The batch is selected by ``payload.batch_id`` and scoped to the caller's
+    school. Each item still runs the normal ``execute_approval`` path: preflight
+    blockers, curfew, the outbox and the per-action audit row are unchanged.
+    """
+    caller_school = _caller_school(request)
+    pending = [
+        item for item in approval_store.list_pending(school_id=caller_school)
+        if str((item.get("payload") or {}).get("batch_id") or "") == body.batch_id
+    ]
+    if not pending:
+        raise HTTPException(
+            status_code=404,
+            detail=(f"No pending approvals for batch '{body.batch_id}' in "
+                    f"school '{caller_school}'."),
+        )
+    if body.force:
+        # force is a single-action override. Spreading it across a batch would
+        # let one request bypass every preflight blocker for up to 100 parent
+        # messages at once.
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "BATCH_FORCE_FORBIDDEN",
+                    "message": ("force is not allowed on a batch; approve or "
+                                "force each action individually.")},
+        )
+    if len(pending) > 100:
+        raise HTTPException(
+            status_code=422,
+            detail=(f"Batch '{body.batch_id}' has {len(pending)} actions; "
+                    "the bulk limit is 100. Rescan or split the batch."),
+        )
+
+    decision = ApprovalDecision(
+        decision=body.decision, reviewer=body.reviewer,
+        note=body.note, force=body.force,
+    )
+    counts = {"executed": 0, "rejected": 0, "failed": 0, "blocked": 0}
+    items: list[dict[str, Any]] = []
+    for row in pending:
+        action_id = str(row.get("action_id"))
+        try:
+            response = execute_approval(action_id, decision, request)
+            data = response.model_dump()
+            executed = data.get("executed_result") or {}
+            if body.decision == "approve" and executed.get("failed"):
+                counts["failed"] += 1
+            else:
+                counts["executed" if body.decision == "approve"
+                       else "rejected"] += 1
+            items.append({
+                "action_id": action_id,
+                "student_id": (row.get("payload") or {}).get("student_id"),
+                "status": data.get("status"),
+                "message": data.get("message"),
+                "outbox_id": executed.get("outbox_id"),
+                "error": executed.get("error"),
+            })
+        except HTTPException as exc:
+            counts["blocked" if exc.status_code == 409 else "failed"] += 1
+            items.append({
+                "action_id": action_id,
+                "student_id": (row.get("payload") or {}).get("student_id"),
+                "status": "BLOCKED" if exc.status_code == 409 else "FAILED",
+                "detail": exc.detail,
+            })
+        except Exception as exc:  # pragma: no cover - defensive
+            counts["failed"] += 1
+            items.append({
+                "action_id": action_id,
+                "student_id": (row.get("payload") or {}).get("student_id"),
+                "status": "FAILED",
+                "detail": f"{type(exc).__name__}: {exc}",
+            })
+
+    audit_log.record(
+        audit_log.EVENT_APPROVAL, action="approvals.execute_batch",
+        outcome="COMPLETED" if counts["failed"] == 0 else "PARTIAL",
+        actor=str(getattr(request.state, "person_id", "") or "").strip()
+              or caller_school,
+        school_id=caller_school,
+        detail={"batch_id": body.batch_id, "decision": body.decision,
+                "reviewer": body.reviewer, "requested": len(pending),
+                "counts": counts, "note": body.note},
+    )
+    return {
+        "status": "COMPLETED" if counts["failed"] == 0 else "PARTIAL",
+        "batch_id": body.batch_id,
+        "school_id": caller_school,
+        "decision": body.decision,
+        "requested": len(pending),
+        "counts": counts,
+        "items": items,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -2072,7 +2409,7 @@ def retry_action_outbox(outbox_id: int, request: Request) -> dict[str, Any]:
         actor=getattr(request.state, "school_id", "default"),
         school_id=record.get("school_id") or "default",
         detail={"action_id": row["action_id"], "retry": True,
-                "outbox_id": outbox_id, "result": result},
+                "outbox_id": outbox_id, "result": _audit_result(result)},
     )
     return {"status": "OK", "outbox": refreshed, "result": result}
 
@@ -3740,6 +4077,57 @@ async def whatsapp_webhook(request: Request) -> dict[str, Any]:
     return response
 
 
+@app.post("/api/v1/comms/whatsapp/status")
+async def whatsapp_status_webhook(request: Request) -> dict[str, Any]:
+    """Apply a signed WhatsApp delivery receipt to the attendance ledger."""
+    raw = await request.body()
+    secret = os.environ.get("MSOE_WHATSAPP_WEBHOOK_SECRET", "")
+    if not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="MSOE_WHATSAPP_WEBHOOK_SECRET is not configured",
+        )
+    signature = (request.headers.get("x-hub-signature-256")
+                 or request.headers.get("x-msoe-signature") or "")
+    if not _whatsapp_signature_ok(raw, signature, secret):
+        audit_log.record(
+            audit_log.EVENT_AUTH, "comms.whatsapp.status",
+            "bad_webhook_signature", actor="whatsapp",
+            school_id=audit_log.UNAUTHENTICATED,
+            detail={"signature_present": bool(signature)},
+        )
+        raise HTTPException(status_code=401,
+                            detail="Webhook signature verification failed")
+    try:
+        body = WhatsAppStatusPayload.model_validate_json(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid status body: {exc}")
+    resolved_school = attendance_comms.school_for_provider_message(
+        body.message_id)
+    if not resolved_school:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown provider_message_id; no ledger row to update.")
+    claimed = str(body.school_id or "").strip()[:64]
+    if claimed and claimed != resolved_school:
+        audit_log.record(
+            audit_log.EVENT_AUTH, "comms.whatsapp.status",
+            "receipt_school_mismatch", actor="whatsapp",
+            school_id=audit_log.UNAUTHENTICATED,
+            detail={"claimed_school": claimed,
+                    "message_id_present": bool(body.message_id)},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Receipt school does not match the ledger row.")
+    school_id = resolved_school
+    result = attendance_comms.record_delivery_receipt(
+        school_id, body.message_id, body.status,
+        occurred_at=body.timestamp, actor="whatsapp_status",
+    )
+    return {"status": "OK", "school_id": school_id, "receipt": result}
+
+
 @app.post("/api/v1/comms/whatsapp/archive-group")
 def archive_whatsapp_group(body: WhatsAppArchiveRequest,
                            request: Request) -> dict[str, Any]:
@@ -3945,6 +4333,158 @@ def dispatch_family_digest(family_id: str, request: Request,
                 "redaction_count": digest["redaction_count"]},
     )
     return digest
+
+
+@app.post("/api/v1/families/{family_id}/stage-digest", status_code=202)
+def stage_family_digest_endpoint(family_id: str, request: Request,
+                                 body: Optional[FamilyDigestStageRequest] = None
+                                 ) -> dict[str, Any]:
+    """Stage one digest for human approval. Nothing leaves the building."""
+    body = body or FamilyDigestStageRequest()
+    school_id = _caller_school(request)
+    actor = str(getattr(request.state, "person_id", "") or "").strip() or school_id
+    result = family_inbox.stage_family_digest(
+        family_id, school_id, approval_store=approval_store,
+        channel=body.channel, language=body.language,
+        priority=body.priority, include_dispatched=body.include_dispatched,
+        now_utc=body.now_utc, actor=actor,
+    )
+    if result["status"] == "EMPTY":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "NO_EVENTS_PENDING",
+                    "message": result["detail"],
+                    "family_id": family_id},
+        )
+    if result["status"] == "REFUSED":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "DIGEST_REFUSED",
+                    "refusal_code": result.get("refusal_code"),
+                    "message": result["detail"],
+                    "family_id": family_id},
+        )
+    return result
+
+
+@app.get("/api/v1/comms/email/status")
+def email_transport_status(request: Request) -> dict[str, Any]:
+    """Read-only: which provider sends approved email, and is it configured.
+
+    Never returns a key, header, or MCP URL. Every value here is safe to show
+    to a school IT department.
+    """
+    school_id = _caller_school(request)
+    return {"status": "OK", "school_id": school_id, **mail_transport.status()}
+
+
+# ---------------------------------------------------------------------------
+# Attendance outreach — scan, stage for approval, reconcile the ledger
+# ---------------------------------------------------------------------------
+
+@app.get("/api/v1/attendance/issues")
+def attendance_issues(request: Request,
+                      school_id: Optional[str] = None,
+                      since: Optional[date] = None,
+                      until: Optional[date] = None,
+                      grade_level: Optional[int] = None,
+                      min_stage: str = "DAY_1_NOTICE",
+                      channel: str = "email",
+                      language: Optional[str] = None,
+                      include_sen_support: bool = True,
+                      include_lateness: bool = True,
+                      late_threshold: Optional[int] = None,
+                      limit: int = 500) -> dict[str, Any]:
+    """Read-only scan of unexcused absences and lateness patterns."""
+    sid = _reject_cross_school(request, school_id,
+                               "GET /api/v1/attendance/issues")
+    try:
+        return attendance_comms.scan_attendance_issues(
+            sid, since=since, until=until, grade_level=grade_level,
+            min_stage=min_stage, channel=channel, language=language,
+            include_sen_support=include_sen_support,
+            include_lateness=include_lateness, late_threshold=late_threshold,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/attendance/stage-outreach", status_code=202)
+def stage_attendance_outreach_endpoint(
+    body: AttendanceStageRequest, request: Request,
+) -> dict[str, Any]:
+    """Stage attendance notices for human approval. Nothing leaves the building."""
+    sid = _reject_cross_school(request, body.school_id,
+                               "POST /api/v1/attendance/stage-outreach")
+    actor = str(getattr(request.state, "person_id", "") or "").strip() or sid
+    try:
+        return attendance_comms.stage_attendance_outreach(
+            sid, approval_store=approval_store, actor=actor,
+            student_ids=body.student_ids, grade_level=body.grade_level,
+            since=body.since, until=body.until, min_stage=body.min_stage,
+            channel=body.channel, language=body.language,
+            priority=body.priority,
+            include_sen_support=body.include_sen_support,
+            include_lateness=body.include_lateness,
+            late_threshold=body.late_threshold,
+            consolidate_family=body.consolidate_family,
+            dry_run=body.dry_run, force=body.force,
+            batch_label=body.batch_label,
+            public_holidays=body.public_holidays, now_utc=body.now_utc,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/attendance/outreach")
+def attendance_outreach_list(request: Request,
+                             school_id: Optional[str] = None,
+                             status: Optional[str] = None,
+                             student_id: Optional[int] = None,
+                             batch_id: Optional[str] = None,
+                             limit: int = 200) -> dict[str, Any]:
+    """Read the attendance outreach ledger and its approval status."""
+    sid = _reject_cross_school(request, school_id,
+                               "GET /api/v1/attendance/outreach")
+    return attendance_comms.list_outreach(
+        sid, status=status, student_id=student_id, batch_id=batch_id,
+        limit=limit,
+    )
+
+
+@app.get("/api/v1/attendance/calendar")
+def attendance_calendar_list(request: Request,
+                             school_id: Optional[str] = None,
+                             since: Optional[date] = None,
+                             until: Optional[date] = None,
+                             kind: Optional[str] = None,
+                             limit: int = 500) -> dict[str, Any]:
+    """List the calendar dates the attendance scanner treats as holidays."""
+    sid = _reject_cross_school(request, school_id,
+                               "GET /api/v1/attendance/calendar")
+    return attendance_comms.list_calendar(
+        sid, since=since, until=until, kind=kind, limit=limit)
+
+
+@app.post("/api/v1/attendance/calendar")
+def attendance_calendar_update(body: AttendanceCalendarRequest,
+                               request: Request) -> dict[str, Any]:
+    """Add or remove reference calendar dates. Audited; not an outbound message."""
+    sid = _reject_cross_school(request, body.school_id,
+                               "POST /api/v1/attendance/calendar")
+    actor = str(getattr(request.state, "person_id", "") or "").strip() or sid
+    try:
+        if body.action == "ADD":
+            return attendance_comms.upsert_calendar_entries(
+                sid, dates=body.dates, kind=body.kind, label=body.label,
+                actor=actor)
+        if len(body.dates) != 1:
+            raise ValueError("REMOVE accepts exactly one date")
+        return attendance_comms.remove_calendar_entry(
+            sid, day=body.dates[0], kind=body.kind, actor=actor)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

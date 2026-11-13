@@ -21,7 +21,7 @@ from connectors.base import CanonicalBatch
 from connectors.manifest import ENV_NAME_RE, ManifestError, load_manifest
 
 HOST_ACTIONS = ("CREATE_LEAVE_REQUEST", "ASSIGN_SUBSTITUTE",
-                "SEND_PARENT_NOTIFICATION")
+                "SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST")
 _ADAPTER_REGISTRY = {
     "gibbon": "integrations.gibbon.adapter.GibbonHostAdapter",
     "synthetic": "integrations.synthetic.SyntheticHostAdapter",
