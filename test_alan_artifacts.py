@@ -126,11 +126,42 @@ def test_oversized_deck_is_refused_and_leaves_no_file(tmp_path: Path) -> None:
     request = artifact_service.ArtifactRequest(
         kind="PPTX",
         title="Synthetic oversized deck",
-        slides=tuple((f"Slide {index}", ("Synthetic bullet",)) for index in range(41)),
+        slides=tuple((f"Slide {index}", ("Synthetic bullet",)) for index in range(15)),
     )
     with pytest.raises(artifact_service.ArtifactError):
         artifact_service.render_pptx(request, tmp_path, FIXED_NOW)
     assert list(tmp_path.glob("*.pptx")) == []
+
+
+def test_cap_violation_removes_the_rendered_file(tmp_path: Path, monkeypatch) -> None:
+    # Force the byte cap below any real file so the cleanup path in _result is
+    # the code under test, not the pre-save refusal.
+    monkeypatch.setattr(constants, "ARTIFACT_MAX_BYTES", 1)
+    request = _request("DOCX")
+    with pytest.raises(artifact_service.ArtifactError):
+        artifact_service.render_docx(request, tmp_path, FIXED_NOW)
+    assert list(tmp_path.glob("*.docx")) == []
+
+
+def test_validate_enforces_the_byte_cap(tmp_path: Path, monkeypatch) -> None:
+    result = artifact_service.render_docx(_request("DOCX"), tmp_path, FIXED_NOW)
+    monkeypatch.setattr(constants, "ARTIFACT_MAX_BYTES", 1)
+    with pytest.raises(artifact_service.ArtifactError):
+        artifact_service.validate(result.path, "DOCX")
+
+
+def test_validate_enforces_the_page_cap(tmp_path: Path, monkeypatch) -> None:
+    result = artifact_service.render_pdf(_request("PDF"), tmp_path, FIXED_NOW)
+    monkeypatch.setattr(constants, "ARTIFACT_MAX_PAGES", 0)
+    with pytest.raises(artifact_service.ArtifactError):
+        artifact_service.validate(result.path, "PDF")
+
+
+def test_non_string_kind_is_an_artifact_error() -> None:
+    with pytest.raises(artifact_service.ArtifactError):
+        artifact_service.template_spec(None)  # type: ignore[arg-type]
+    with pytest.raises(artifact_service.ArtifactError):
+        artifact_service.render(None, _request("PDF"), "/tmp")  # type: ignore[arg-type]
 
 
 def test_direct_renderer_ignores_a_hostile_request_kind(tmp_path: Path) -> None:

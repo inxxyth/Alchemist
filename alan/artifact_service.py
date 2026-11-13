@@ -57,7 +57,9 @@ DECK_ORDER: tuple[str, ...] = (
     "Policy / curriculum citations",
     "Closing",
 )
-DECK_MAX_SLIDES = constants.ARTIFACT_MAX_SLIDES
+# The lesson-deck contract is 14 slides (PPT-TEMPLATE.md); the global artifact
+# ceiling stays 40 for non-lesson decks such as evidence packs.
+DECK_MAX_SLIDES = 14
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,8 @@ def template_spec(kind: str) -> tuple[str, str]:
     A missing spec is a hard error: an artifact without its contract must not
     be produced, because nobody can then say what the file was supposed to be.
     """
+    if not isinstance(kind, str):
+        raise ArtifactError(f"artifact kind must be a string, got {type(kind).__name__}")
     kind = kind.upper()
     name = constants.TEMPLATE_FILES.get(kind)
     if not name:
@@ -420,8 +424,11 @@ def render_pptx(request: ArtifactRequest, out_dir: str | Path,
     path = out / _filename(request, now, "PPTX")
 
     deck = _deck_slides(request)
-    if len(deck) > DECK_MAX_SLIDES:
-        deck = deck[:DECK_MAX_SLIDES]
+    if len(deck) > constants.ARTIFACT_MAX_SLIDES:
+        raise ArtifactError(
+            f"deck has {len(deck)} slides, over the "
+            f"{constants.ARTIFACT_MAX_SLIDES} slide ceiling"
+        )
 
     presentation = Presentation()
     # 16:9 exactly, per the template contract.
@@ -560,6 +567,8 @@ RENDERERS = {
 
 def render(kind: str, request: ArtifactRequest, out_dir: str | Path,
            now: datetime | None = None) -> ArtifactResult:
+    if not isinstance(kind, str):
+        raise ArtifactError(f"artifact kind must be a string, got {type(kind).__name__}")
     renderer = RENDERERS.get(kind.upper())
     if not renderer:
         raise ArtifactError(f"unknown artifact kind: {kind!r}")

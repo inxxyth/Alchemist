@@ -24,10 +24,18 @@ REPO_ROOT = Path(__file__).resolve().parent
 
 
 def _connect():
+    """Connect, or fail/skip depending on the release-gate environment.
+
+    ``MSOE_ALAN_REQUIRE_PG=1`` (set by the release gate) turns a missing
+    database into a failure: the Day 1 schema proof must never be reported as a
+    green skip.
+    """
     psycopg2 = pytest.importorskip("psycopg2")
     try:
         return psycopg2.connect(**PG_CONFIG, connect_timeout=3)
     except Exception as exc:  # pragma: no cover - environment failure
+        if os.environ.get("MSOE_ALAN_REQUIRE_PG") == "1":
+            pytest.fail(f"PostgreSQL is required for this gate but unavailable: {exc}")
         pytest.skip(f"PostgreSQL unavailable: {exc}")
 
 

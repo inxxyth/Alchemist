@@ -62,14 +62,14 @@ class ConnectorApprovalRequired(ConnectorError):
 
 # A school id is used as a filename segment. Only this shape may reach a path,
 # so `../` traversal is refused before any filesystem call.
-_SCHOOL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SCHOOL_ID_RE = re.compile(r"\A[A-Za-z0-9_-]{1,64}\Z")
 
 
 def safe_school_id(school_id: str) -> str:
     text = str(school_id or "")
     if not _SCHOOL_ID_RE.match(text):
         raise ConnectorError(
-            "school_id must match ^[A-Za-z0-9_-]{1,64}$ before it reaches a path"
+            "school_id must match \\A[A-Za-z0-9_-]{1,64}\\Z before it reaches a path"
         )
     return text
 
@@ -236,14 +236,21 @@ class FixtureConnector:
         redactions = 0
         for entry in payload.get("items", []):
             summary, count = pii_guard.redact_free_text(str(entry["summary"]))
-            redactions += count
+            external_id, id_count = pii_guard.redact_free_text(str(entry["external_id"]))
+            labels = []
+            for label in entry.get("labels") or ():
+                scrubbed_label, label_count = pii_guard.redact_free_text(str(label))
+                labels.append(scrubbed_label)
+                redactions += label_count
+            redactions += count + id_count
             items.append(
                 ConnectorItem(
-                    external_id=str(entry["external_id"]),
+                    external_id=external_id,
                     summary=summary,
                     occurred_at=str(entry["occurred_at"]),
-                    labels=tuple(entry.get("labels") or ()),
-                    # Derived from the scrub above, never read from the file.
+                    labels=tuple(labels),
+                    # Derived from scrubbing every string field above, never
+                    # read from the fixture.
                     pii_scrubbed=True,
                 )
             )
@@ -404,9 +411,10 @@ class WhatsAppConnector(FixtureConnector):
             raise ConnectorError("webhook message has no id")
         # Deliberately do not surface the sender number: a normalised event is
         # tenant-scoped evidence, not a contact record.
-        text = ""
-        if message.get("type") == "text":
-            text = str(message.get("text", {}).get("body", ""))[:280]
+        text, redactions = pii_guard.redact_free_text(
+            str(message.get("text", {}).get("body", ""))
+        )
+        text = text[:280]
         return ConnectorEvent(
             connector=self.id,
             school_id=school_id,
@@ -414,7 +422,11 @@ class WhatsAppConnector(FixtureConnector):
             event_type="message",
             direction="inbound",
             summary=text or f"{message.get('type', 'unknown')} message",
-            payload={"type": message.get("type"), "pii_scrubbed": True},
+            payload={
+                "type": message.get("type"),
+                "pii_scrubbed": True,
+                "pii_redactions": redactions,
+            },
         )
 
 

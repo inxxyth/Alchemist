@@ -15,6 +15,8 @@ SEN binder sections, reports and worklog exports.
   5. Citations (clause id + graph path, or `NO_EVIDENCE`)
   6. Approval status line
 - One table maximum per body section. Tables are evidence, not decoration.
+- The summary/body limits are content rules for the author: Day 1 renders the
+  supplied lines verbatim and does not silently truncate them.
 - Every number in the body must appear in the evidence table with its source.
 
 ## Title block
@@ -44,5 +46,7 @@ plus the evidence hash when supplied.
 ## Validation
 
 - Reopen with `python-docx`; every heading and table must be readable.
-- Page budget: 60 pages.
+- Page budget: 60 pages, **advisory for DOCX**. The renderer cannot derive a
+  page count without a converter (none is shipped), so the cap is enforced for
+  PDF pages and PPTX slides and by file size for DOCX. Keep bodies short.
 - No `vbaProject.bin` and no external relationship targets in the package.

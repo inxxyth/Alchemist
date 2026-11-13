@@ -128,6 +128,18 @@ def test_voice_can_never_approve() -> None:
         assert not lowered.startswith("stage"), f"voice exposes staging: {name}"
 
 
+def test_voice_module_has_no_send_or_approval_path() -> None:
+    """A name scan is weak; check the source for transports and stage calls."""
+    from pathlib import Path
+
+    source = Path(voice.__file__).read_text(encoding="utf-8")
+    for forbidden in (
+        "mail_transport", "messaging.", "action_outbox", "approval_store",
+        "HOST_ADAPTER", "deliver(", "def send", "def approve", "def stage",
+    ):
+        assert forbidden not in source, f"alan/voice.py references {forbidden!r}"
+
+
 def test_offline_round_trip_is_deterministic() -> None:
     first = voice.push_to_talk_round_trip(prompt="Synthetic repeated question.")
     second = voice.push_to_talk_round_trip(prompt="Synthetic repeated question.")

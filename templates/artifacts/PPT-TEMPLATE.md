@@ -20,6 +20,8 @@ school may add a sample `.pptx` later; the markdown rules always win.
   11. Policy / curriculum citations
   12. Closing
 - One idea per content slide. Maximum 5 bullets, maximum 12 words per bullet.
+  These are content rules for the author: the renderer draws at most five lines
+  but does not rewrite or truncate the text it is given.
 - No slide may carry a claim without a citation on the citations slide.
 - No web images, no external links, no generated faces, no stock photography.
 

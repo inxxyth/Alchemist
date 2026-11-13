@@ -92,7 +92,7 @@ def test_fixture_tenant_mismatch_is_refused(tmp_path: Path) -> None:
 
 def test_school_id_cannot_traverse_a_path() -> None:
     gmail = connectors.GmailConnector(FIXTURE_ROOT)
-    for hostile in ("../secrets", "..", "a/b", "default.json", "x" * 65, ""):
+    for hostile in ("../secrets", "..", "a/b", "default.json", "x" * 65, "", "default\n"):
         with pytest.raises(connectors.ConnectorError):
             gmail.read(hostile, connectors.ConnectorQuery())
         with pytest.raises(connectors.ConnectorError):
@@ -128,6 +128,33 @@ def test_read_scrubs_pii_even_when_the_fixture_claims_otherwise(tmp_path: Path) 
     assert "[REDACTED_PHONE]" in summary
     assert result.items[0].pii_scrubbed is True
     assert result.evidence["pii_redactions"] >= 2
+
+
+def test_labels_are_scrubbed_too(tmp_path: Path) -> None:
+    target = tmp_path / "gmail"
+    target.mkdir()
+    (target / "default.json").write_text(
+        json.dumps(
+            {
+                "connector": "gmail",
+                "school_id": "default",
+                "items": [
+                    {
+                        "external_id": "msg-clean",
+                        "summary": "Synthetic summary.",
+                        "occurred_at": "2026-11-13T09:00:00+04:00",
+                        "labels": ["inbox", "+971501234567"],
+                        "pii_scrubbed": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = connectors.GmailConnector(tmp_path).read("default", connectors.ConnectorQuery())
+    labels = result.items[0].labels
+    assert "+971501234567" not in labels
+    assert any("[REDACTED_PHONE]" in label for label in labels)
 
 
 def test_health_reports_blocked_without_a_credential() -> None:
@@ -194,6 +221,43 @@ def test_whatsapp_webhook_normalises_a_verified_message(monkeypatch) -> None:
     assert event.payload["pii_scrubbed"] is True
     # The sender number is never part of the normalised event.
     assert "from" not in event.payload
+
+
+def test_whatsapp_webhook_scrubs_the_inbound_text(monkeypatch) -> None:
+    secret = "synthetic-test-secret-value"
+    monkeypatch.setenv("MSOE_WHATSAPP_APP_SECRET", secret)
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "id": "wamid.test.pii",
+                                    "type": "text",
+                                    "text": {
+                                        "body": "Please call +971501234567 or parent@example.test"
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    body = json.dumps(payload, sort_keys=True).encode("utf-8")
+    signature = "sha256=" + hmac.new(
+        secret.encode("utf-8"), body, hashlib.sha256
+    ).hexdigest()
+    event = connectors.WhatsAppConnector(FIXTURE_ROOT).handle_webhook(
+        "default", {"body": body, "signature": signature}
+    )
+    assert "+971501234567" not in event.summary
+    assert "parent@example.test" not in event.summary
+    assert event.payload["pii_redactions"] >= 2
+    assert event.payload["pii_scrubbed"] is True
 
 
 def test_whatsapp_webhook_without_a_signature_is_refused(monkeypatch) -> None:

@@ -131,20 +131,33 @@ def test_validator_catches_a_missing_agent_tool(monkeypatch) -> None:
 
 
 def test_every_stage_action_exists_in_the_approval_path() -> None:
-    """An action name may only be promised if the code really stages it."""
-    sources = "\n".join(
-        Path(name).read_text(encoding="utf-8")
+    """An action may only be promised if a ``stage(...)`` call can receive it.
+
+    Most actions are staged as a literal. A few are staged through a module
+    constant or a mapping; those are listed explicitly with the line that binds
+    the value, so this test cannot be satisfied by an unrelated string.
+    """
+    sources = {
+        name: Path(name).read_text(encoding="utf-8")
         for name in (
-            "main.py",
-            "agent/tools.py",
-            "attendance_comms.py",
-            "family_inbox.py",
-            "clinic_service.py",
-            "grading_engine.py",
+            "main.py", "agent/tools.py", "attendance_comms.py",
+            "family_inbox.py", "clinic_service.py", "grading_engine.py",
         )
-    )
+    }
+    variable_staged = {
+        "SEND_FAMILY_DIGEST": ("family_inbox.py", 'DIGEST_ACTION = "SEND_FAMILY_DIGEST"'),
+        "PUBLISH_GRADING_RESULT": ("grading_engine.py", 'PUBLISH_ACTION = "PUBLISH_GRADING_RESULT"'),
+        "SYNC_VERIFIED_GRADES": ("agent/tools.py", '"SYNC_VERIFIED_GRADES"'),
+        "SYNC_ATTENDANCE": ("agent/tools.py", '"SYNC_ATTENDANCE"'),
+        "SEND_PARENT_NOTIFICATION": ("attendance_comms.py", 'ACTION = "SEND_PARENT_NOTIFICATION"'),
+    }
     for action in m.STAGE_ACTIONS:
-        assert f'"{action}"' in sources, f"{action} is not staged anywhere in the code"
+        direct = re.compile(r"\.stage\(\s*[\"']" + re.escape(action) + r"[\"']")
+        found = any(direct.search(body) for body in sources.values())
+        if action in variable_staged:
+            filename, binding = variable_staged[action]
+            found = found or binding in sources[filename]
+        assert found, f"{action} is not staged by any approval-path call"
 
 
 def test_audit_detail_strings_are_not_stage_actions() -> None:
