@@ -130,7 +130,7 @@ checks. **Day 2 may start.**
 | Composio session (`COMPOSIO_API_KEY` or `MSOE_COMPOSIO_MCP_URL`) | Gmail/Calendar/Teams connectors | fixture fallback (already wired) |
 | One connected account per staff member | per-person Gmail/Calendar/Teams | fixture until the person consents |
 | M365 **tenant admin consent** for Teams/Graph scopes | Teams read/draft | fixture + recorded `BLOCKED` |
-| Meeting-join provider decision (media bot / hosted provider / notes-only) | Teams meeting assistant (Day 17) | notes-only with a recorded decision |
+| Teams live meeting join (deferred 2026-11-13) | post-freeze only | meeting brief + notes from a shared transcript |
 | WhatsApp template names approved in Meta | live templates | code sends staged name; demo uses fixture |
 | LiveKit/Pipecat local stack | voice (Days 19–21) | offline echo + text fallback |
 | Host launch secret for the demo SIS | embedded plugin | signed synthetic launch fixture |

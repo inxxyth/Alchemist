@@ -115,7 +115,7 @@ approval.
 |---|---|---|---|
 | **Gmail / Google Workspace** | read threads, labels, attachments; summarize; detect parent/staff mail | create **draft**; send only via approval | read + draft |
 | **Microsoft 365 / Outlook** | read mail, calendar | draft mail; send via approval | read + draft |
-| **Microsoft Teams** (via Composio) | read channels, chats and meeting metadata; @mention polling | draft replies; channel post only via approval | read + draft |
+| **Microsoft Teams** (via Composio) | read channels, chats and meeting metadata | stage a message; one human click approves and the outbox sends | read + draft |
 | **Google Calendar / Outlook Calendar** | read events, availability, school calendar | create/update event only via approval | read |
 | **Google Drive / OneDrive / SharePoint** | read files, attach to artifacts | upload artifact only via approval | read |
 | **WhatsApp Business Cloud** | inbound webhook messages, media, delivery status | template message only via approval; no unofficial WhatsApp Web | read + draft |
@@ -361,21 +361,23 @@ recording reference.
 
 ---
 
-### 4.6 Meeting join — what an MCP connector can and cannot do
+### 4.6 Meeting participation — deferred
 
-A Composio Teams tool call can read a meeting's metadata, list attendees and
-post a summary to a channel. It **cannot** join a live meeting and speak,
-because MCP is request/response, not real-time media. Three viable paths:
+Founder decision 2026-11-13: Alan does **not** join live Teams meetings in the
+25-day slice. An MCP tool call reads meeting metadata and posts messages; live
+participation is real-time media (Bot Framework + Graph Communications, or a
+hosted meeting-bot provider), which is a separate build.
 
-| Path | What it needs | Cost | When |
-|---|---|---|---|
-| **Notes-only** (default) | calendar read + transcript the organiser shares | ~0 | Day 17, ships either way |
-| **Hosted meeting bot** (e.g. Recall.ai-class provider) | a meeting-bot account, consent, data-processing terms | vendor + 2–3 days | Day 17 spike |
-| **Own media bot** | Azure Bot registration, Graph Communications, real-time media, tenant install | build + 5–8 days, portfolio-wide approval | post-freeze at the earliest |
+What ships instead, on Day 17:
 
-Day 17 produces one of: notes-only shipped, a hosted bot proven with one
-recorded meeting, or `BLOCKED` with the exact missing dependency. No promise is
-made before that proof.
+- a meeting **brief** before the meeting (agenda, attendees, related risk or
+  approval items, all evidence-linked);
+- **notes and actions** from a transcript the organiser shares or exports;
+- a **staged follow-up message** (channel or chat) that a human sends with one
+  click.
+
+A live meeting bot stays in "Later" and needs its own scope, vendor/tenant
+approval and a separate gate.
 
 ## 5. Plugin UI additions
 
@@ -417,8 +419,8 @@ connector and voice days so the two documents cannot drift.
 | 7 | Portal co-sign card reuses connector evidence | Drift refuses by name |
 | 14 | Per-person Gmail + Calendar: connect/revoke UI, `connector_accounts.person_id` | Each staff member connects their own; teacher mail is not school-wide |
 | 15 | WhatsApp Business: inbound summary, template draft, approved send, receipts | Draft only; send via approval; curfew and consent |
-| 16 | Teams via Composio: channel/chat read, @mention polling, reply draft, meeting brief | Reply is a draft; tenant consent recorded; no Azure app built |
-| 17 | Teams meeting assistant decision + spike (§4.6) | Notes-only shipped, hosted bot proven, or `BLOCKED` with the dependency |
+| 16 | Teams via Composio: channel/chat read, staged messages, meeting brief | Send only after the human click; tenant consent recorded; no Azure app built |
+| 17 | Teams depth + buffer: briefs, notes from a shared transcript, absorb slippage | Brief cites calendar/channel evidence; no live join (§4.6) |
 | 18 | Host integration: iframe + signed launch for iSAMS/PowerSchool/Gibbon; extension fallback | Plugin runs in a mock host; role from the signed token; source stays closed |
 | 19 | Push-to-talk streaming STT/TTS (LiveKit/Pipecat, self-hosted) | One round-trip; text fallback |
 | 20 | Hands-free + call assist; consent screen; no recording by default | Suggestions only; voice cannot approve |
@@ -429,10 +431,10 @@ connector and voice days so the two documents cannot drift.
 ### Ships in 25 days
 
 - Per-person Gmail read/draft, Calendar read, **Teams** channel/chat read and
-  @mention polling with draft replies, **WhatsApp Business** inbound summary and
-  approved templates.
-- **Teams meeting assistant** — notes-only at minimum; hosted bot only if Day 17
-  proves it.
+  **staged messages** (draft → one human click → outbox), **WhatsApp Business**
+  inbound summary and approved templates.
+- **Teams meeting brief + notes** from a transcript the organiser shares; no
+  live join.
 - Push-to-talk, hands-free and **call assist** with streaming STT/TTS and a
   transcript.
 - Connector health, per-person connect/revoke, and one consent record per
@@ -442,8 +444,9 @@ connector and voice days so the two documents cannot drift.
 
 ### Later
 
-- Real-time Teams media bot (own build), inbound telephony, always-on wake word,
-  Microsoft 365 mail/Drive beyond what Composio exposes.
+- Teams live meeting join (media bot or hosted provider), @mention listening,
+  inbound telephony, always-on wake word, Microsoft 365 mail/Drive beyond what
+  Composio exposes.
 
 ### Not planned
 

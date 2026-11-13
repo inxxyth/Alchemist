@@ -696,8 +696,8 @@ Higher velocity than the original 10-day estimate is why scope expands
 |---|---|---|
 | 14 | Composio per-person Gmail + Calendar: connect/revoke UI, connector health tile, inbox card | Each staff member connects their own account; a teacher's mail is not school-wide |
 | 15 | WhatsApp Business in Alan: inbound summary, template draft, approved send, receipts | Drafts only; send via approval; curfew and consent enforced |
-| 16 | Teams via Composio: channel/chat read, @mention polling, reply draft, meeting brief | Reply is a draft; tenant consent recorded; no Azure app built by us |
-| 17 | Teams meeting assistant: decision + spike (media bot vs hosted meeting-bot vs notes-only) | One meeting yields notes + actions, or a recorded `BLOCKED` with the exact dependency |
+| 16 | Teams via Composio: channel/chat read + **staged messages** (draft → one-click approval → outbox), meeting brief from the calendar | A Teams message sends only after the human click; no @mention listener; no Azure app built by us |
+| 17 | Teams depth + buffer: channel context for briefs, meeting prep and notes from a **shared transcript** (no live join), absorb slippage from Days 14–16 | Brief cites calendar and channel evidence; no meeting bot; buffer used or Phase C polish pulled forward |
 | 18 | Host integration: iframe launch for iSAMS/PowerSchool/Gibbon + extension fallback + role map | Plugin runs inside a mock host; role comes from the signed token; source stays closed |
 
 ### Phase E — Voice (Days 19–21)
@@ -732,15 +732,16 @@ next day. Cut from the end of Phase C before cutting Phase B or D.
 - Teacher Studio: lesson deck, rubric, worksheet.
 - SEN binder (student + grade index), inspection evidence pack.
 - Timetable disruption repair with statutory-minute protection; sports team sheets with clearance.
-- Composio per-person connectors: **Gmail** read/draft/send-via-approval, **Calendar** read, **WhatsApp Business** inbound summary + approved templates, **Teams** channel/chat read, @mention polling, reply drafts, meeting briefs.
-- **Teams meeting assistant** — join path chosen on Day 17 (media bot, hosted meeting-bot, or notes-only with a recorded decision).
+- Composio per-person connectors: **Gmail** read/draft/send-via-approval, **Calendar** read, **WhatsApp Business** inbound summary + approved templates, **Teams** channel/chat read + staged messages (draft → one human click → outbox), meeting briefs from the calendar.
+- **Teams meeting brief + notes** from a transcript the organiser shares; live join is deferred (founder decision 2026-11-13).
 - Push-to-talk, hands-free and **call assist** voice with streaming STT/TTS and transcript.
 - Memory (language, tone, format), role matrix, host session bridge.
 - Closed-source integration: iframe + signed launch, extension fallback, native module/LTI where available.
 
 ### Later (post-freeze, only if green)
 
-- Teams real-time media bot, if Day 17 does not prove it.
+- Teams live meeting join (media bot or hosted meeting-bot).
+- @mention listening / real-time Teams triggers.
 - Inbound telephony / phone line.
 - Always-on recording or wake word by default.
 - Autonomous external sends.
