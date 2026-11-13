@@ -244,7 +244,7 @@ Plugin Alan tab     ──► /api/v1/chat/threads/* (conversation, SSE work log
 | **Sports/PE** | houses, categories, entries, clearance-checked team sheets | Day 8 |
 | **Clinic** | timeline, patterns, follow-ups, medication check | Day 5 |
 | **Grading** | queue, submission summary, rubric gaps, analytics | Day 7 |
-| **Comms** | WhatsApp cluster, family inbox, email draft | Day 15 |
+| **Comms** | WhatsApp cluster, family inbox, email draft, circular campaigns | Day 12/15 |
 | **Portal** | portal prepare, readback, staged approval, harness | Day 7 |
 
 All subagents are in-process classes over `AgentRuntime` with filtered tools,
@@ -448,6 +448,26 @@ Example `PPT-TEMPLATE.md`:
 - Generation runs in a bounded thread pool; chat receives `artifact.ready`.
 
 ---
+
+### 6.4 Recipient routing for campaigns
+
+A campaign has an audience and a routing policy; it never has a free-text
+recipient list.
+
+| Audience | First choice | Fallback | Merge rule |
+|---|---|---|---|
+| Student-facing circular | `students.student_email` (school-issued) | `parent_email` | one per student |
+| Family-facing notice | `parent_email` | — (skip, counted) | one per `family_id` (siblings merged) |
+| Class teachers | `staff.email` for the class's teachers | — (skip, counted) | one per teacher |
+
+- The SIS address is the source of truth. A school email pattern
+  (`ADMN@school.domain`) is an **opt-in, preview-only** derivation; a guessed
+  address is never sent silently.
+- The dry-run preview states: recipients, per-language counts, merged siblings,
+  skipped rows with the reason, and the exact plan version.
+- One approval per campaign, one outbox row per recipient, idempotent per
+  recipient. Routine campaigns obey the 20:00–07:00 curfew.
+- No BCC and no visible recipient list: every message is addressed one-to-one.
 
 ## 7. Persistent memory
 
@@ -687,7 +707,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 |---|---|---|
 | 10 | Teacher Studio v1: lesson plan → PPTX (template), rubric DOCX/XLSX, worksheet | 12–14 slide deck follows `PPT-TEMPLATE.md`; rubric opens |
 | 11 | Template management: sample upload, validation (no macros/links, size cap), version, spec hash | Activate + rollback; an invalid upload is refused by name |
-| 12 | Document packs from chat for every service | Any service can produce its DOCX/XLSX/PDF pack from rows |
+| 12 | Document packs for every service + **circular campaigns**: cohort resolver, DOCX/PDF circular, dry-run preview, staged batch | Preview lists recipients, languages and skips; one approval; no duplicate, no cross-family send |
 | 13 | M6 Arabic staff mode: RTL, bilingual clause captions, Arabic intents | Full RTL walkthrough; English default; no layout break at 1280×800 |
 
 ### Phase D — Channels + integration (Days 14–18)
@@ -735,6 +755,7 @@ next day. Cut from the end of Phase C before cutting Phase B or D.
 - Composio per-person connectors: **Gmail** read/draft/send-via-approval, **Calendar** read, **WhatsApp Business** inbound summary + approved templates, **Teams** channel/chat read + staged messages (draft → one human click → outbox), meeting briefs from the calendar.
 - **Teams meeting brief + notes** from a transcript the organiser shares; live join is deferred (founder decision 2026-11-13).
 - Push-to-talk, hands-free and **call assist** voice with streaming STT/TTS and transcript.
+- **Circular / awareness campaigns**: cohort resolution (student school email → parent email → skip), class-teacher routing, DOCX/PDF circular, dry-run preview, one approval, per-recipient receipts.
 - Memory (language, tone, format), role matrix, host session bridge.
 - Closed-source integration: iframe + signed launch, extension fallback, native module/LTI where available.
 
