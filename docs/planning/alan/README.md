@@ -20,6 +20,8 @@ explains, renders and proposes. It never writes, sends, submits or approves.
 | `KICKOFF.md` | The official Day 1 instruction. Scoped to Day 1 only; do not start Day 2. |
 | `REVIEW-PROMPT.md` | Adversarial review prompt for a frontier model before Day 1 |
 | `BASELINE.md` | Recorded pre-Day-1 baseline: exact commands, counts, environment state |
+| `REPO-CONTEXT-PACK.md` | Ground-truth repo context for a model that cannot see the code |
+| `ORACLE-PROMPT.md` | Copy-paste review prompt for a chat-only frontier model |
 
 Local plans under the founder's gitignored `scratch/` are **not normative** and
 must not be assumed present.
