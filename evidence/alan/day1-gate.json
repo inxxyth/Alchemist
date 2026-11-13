@@ -1,0 +1,254 @@
+{
+  "milestone": "ALAN-1",
+  "day": 1,
+  "date": "2026-11-13",
+  "branch": "alan-v1",
+  "commits": [
+    "a330c17 feat(alan): day 1 schema and permissions",
+    "deb9cfa feat(alan): artifact stack and templates",
+    "9b60fab fix(docker): ship the modules main.py imports",
+    "80b6e77 feat(alan): plugin shell and design tokens",
+    "cc630ac feat(alan): connector and voice spike seams",
+    "d19667c feat(alan): tool parity manifest and tests",
+    "1aada83 fix(alan): close review findings on the Day 1 seams",
+    "fa6f4ab fix(alan): close the second review round",
+    "02e318d test(alan): gate the day 1 suites in make test",
+    "ac36da9 chore(alan): regenerate the day 1 spike evidence"
+  ],
+  "baseline_before_changes": {
+    "pytest_passed": 179,
+    "live_api": "14/14",
+    "test_full": "10 writeback + 5 sync",
+    "web_tests": 45,
+    "pytest_collected": 362,
+    "matches_baseline_md": true
+  },
+  "verification": {
+    "make_test": {
+      "exit": 0,
+      "host_unittest_scripts": "7 OK",
+      "pytest_passed": 262,
+      "pytest_groups": [
+        37,
+        104,
+        38,
+        83
+      ],
+      "live_api": "14/14"
+    },
+    "make_test_full": {
+      "exit": 0,
+      "gibbon_writeback": "10/10",
+      "gibbon_sync": "5/5",
+      "stack_restored": "synthetic, offline, healthy"
+    },
+    "web": {
+      "npm_test": "70 passed (7 files)",
+      "npm_build": "pass"
+    },
+    "playwright": {
+      "spec": "web/e2e/plugin.spec.ts",
+      "result": "3 passed",
+      "covers": [
+        "/plugin",
+        "/chat",
+        "13 pre-existing routes"
+      ]
+    },
+    "pytest_collected": 445,
+    "git_diff_check": "clean",
+    "health": {
+      "status": "healthy",
+      "postgres": "connected",
+      "graph_backend": "neo4j",
+      "offline_active": true,
+      "host_adapter": "synthetic",
+      "data_region": "uae-north"
+    }
+  },
+  "schema": {
+    "applied_twice": true,
+    "applied_files": [
+      "alan/ddl.py:ALAN_DDL",
+      "schema.sql"
+    ],
+    "tables": [
+      "chat_threads",
+      "chat_messages",
+      "chat_artifacts",
+      "chat_thread_reads",
+      "agent_memory",
+      "artifact_templates",
+      "agent_schedules",
+      "connector_accounts",
+      "connector_events",
+      "voice_sessions",
+      "timetable_slots",
+      "sports_houses",
+      "sports_categories",
+      "sports_events",
+      "sports_entries"
+    ],
+    "table_count": 15,
+    "added_columns": {
+      "approval_actions": [
+        "rejection_reason"
+      ],
+      "agent_runs": [
+        "thread_id",
+        "parent_run_id",
+        "agent_name"
+      ]
+    },
+    "agent_steps_phases_added": [
+      "ROUTE",
+      "SUBAGENT",
+      "SYNTHESIS",
+      "ARTIFACT",
+      "MEMORY"
+    ],
+    "destructive_statements": "none (no DROP TABLE/COLUMN, TRUNCATE or DELETE FROM; one widens a CHECK constraint)",
+    "approval_rows_created": 0,
+    "outbox_rows_created": 0
+  },
+  "permissions": {
+    "added": [
+      "chat",
+      "front_office",
+      "timetable.generate",
+      "timetable.self",
+      "sports"
+    ],
+    "roles_added": [
+      "headmaster",
+      "vice_principal",
+      "front_office",
+      "pe_teacher",
+      "guest"
+    ],
+    "rules_added": [
+      "/api/v1/plugin -> chat",
+      "/api/v1/chat -> chat",
+      "/api/v1/executive/front-desk -> front_office"
+    ],
+    "teacher_can_generate_timetable": false,
+    "guest_permissions": [
+      "chat"
+    ]
+  },
+  "artifacts": [
+    {
+      "kind": "DOCX",
+      "file": "evidence/alan/spike/docx-synthetic-inspection-brief-20261113-0630-spikedoc.docx",
+      "bytes": 37538,
+      "sha256": "ae210ee86f219413895fbabf918cbe2be27d2cee9decc2d573eaaf66b9530674",
+      "pages": 0,
+      "slides": 0,
+      "sheets": 0,
+      "reopened": true,
+      "has_macros": false,
+      "has_external_links": false,
+      "note": "page count is not derivable without a converter; the cap is advisory for DOCX"
+    },
+    {
+      "kind": "XLSX",
+      "file": "evidence/alan/spike/xlsx-synthetic-grade-9-index-20261113-0630-spikexls.xlsx",
+      "bytes": 5903,
+      "sha256": "835a2742834c096e10f703681fe046cf5b4d660c5f4a3a93a7373acc05d429d0",
+      "pages": 0,
+      "slides": 0,
+      "sheets": 2,
+      "reopened": true,
+      "has_macros": false,
+      "has_external_links": false
+    },
+    {
+      "kind": "PPTX",
+      "file": "evidence/alan/spike/pptx-synthetic-forces-lesson-20261113-0630-spikeppt.pptx",
+      "bytes": 40929,
+      "sha256": "2a08023d7c6db6d0aa016fe700751b67b597e5e33dc1fbb99536b938a6717d6e",
+      "pages": 0,
+      "slides": 12,
+      "sheets": 0,
+      "reopened": true,
+      "has_macros": false,
+      "has_external_links": false,
+      "note": "16:9 (12192000 x 6858000 EMU), deck contract is 14 slides"
+    },
+    {
+      "kind": "PDF",
+      "file": "evidence/alan/spike/pdf-synthetic-compliance-summary-20261113-0630-spikepdf.pdf",
+      "bytes": 2121,
+      "sha256": "58b6261d6316885f37111264c6c3c8e28e59891ec398c2bf7345f50e3f14538f",
+      "pages": 1,
+      "slides": 0,
+      "sheets": 0,
+      "reopened": true,
+      "has_macros": false,
+      "has_external_links": false
+    }
+  ],
+  "connectors": {
+    "gmail": {
+      "status": "FIXTURE",
+      "blocked_input": "MSOE_GMAIL_SANDBOX_TOKEN",
+      "items": 3,
+      "scopes": [
+        "gmail.readonly",
+        "gmail.compose"
+      ]
+    },
+    "whatsapp": {
+      "status": "FIXTURE",
+      "blocked_input": "MSOE_WHATSAPP_APP_SECRET",
+      "items": 2,
+      "signature_verified": true,
+      "bad_signature_rejected": true,
+      "unsigned_refused": true
+    },
+    "calendar": {
+      "status": "FIXTURE",
+      "blocked_input": "MSOE_CALENDAR_SANDBOX_TOKEN",
+      "items": 2,
+      "scopes": [
+        "calendar.readonly"
+      ]
+    },
+    "send": "refused with and without an approval id; the approved outbox remains the only sender"
+  },
+  "voice": {
+    "push_to_talk": "state machine proven offline (IDLE -> LISTENING -> THINKING -> SPEAKING -> IDLE)",
+    "live_stack": "BLOCKED: no LiveKit/Pipecat endpoint (MSOE_VOICE_LIVEKIT_URL)",
+    "audio_retained": false,
+    "can_approve": false
+  },
+  "tools": {
+    "services": 20,
+    "tools": 84,
+    "read": 67,
+    "propose": 17,
+    "implemented_parity": "19/19 agent/tools.py tools covered with matching permission and effect",
+    "validator": "no write effect, no direct send/submit/execute/approve tool, no invented stage action"
+  },
+  "review": {
+    "rounds": 2,
+    "p0_fixed": [
+      "unsigned WhatsApp webhook accepted",
+      "school_id path traversal",
+      "fake pii_scrubbed flag"
+    ],
+    "p1_fixed": [
+      "invented stage actions (PUBLISH_STAGED, UPDATE_SCHEDULE)",
+      "deck cap vs template",
+      "cap cleanup untested",
+      "schema test silent skip"
+    ],
+    "residual": "no open P0/P1 finding after the second round; two reviewer sessions hit their step budget, so their own verdicts are INCOMPLETE rather than APPROVE"
+  },
+  "blockers": [
+    "Gmail/Calendar sandbox tokens (fixture fallback in place)",
+    "WhatsApp app secret for live signed webhooks (fixture fallback in place)",
+    "LiveKit/Pipecat voice stack (offline echo fallback in place)"
+  ],
+  "day1_gate": "PASS (implementation); founder review pending before Day 2"
+}
