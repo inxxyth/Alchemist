@@ -5,6 +5,7 @@ import { Layout } from "./components/Layout";
 import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
 import { Attendance } from "./pages/Attendance";
+import { Chat } from "./pages/Chat";
 import { Clinic } from "./pages/Clinic";
 import { Compliance } from "./pages/Compliance";
 import { Curriculum } from "./pages/Curriculum";
@@ -12,6 +13,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Executive } from "./pages/Executive";
 import { Grading } from "./pages/Grading";
 import { Graph } from "./pages/Graph";
+import { Plugin } from "./pages/Plugin";
 import { Sinker } from "./pages/Sinker";
 import { Substitutes } from "./pages/Substitutes";
 
@@ -33,6 +35,22 @@ function Routing() {
             element={
               <RequirePermission permission="executive">
                 <Agent />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="plugin"
+            element={
+              <RequirePermission permission="chat">
+                <Plugin />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="chat"
+            element={
+              <RequirePermission permission="chat">
+                <Chat />
               </RequirePermission>
             }
           />

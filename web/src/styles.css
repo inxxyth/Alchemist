@@ -1453,3 +1453,316 @@ tr:target {
   border-top: 1px dashed var(--border);
   padding-top: 0.75rem;
 }
+
+/* ---------------------------------------------------------------------------
+   ALAN-1 (Day 1) — plugin shell and calm design tokens.
+   Paper/ink/sage/terracotta/gold, light + dark, system fonts only, logical
+   properties so the Arabic RTL layout mirrors without a second stylesheet.
+   Append-only: no existing rule is overridden.
+   --------------------------------------------------------------------------- */
+:root {
+  --alan-paper: #f7f4ee;
+  --alan-ink: #1e2420;
+  --alan-ink-2: #4a544d;
+  --alan-sage: #5e7a68;
+  --alan-terracotta: #b8674b;
+  --alan-gold: #c6a15b;
+  --alan-rule: rgba(30, 36, 32, 0.14);
+  --alan-radius: 12px;
+  --alan-motion: 180ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --alan-paper: #14140f;
+    --alan-ink: #f2efe6;
+    --alan-ink-2: #c3c2b7;
+    --alan-sage: #7e9c88;
+    --alan-terracotta: #d08663;
+    --alan-gold: #d9b978;
+    --alan-rule: rgba(242, 239, 230, 0.16);
+  }
+}
+
+:root[data-theme="dark"] {
+  --alan-paper: #14140f;
+  --alan-ink: #f2efe6;
+  --alan-ink-2: #c3c2b7;
+  --alan-sage: #7e9c88;
+  --alan-terracotta: #d08663;
+  --alan-gold: #d9b978;
+  --alan-rule: rgba(242, 239, 230, 0.16);
+}
+
+.alan {
+  --ink: var(--alan-ink);
+  --ink-2: var(--alan-ink-2);
+  --border: var(--alan-rule);
+  --surface: color-mix(in srgb, var(--alan-paper) 92%, white);
+  --accent: var(--alan-sage);
+  background: var(--alan-paper);
+  color: var(--alan-ink);
+  border-radius: var(--alan-radius);
+  padding-block: 1.25rem;
+  padding-inline: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .alan {
+    --surface: color-mix(in srgb, var(--alan-paper) 88%, white);
+  }
+}
+
+.alan-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-block-end: 1px solid var(--alan-rule);
+  padding-block-end: 0.75rem;
+}
+
+.alan-header h1 {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  font-size: 1.4rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin: 0 0 0.25rem;
+}
+
+.alan-badge {
+  border: 1px solid var(--alan-rule);
+  border-radius: 999px;
+  padding-block: 0.2rem;
+  padding-inline: 0.7rem;
+  font-size: 0.75rem;
+  color: var(--alan-ink-2);
+  white-space: nowrap;
+}
+
+.alan-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-block-end: 1px solid var(--alan-rule);
+}
+
+.alan-tab {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  color: var(--alan-ink-2);
+  cursor: pointer;
+  font: inherit;
+  padding-block: 0.5rem;
+  padding-inline: 0.85rem;
+  transition: color var(--alan-motion) ease, border-color var(--alan-motion) ease;
+}
+
+.alan-tab:hover {
+  color: var(--alan-ink);
+}
+
+.alan-tab.active {
+  color: var(--alan-ink);
+  border-block-end-color: var(--alan-sage);
+}
+
+.alan-tab:focus-visible,
+.alan-mic-button:focus-visible {
+  outline: 2px solid var(--alan-sage);
+  outline-offset: 2px;
+}
+
+.alan-tabpanel {
+  padding-block-start: 1rem;
+}
+
+.alan-overview,
+.alan-chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.alan-card h2 {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-block: 0 0.6rem;
+}
+
+.alan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-radius: var(--alan-radius);
+}
+
+.alan-approvals {
+  align-items: flex-start;
+}
+
+.alan-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.alan-figure svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.alan-fallback {
+  font-size: 0.8rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-fallback summary {
+  cursor: pointer;
+}
+
+.alan-fallback table {
+  border-collapse: collapse;
+  margin-block-start: 0.4rem;
+}
+
+.alan-fallback th,
+.alan-fallback td {
+  border-block-end: 1px solid var(--alan-rule);
+  padding-block: 0.2rem;
+  padding-inline-end: 0.75rem;
+  text-align: start;
+}
+
+.alan-chart-empty {
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.alan-sparkline path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.alan-bar {
+  stroke: none;
+}
+
+.alan-series-1 { fill: var(--alan-sage); }
+.alan-series-2 { fill: var(--alan-terracotta); }
+.alan-series-3 { fill: var(--alan-gold); }
+.alan-series-4 { fill: var(--alan-ink-2); }
+
+.alan-sparkline path.alan-series-1 { stroke: var(--alan-sage); }
+.alan-sparkline path.alan-series-2 { stroke: var(--alan-terracotta); }
+.alan-sparkline path.alan-series-3 { stroke: var(--alan-gold); }
+.alan-sparkline path.alan-series-4 { stroke: var(--alan-ink-2); }
+
+.alan-donut-segment {
+  fill: none;
+  stroke-linecap: butt;
+}
+
+.alan-donut-segment.alan-series-1 { stroke: var(--alan-sage); }
+.alan-donut-segment.alan-series-2 { stroke: var(--alan-terracotta); }
+.alan-donut-segment.alan-series-3 { stroke: var(--alan-gold); }
+.alan-donut-segment.alan-series-4 { stroke: var(--alan-ink-2); }
+
+.alan-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-block-start: 1px solid var(--alan-rule);
+  padding-block-start: 0.75rem;
+  margin-block-start: 0.75rem;
+}
+
+.alan-composer-label {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--alan-ink-2);
+}
+
+.alan-composer-input {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--alan-rule);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  resize: vertical;
+}
+
+.alan-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.alan-composer-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.alan-mic {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.alan-mic-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.alan-mic-dot {
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: 50%;
+  background: var(--alan-ink-2);
+}
+
+.alan-mic-dot-listening { background: var(--alan-sage); }
+.alan-mic-dot-thinking { background: var(--alan-gold); }
+.alan-mic-dot-speaking { background: var(--alan-terracotta); }
+.alan-mic-dot-muted { background: transparent; border: 1px solid var(--alan-ink-2); }
+
+.alan-mic-status {
+  font-size: 0.8rem;
+}
+
+.alan-workbench-card {
+  text-decoration: none;
+  color: inherit;
+  transition: border-color var(--alan-motion) ease, transform var(--alan-motion) ease;
+}
+
+.alan-workbench-card:hover {
+  border-color: var(--alan-sage);
+}
+
+.alan-workbench-card:focus-visible {
+  outline: 2px solid var(--alan-sage);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alan-tab,
+  .alan-workbench-card {
+    transition: none;
+  }
+}

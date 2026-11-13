@@ -1,0 +1,101 @@
+import { expect, test } from "@playwright/test";
+
+// ALAN-1 Day 1 gate: `/plugin` renders with Overview + Alan (and Workbench)
+// tabs and an empty state, `/chat` renders the standalone shell, the mic seam
+// cycles its labels, and no existing route breaks.
+//
+// The day-1 shell renders no live numbers: every tile is an em dash and the
+// greeting is the only claim. Assertions below check presence and copy, never
+// a fabricated count.
+
+const API = process.env.MSOE_API_URL ?? "http://127.0.0.1:8000";
+const API_KEY = process.env.MSOE_API_KEY ?? "demo-api-key-2026";
+
+const EXISTING_ROUTES: { path: string; heading: RegExp }[] = [
+  { path: "/app/", heading: /Operations dashboard/ },
+  { path: "/app/agent", heading: /Agent run/ },
+  { path: "/app/attendance", heading: /Attendance/ },
+  { path: "/app/clinic", heading: /Clinic desk/ },
+  { path: "/app/compliance", heading: /Compliance and safeguarding/ },
+  { path: "/app/grading", heading: /Grading desk/ },
+  { path: "/app/curriculum", heading: /Curriculum harmoniser/ },
+  { path: "/app/substitutes", heading: /Staff leave and cover/ },
+  { path: "/app/executive", heading: /Executive co-pilot/ },
+  { path: "/app/sinker", heading: /Portal sinker/ },
+  { path: "/app/approvals", heading: /Approval inbox/ },
+  { path: "/app/audit", heading: /Audit log/ },
+  { path: "/app/graph", heading: /Knowledge graph/ },
+];
+
+test.beforeEach(async ({ page }) => {
+  await page.goto(`${API}/app/`);
+  await page.locator("#service-key").fill(API_KEY);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+});
+
+test("plugin shell renders Overview and Alan with an empty state", async ({ page }) => {
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/plugin$/);
+
+  const shell = page.getByTestId("alan-plugin");
+  await expect(shell).toBeVisible();
+  await expect(page.getByTestId("alan-overview")).toContainText(
+    "Good morning. Here is what needs you today.",
+  );
+
+  // Tabs, Overview first.
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByRole("tab", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Workbench" })).toBeVisible();
+
+  // No invented counts: the four tiles are placeholders.
+  await expect(page.getByText("Work today")).toBeVisible();
+  await expect(page.getByText("Hours returned")).toBeVisible();
+  await expect(page.getByText("Nothing is staged yet.")).toBeVisible();
+
+  // Every infographic is either an SVG or an explicit empty state.
+  const charts = page.getByTestId("alan-infographic");
+  expect(await charts.count()).toBeGreaterThan(0);
+
+  // Alan tab: composer + push-to-talk seam, send deliberately disabled.
+  await page.getByRole("tab", { name: "Alan", exact: true }).click();
+  await expect(page.getByTestId("alan-composer")).toBeVisible();
+  await expect(page.getByTestId("alan-composer")).toContainText(
+    "Push-to-talk is a UI seam on Day 1",
+  );
+  await expect(page.getByRole("button", { name: "Send · Day 2" })).toBeDisabled();
+
+  // Mic states: Idle → Listening.
+  await expect(page.getByText("Voice: Idle.")).toBeVisible();
+  await page.getByRole("button", { name: /Microphone/ }).click();
+  await expect(page.getByText("Voice: Listening.")).toBeVisible();
+
+  // Workbench is links into the existing app, never an iframe.
+  await page.getByRole("tab", { name: "Workbench" }).click();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Approvals" }).first()).toBeVisible();
+});
+
+test("/chat renders the standalone shell without a Workbench tab", async ({ page }) => {
+  await page.goto(`${API}/app/chat`);
+  await expect(page.getByTestId("alan-chat")).toBeVisible();
+  await expect(page.getByTestId("alan-overview")).toContainText(
+    "Good morning. Here is what needs you today.",
+  );
+  await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Workbench" })).toHaveCount(0);
+});
+
+test("every pre-existing route still renders under the service session", async ({ page }) => {
+  for (const route of EXISTING_ROUTES) {
+    await page.goto(`${API}${route.path}`);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toContainText(
+      route.heading,
+    );
+  }
+});

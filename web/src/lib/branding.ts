@@ -24,6 +24,8 @@ export const branding: {
 
 const messages = {
   en: {
+    plugin: "Alan",
+    chat: "Chat",
     dashboard: "Dashboard",
     agent: "Agent",
     attendance: "Attendance",
@@ -52,6 +54,8 @@ const messages = {
     signInFailed: "Sign-in failed",
   },
   ar: {
+    plugin: "آلان",
+    chat: "المحادثة",
     dashboard: "لوحة المعلومات",
     agent: "العميل الذكي",
     attendance: "الحضور",
@@ -88,6 +92,8 @@ export function translate(locale: Locale, key: MessageKey): string {
 }
 
 export const navPermission: Record<string, string | null> = {
+  "/plugin": "chat",
+  "/chat": "chat",
   "/": "dashboard",
   "/agent": "executive",
   "/attendance": "approvals",
