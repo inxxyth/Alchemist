@@ -10,7 +10,8 @@ COPY main.py llm_client.py sis_adapter.py gibbon_bridge.py start_msoe.py \
      action_outbox.py security.py approval_preflight.py clinic_service.py \
      attendance_policy.py family_inbox.py grade_integrity.py pii_guard.py \
      rubric_engine.py scan_triage.py grading_engine.py curfew_guard.py \
-     substitute_ranking.py \
+     substitute_ranking.py attendance_comms.py messaging.py mail_transport.py \
+     composio_mcp.py \
      probe_dashboard.py test_api.py test_gibbon_mapping.py test_gibbon_sso.py \
      test_gibbon_writeback.py test_sync_operational.py \
      test_host_adapter.py ./
