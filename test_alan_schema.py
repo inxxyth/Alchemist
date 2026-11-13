@@ -161,10 +161,17 @@ def test_extension_columns_exist() -> None:
                 "WHERE table_schema = 'public' AND table_name = 'agent_runs'"
             )
             run_columns = {row[0] for row in cur.fetchall()}
+            cur.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'connector_accounts'"
+            )
+            connector_columns = {row[0] for row in cur.fetchall()}
     finally:
         conn.close()
     assert "rejection_reason" in approval_columns
     assert {"thread_id", "parent_run_id", "agent_name"} <= run_columns
+    # A connection belongs to one staff member, so the row is person-scoped.
+    assert "person_id" in connector_columns
 
 
 def test_agent_steps_accepts_alan_phases() -> None:

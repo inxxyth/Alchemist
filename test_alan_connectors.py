@@ -47,7 +47,7 @@ def _signed_whatsapp_body(secret: str) -> tuple[bytes, str]:
 
 
 def test_each_connector_reads_its_own_fixture() -> None:
-    registry = connectors.connector_registry(FIXTURE_ROOT)
+    registry = connectors.connector_registry(FIXTURE_ROOT, use_composio=False)
     assert set(registry) == {"gmail", "whatsapp", "calendar"}
     for name, connector in registry.items():
         result = connector.read("default", connectors.ConnectorQuery(limit=10))
@@ -75,7 +75,7 @@ def test_unknown_school_is_blocked_not_empty() -> None:
         gmail.read("other-school", connectors.ConnectorQuery())
     message = str(excinfo.value)
     assert "BLOCKED" in message
-    assert "MSOE_GMAIL_SANDBOX_TOKEN" in message
+    assert "COMPOSIO_API_KEY" in message
 
 
 def test_fixture_tenant_mismatch_is_refused(tmp_path: Path) -> None:
@@ -161,7 +161,7 @@ def test_health_reports_blocked_without_a_credential() -> None:
     health = connectors.GmailConnector(FIXTURE_ROOT).health("default")
     assert health["status"] == "FIXTURE"
     assert health["live_configured"] is False
-    assert health["env"] == "MSOE_GMAIL_SANDBOX_TOKEN"
+    assert health["env"] == "COMPOSIO_API_KEY"
     assert "gmail.send" not in health["scopes"]
     assert "gmail.readonly" in health["scopes"]
 
@@ -302,13 +302,13 @@ def test_whatsapp_webhook_rejects_a_bad_signature(monkeypatch) -> None:
 
 def test_no_token_value_is_ever_returned(monkeypatch) -> None:
     marker = "fake-token-should-never-appear"
-    monkeypatch.setenv("MSOE_GMAIL_SANDBOX_TOKEN", marker)
+    monkeypatch.setenv("COMPOSIO_API_KEY", marker)
     gmail = connectors.GmailConnector(FIXTURE_ROOT)
     blob = json.dumps(
         [gmail.health("default"), gmail.read("default", connectors.ConnectorQuery()).as_dict()]
     )
     assert marker not in blob
-    assert "MSOE_GMAIL_SANDBOX_TOKEN" in blob
+    assert "COMPOSIO_API_KEY" in blob
 
 
 def test_fixtures_are_synthetic_and_pii_free() -> None:

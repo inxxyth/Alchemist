@@ -1040,6 +1040,13 @@ CREATE TABLE IF NOT EXISTS connector_accounts (
 CREATE UNIQUE INDEX IF NOT EXISTS connector_accounts_uidx
     ON connector_accounts (school_id, connector, external_account);
 
+-- ALAN-1.1: a connection belongs to a staff member, not the whole school.
+-- Every teacher/administrator connects their own mailbox and apps, so the
+-- account row is keyed by the authenticated person as well as the school.
+ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS person_id VARCHAR(128);
+CREATE INDEX IF NOT EXISTS connector_accounts_person_idx
+    ON connector_accounts (school_id, connector, person_id);
+
 CREATE TABLE IF NOT EXISTS connector_events (
     event_id      BIGSERIAL PRIMARY KEY,
     school_id     VARCHAR(64) NOT NULL DEFAULT 'default',

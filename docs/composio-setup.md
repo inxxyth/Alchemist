@@ -227,3 +227,78 @@ unchanged.
   provider matrix.
 - [`docs/security.md`](security.md) — hardening, secrets and data residency.
 - [`docs/architecture.md`](architecture.md) — where the approval gate sits.
+
+---
+
+## 7. Alan read/draft connectors (Composio, no Google token)
+
+Alan's Gmail and Calendar connectors can read and draft through the same
+Composio project. **No Google OAuth token is stored in Alchemist and none is
+needed in the environment**: Composio holds the connection, and this process
+holds only a Composio session plus a per-person Composio `user_id`.
+
+### 7.0 One connection per staff member, not one per school
+
+A school does not have one mailbox. The headmaster, the principal, the front
+office and each department have their own; a teacher's Gmail is theirs. So:
+
+- **identity** comes from the school's signed host session (Gibbon launch
+  assertion / OIDC). Alchemist already receives `person_id`, `school_id` and
+  `role` from that assertion — Alan never asks for, or stores, a password.
+- **the Composio user is the person**: `alchemist-<school>-<person>`. Each staff
+  member consents once, on their own machine, to their own Gmail/Calendar (and
+  later Teams), and Alan reads only that person's connected account.
+- **a service session** (`person_id="service"`, used by the school mailbox send
+  path) keeps the school-level Composio user `alchemist-<school>`.
+- `connector_accounts` stores `person_id`, the external account id and a
+  `token_ref` — never a token. Cross-person reads are refused by construction:
+  each read opens that person's session.
+
+The browser having Gmail open does **not** grant API access; the consent click
+in the Composio link is what grants it. Alan cannot read a page the user is
+looking at.
+
+### 7.1 What to configure
+
+| Variable | Purpose |
+|---|---|
+| `COMPOSIO_API_KEY` **or** `MSOE_COMPOSIO_MCP_URL` | the Composio session (same pair as email sending) |
+| `MSOE_COMPOSIO_TOOLS` | tools to enable on the read/draft session, comma separated, e.g. `GMAIL_FETCH_EMAILS,GMAIL_CREATE_EMAIL_DRAFT,GOOGLECALENDAR_EVENTS_LIST` |
+| `MSOE_COMPOSIO_USER_ID` | optional override for a single-user deployment; otherwise the user id is `alchemist-<school_id>-<person_id>` |
+| `MSOE_COMPOSIO_CONNECT_URL_GMAIL` / `_CALENDAR` | optional: surface the OAuth link the Composio dashboard produced |
+
+Leaving `MSOE_COMPOSIO_TOOLS` unset keeps the original send-only session
+(`GMAIL_SEND_EMAIL`), so mail behaviour is unchanged.
+
+### 7.2 The connect link
+
+Composio mints the OAuth URL per school/user and it is short-lived, so it is
+never committed. Either:
+
+- open the Composio project, add the Gmail/Calendar connection, and send the
+  consent URL Composio shows to the account holder; or
+- paste that URL into `MSOE_COMPOSIO_CONNECT_URL_GMAIL` /
+  `MSOE_COMPOSIO_CONNECT_URL_CALENDAR` and run:
+
+```bash
+python3 scripts/alan_connector_connect.py gmail        # link or manual steps
+python3 scripts/alan_connector_connect.py --status     # per-connector health
+```
+
+After consent, the session's `tools/list` exposes the read tools and the
+connector health flips from `BLOCKED` to `PROVEN`. Tool names are discovered at
+runtime, not hardcoded, because Composio renames actions between versions.
+
+### 7.3 Guardrails that still hold
+
+- Alan can read and draft; it cannot send. `send` raises even with an approval
+  id — the approved outbox remains the only sender.
+- Each **person** gets their own Composio session and user id; the cache is
+  keyed by `(user, tools)` and connectors cache transports by
+  `(school_id, person_id)`, so two staff members or two schools can never share
+  one connection.
+- A teacher's mailbox is not a school-wide source: the connector reads only the
+  acting person's account, and evidence records an `actor_ref` digest rather
+  than the person id.
+- Inbound text is PII-scrubbed before it becomes a ConnectorItem or an event.
+- No token, header or API key is logged, stored or returned by health/status.

@@ -32,6 +32,10 @@ MCP_HEADERS_ENV = "MSOE_COMPOSIO_MCP_HEADERS"
 USER_ID_ENV = "MSOE_COMPOSIO_USER_ID"
 TOOLKIT_ENV = "MSOE_COMPOSIO_TOOLKIT"
 EMAIL_TOOL_ENV = "MSOE_COMPOSIO_EMAIL_TOOL"
+# Extra tools enabled on the session (comma separated). Alan's read/draft
+# connectors need the search + draft + calendar tools; the default stays the
+# single send tool so mail behaviour is unchanged.
+TOOLS_ENV = "MSOE_COMPOSIO_TOOLS"
 FROM_EMAIL_ENV = "MSOE_EMAIL_FROM"
 
 DEFAULT_API_BASE = "https://backend.composio.dev/api/v3.1"
@@ -43,7 +47,9 @@ REQUEST_TIMEOUT_SECONDS = 20
 SESSION_TTL_SECONDS = 1500
 
 _OPENER = urllib.request.urlopen
-_CACHE: dict[str, Any] = {"session": None, "expires_at": 0.0}
+# Sessions are per (user, tool set): two schools must never share one, and a
+# read session must not be reused as the send session.
+_CACHE: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
 _LOCK = threading.Lock()
 
 
@@ -75,11 +81,40 @@ def toolkit() -> str:
     return (_env(TOOLKIT_ENV) or DEFAULT_TOOLKIT).lower()
 
 
+def tools_enabled() -> list[str]:
+    """Tool names to enable on a session.  Default: the send tool only."""
+    raw = _env(TOOLS_ENV)
+    if not raw:
+        return [email_tool()]
+    names = [part.strip() for part in raw.split(",") if part.strip()]
+    return names or [email_tool()]
+
+
+def user_id_for(school_id: str, person_id: Optional[str] = None) -> str:
+    """Per-person Composio user id, scoped to the school.
+
+    Every staff member connects their own mailbox/apps, so the Composio user is
+    the person, not the school: ``alchemist-<school>-<person>``.  A service
+    session (``person_id`` empty or ``"service"``) falls back to the school id
+    for school-level send transport.  ``MSOE_COMPOSIO_USER_ID`` overrides both
+    for a single-user deployment.
+    """
+    explicit = _env(USER_ID_ENV)
+    if explicit:
+        return explicit
+    safe_school = "".join(ch for ch in str(school_id) if ch.isalnum() or ch in "-_")
+    safe_person = "".join(
+        ch for ch in str(person_id or "") if ch.isalnum() or ch in "-_"
+    )
+    if safe_person and safe_person != "service":
+        return f"alchemist-{safe_school or 'school'}-{safe_person}"
+    return f"alchemist-{safe_school or 'school'}"
+
+
 def reset_session_cache() -> None:
-    """Drop the cached MCP session (tests and credential rotation)."""
+    """Drop every cached MCP session (tests and credential rotation)."""
     with _LOCK:
-        _CACHE["session"] = None
-        _CACHE["expires_at"] = 0.0
+        _CACHE.clear()
 
 
 def configured() -> bool:
@@ -212,16 +247,19 @@ def _rpc(url: str, headers: dict[str, str], payload: dict[str, Any],
     return message.get("result") or {}, returned_session
 
 
-def create_session(*, opener: Callable[..., Any] = _OPENER) -> dict[str, Any]:
-    """Create a Gmail-scoped Composio session and return its MCP config."""
+def create_session(*, tools: Optional[list[str]] = None,
+                   user_id: Optional[str] = None,
+                   opener: Callable[..., Any] = _OPENER) -> dict[str, Any]:
+    """Create a toolkit-scoped Composio session and return its MCP config."""
     api_key = _env(API_KEY_ENV)
     if not api_key:
         raise ComposioNotConfigured(
             f"No {MCP_URL_ENV} and no {API_KEY_ENV} configured")
+    enabled = list(tools) if tools else tools_enabled()
     payload = {
-        "user_id": _env(USER_ID_ENV) or DEFAULT_USER_ID,
+        "user_id": user_id or _env(USER_ID_ENV) or DEFAULT_USER_ID,
         "toolkits": {"enable": [toolkit()]},
-        "tools": {toolkit(): {"enable": [email_tool()]}},
+        "tools": {toolkit(): {"enable": enabled}},
         "mcp": True,
     }
     raw, _content_type, _session = _http_post(
@@ -238,12 +276,26 @@ def create_session(*, opener: Callable[..., Any] = _OPENER) -> dict[str, Any]:
         raise McpProtocolError(
             "Composio session response did not contain mcp.url")
     headers = mcp.get("headers") or {"x-api-key": api_key}
-    return {"url": url, "headers": dict(headers), "source": "api_key_session"}
+    return {
+        "url": url,
+        "headers": dict(headers),
+        "source": "api_key_session",
+        "user_id": payload["user_id"],
+        "tools": enabled,
+    }
 
 
 def session_config(*, opener: Callable[..., Any] = _OPENER,
-                   use_cache: bool = True) -> dict[str, Any]:
-    """Return ``{url, headers, source}`` for the configured MCP endpoint."""
+                   use_cache: bool = True,
+                   tools: Optional[list[str]] = None,
+                   user_id: Optional[str] = None) -> dict[str, Any]:
+    """Return ``{url, headers, source, user_id, tools}`` for the MCP endpoint.
+
+    ``tools``/``user_id`` select a session; leaving them out preserves the
+    original single-tenant send behaviour.
+    """
+    enabled = list(tools) if tools else tools_enabled()
+    tenant = user_id or _env(USER_ID_ENV) or DEFAULT_USER_ID
     explicit = _env(MCP_URL_ENV)
     if explicit:
         headers: dict[str, Any] = {}
@@ -256,7 +308,14 @@ def session_config(*, opener: Callable[..., Any] = _OPENER,
                     f"{MCP_HEADERS_ENV} is not valid JSON") from exc
         if not headers and _env(API_KEY_ENV):
             headers = {"x-api-key": _env(API_KEY_ENV)}
-        return {"url": explicit, "headers": headers, "source": "mcp_url"}
+        # The server decides its own tool list; report what was requested.
+        return {
+            "url": explicit,
+            "headers": headers,
+            "source": "mcp_url",
+            "user_id": tenant,
+            "tools": enabled,
+        }
 
     if not _env(API_KEY_ENV):
         raise ComposioNotConfigured(
@@ -264,16 +323,19 @@ def session_config(*, opener: Callable[..., Any] = _OPENER,
 
     import time
     now = time.time()
+    key = (tenant, tuple(enabled))
     if use_cache:
         with _LOCK:
-            cached = _CACHE["session"]
-            if cached and _CACHE["expires_at"] > now:
-                return dict(cached)
-    created = create_session(opener=opener)
+            cached = _CACHE.get(key)
+            if cached and cached["expires_at"] > now:
+                return dict(cached["session"])
+    created = create_session(tools=enabled, user_id=tenant, opener=opener)
     if use_cache:
         with _LOCK:
-            _CACHE["session"] = created
-            _CACHE["expires_at"] = now + SESSION_TTL_SECONDS
+            _CACHE[key] = {
+                "session": created,
+                "expires_at": now + SESSION_TTL_SECONDS,
+            }
     return created
 
 
@@ -322,6 +384,49 @@ def call_tool(tool: str, arguments: dict[str, Any], *,
         raise McpProtocolError(
             str(decoded.get("error") or f"{tool} reported failure"))
     return decoded
+
+
+def list_tools(*, session: Optional[dict[str, Any]] = None,
+               opener: Callable[..., Any] = _OPENER) -> list[str]:
+    """Return the tool names the configured MCP session actually exposes.
+
+    Discovery beats hardcoding: Composio renames toolkit actions between
+    versions, and a session only exposes what the connected account allows.
+    """
+    config = session or session_config(opener=opener)
+    url = str(config["url"])
+    headers = dict(config.get("headers") or {})
+
+    _initialize, session_id = _rpc(url, headers, {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": "alchemist", "version": "1.0"},
+        },
+    }, opener=opener)
+    try:
+        _rpc(url, headers, {
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+        }, session_id=session_id, opener=opener)
+    except ComposioError:
+        pass
+    result, _ = _rpc(url, headers, {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": {},
+    }, session_id=session_id, opener=opener)
+
+    entries = result.get("tools") or []
+    names: list[str] = []
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("name"):
+            names.append(str(entry["name"]))
+    return names
 
 
 def _text_of(result: dict[str, Any]) -> str:

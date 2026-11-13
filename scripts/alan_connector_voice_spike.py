@@ -96,19 +96,31 @@ def main() -> int:
     }
     for name, connector in registry.items():
         health = connector.health("default")
-        result = connector.read("default", connectors.ConnectorQuery(limit=10))
         entry = {
-            "status": "FIXTURE" if not health["live_configured"] else "PROVEN",
+            "status": health.get("status", "BLOCKED"),
+            "provider": health.get("provider", "fixture"),
             "blocked_input": (
-                f"live credential {constants.CONNECTOR_SECRET_ENVS[name]}"
-                if not health["live_configured"]
-                else None
+                None if health.get("live_configured")
+                else health.get("env") or constants.CONNECTOR_SECRET_ENVS.get(name)
             ),
             "scopes": list(connector.scopes),
-            "fixture_items": len(result.items),
-            "evidence_row_count": result.evidence["row_count"],
-            "as_of": result.evidence.get("as_of"),
         }
+        if isinstance(connector, connectors.FixtureConnector):
+            result = connector.read("default", connectors.ConnectorQuery(limit=10))
+            entry["fixture_items"] = len(result.items)
+            entry["evidence_row_count"] = result.evidence["row_count"]
+            entry["as_of"] = result.evidence.get("as_of")
+        else:
+            # A live connector is probed through health only: evidence must not
+            # contain a mailbox snapshot.
+            entry["read_probe"] = "health only; live read needs a connected account"
+            entry["tool_count"] = health.get("tool_count")
+            entry["has_read_tool"] = health.get("has_read_tool")
+        if name in ("gmail", "calendar"):
+            try:
+                entry["connect"] = connectors.connect_url(name)
+            except connectors.ConnectorError:
+                pass
         if name == "whatsapp":
             entry["webhook"] = _whatsapp_evidence()
         connectors_report["connectors"][name] = entry

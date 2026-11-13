@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Optional, Protocol, Sequence
 
+import composio_mcp
 import pii_guard
 
 from . import constants
@@ -161,11 +162,17 @@ class AlanConnector(Protocol):
     id: str
     scopes: tuple[str, ...]
 
-    def health(self, school_id: str) -> dict[str, Any]: ...
+    # ``person_id`` is the authenticated staff member. A connector read is
+    # scoped to that person's own connected account; it is never a school-wide
+    # mailbox reader unless the caller is a service session.
+    def health(self, school_id: str, *,
+               person_id: Optional[str] = None) -> dict[str, Any]: ...
 
-    def read(self, school_id: str, query: ConnectorQuery) -> ConnectorResult: ...
+    def read(self, school_id: str, query: ConnectorQuery, *,
+             person_id: Optional[str] = None) -> ConnectorResult: ...
 
-    def draft(self, school_id: str, draft: ConnectorDraft) -> ConnectorDraftResult: ...
+    def draft(self, school_id: str, draft: ConnectorDraft, *,
+              person_id: Optional[str] = None) -> ConnectorDraftResult: ...
 
     def send(self, school_id: str, payload: Mapping[str, Any], *,
              approval_id: str) -> dict[str, Any]: ...
@@ -211,7 +218,9 @@ class FixtureConnector:
         self._fixture_dir = fixture_dir or FIXTURE_DIR
 
     # -- health -------------------------------------------------------------
-    def health(self, school_id: str) -> dict[str, Any]:
+    def health(self, school_id: str, *,
+               person_id: Optional[str] = None) -> dict[str, Any]:
+        # Fixtures are synthetic and school-scoped; a live read is per person.
         safe_school_id(school_id)
         configured = bool(os.environ.get(self.env_name)) if self.env_name else False
         fixture = self._fixture_dir / self.id / f"{safe_school_id(school_id)}.json"
@@ -221,16 +230,19 @@ class FixtureConnector:
             "status": "FIXTURE" if fixture.is_file() else "BLOCKED",
             "live_configured": configured,
             "env": self.env_name,
+            "also_accepts": f"{composio_mcp.MCP_URL_ENV} (Composio MCP URL)",
             "scopes": list(self.scopes),
             "note": (
-                "No live credential in this environment; synthetic fixture in use."
+                "No Composio session configured; synthetic fixture in use. "
+                f"Set {self.env_name} or {composio_mcp.MCP_URL_ENV} to read/draft live."
                 if not configured
-                else "Credential present; Day 1 still reads the fixture only."
+                else "Composio session present; fixture still selected in this build."
             ),
         }
 
     # -- read ---------------------------------------------------------------
-    def read(self, school_id: str, query: ConnectorQuery) -> ConnectorResult:
+    def read(self, school_id: str, query: ConnectorQuery, *,
+             person_id: Optional[str] = None) -> ConnectorResult:
         payload = self._load(school_id)
         items = []
         redactions = 0
@@ -280,7 +292,8 @@ class FixtureConnector:
         )
 
     # -- draft --------------------------------------------------------------
-    def draft(self, school_id: str, draft: ConnectorDraft) -> ConnectorDraftResult:
+    def draft(self, school_id: str, draft: ConnectorDraft, *,
+              person_id: Optional[str] = None) -> ConnectorDraftResult:
         if not draft.to:
             raise ConnectorError("a draft needs at least one recipient")
         digest = hashlib.sha256(
@@ -430,8 +443,372 @@ class WhatsAppConnector(FixtureConnector):
         )
 
 
-def connector_registry(fixture_dir: Optional[Path] = None) -> dict[str, FixtureConnector]:
-    """Every connector Alan knows.  ``m365``/``drive`` stay unimplemented."""
+
+
+# ---------------------------------------------------------------------------
+# Composio-backed connectors (read + draft only)
+#
+# With Composio the school's Google account is connected inside Composio; this
+# process never sees a Google token. It holds a Composio session (MCP URL or API
+# key) and a per-tenant Composio user id, and it calls whichever toolkit tools
+# that session exposes. Tool names are discovered with ``tools/list`` instead of
+# being hardcoded, because Composio renames actions between versions and a
+# session only exposes what the connected account allows.
+# ---------------------------------------------------------------------------
+
+CONNECT_URL_ENVS: dict[str, str] = {
+    "gmail": "MSOE_COMPOSIO_CONNECT_URL_GMAIL",
+    "calendar": "MSOE_COMPOSIO_CONNECT_URL_CALENDAR",
+}
+
+
+class ComposioTransport:
+    """Thin seam over ``composio_mcp`` so tests can inject a fake transport."""
+
+    def __init__(self, session: Optional[Mapping[str, Any]] = None):
+        self._session = dict(session) if session else None
+
+    def status(self) -> dict[str, Any]:
+        return composio_mcp.status()
+
+    def list_tools(self) -> list[str]:
+        return composio_mcp.list_tools(session=self._session)
+
+    def call(self, tool: str, arguments: Mapping[str, Any]) -> Any:
+        return composio_mcp.call_tool(tool, dict(arguments), session=self._session)
+
+
+def _validate_person(person_id: Optional[str]) -> Optional[str]:
+    """Bound the person identifier before it becomes a Composio user segment.
+
+    It never reaches a filesystem path; this check is about identity hygiene
+    (non-empty, printable, bounded), not traversal.
+    """
+    if person_id is None:
+        return None
+    text = str(person_id)
+    if not text or len(text) > 128 or any(ord(ch) < 32 for ch in text):
+        raise ConnectorError("person_id must be 1..128 printable characters")
+    return text
+
+
+def _pick_tool(available: Sequence[str], hints: Sequence[str]) -> str:
+    """Pick the first available tool matching the hints, in priority order."""
+    lowered = {name.lower(): name for name in available}
+    for hint in hints:
+        needle = hint.lower()
+        for name, original in lowered.items():
+            if needle in name:
+                return original
+    raise ConnectorError(
+        "none of the requested tools is enabled on this Composio session; "
+        f"looked for {list(hints)}, session exposes {sorted(available)[:12]}"
+    )
+
+
+def _walk_lists(value: Any, depth: int = 0) -> list[dict[str, Any]]:
+    """Find the first list of records in an unknown provider payload."""
+    if depth > 6:
+        return []
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    if isinstance(value, Mapping):
+        preferred = (
+            "messages", "events", "items", "data", "results", "response_data",
+            "entries", "threads",
+        )
+        for key in preferred:
+            if key in value:
+                found = _walk_lists(value[key], depth + 1)
+                if found:
+                    return found
+        for nested in value.values():
+            found = _walk_lists(nested, depth + 1)
+            if found:
+                return found
+    return []
+
+
+def _field(record: Mapping[str, Any], names: Sequence[str]) -> str:
+    for name in names:
+        value = record.get(name)
+        if isinstance(value, (str, int, float)) and str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def _composio_item(record: Mapping[str, Any]) -> tuple[ConnectorItem, int]:
+    summary = _field(record, ("snippet", "subject", "summary", "description", "title"))
+    external_id = _field(record, ("messageId", "message_id", "id", "threadId", "event_id"))
+    occurred_at = _field(
+        record, ("internalDate", "date", "occurred_at", "start", "start_time", "updated")
+    )
+    labels = record.get("labelIds") or record.get("labels") or ()
+    if isinstance(labels, str):
+        labels = (labels,)
+    scrubbed_labels: list[str] = []
+    redactions = 0
+    summary, count = pii_guard.redact_free_text(summary)
+    external_id, id_count = pii_guard.redact_free_text(external_id)
+    redactions += count + id_count
+    for label in labels:
+        scrubbed_label, label_count = pii_guard.redact_free_text(str(label))
+        scrubbed_labels.append(scrubbed_label)
+        redactions += label_count
+    return (
+        ConnectorItem(
+            external_id=external_id,
+            summary=summary,
+            occurred_at=occurred_at,
+            labels=tuple(scrubbed_labels),
+            pii_scrubbed=True,
+        ),
+        redactions,
+    )
+
+
+class ComposioConnector:
+    """Read/draft over a Composio MCP session.  Never sends, never stores a token."""
+
+    id: str = "composio"
+    toolkit: str = "gmail"
+    scopes: tuple[str, ...] = ()
+    read_tool_hints: tuple[str, ...] = ()
+    draft_tool_hints: tuple[str, ...] = ()
+
+    def __init__(
+        self,
+        transport_factory: Optional[Any] = None,
+        *,
+        session: Optional[Mapping[str, Any]] = None,
+    ):
+        self._factory = transport_factory or self._default_factory
+        self._injected = session
+        self._transports: dict[tuple[str, str], ComposioTransport] = {}
+
+    def _default_factory(self, school_id: str,
+                         person_id: Optional[str]) -> ComposioTransport:
+        session = self._injected or composio_mcp.session_config(
+            user_id=composio_mcp.user_id_for(school_id, person_id)
+        )
+        return ComposioTransport(session=session)
+
+    def transport(self, school_id: str,
+                  person_id: Optional[str] = None) -> ComposioTransport:
+        safe_school_id(school_id)
+        person = _validate_person(person_id)
+        key = (school_id, person or "")
+        if key not in self._transports:
+            self._transports[key] = self._factory(school_id, person)
+        return self._transports[key]
+
+    # -- health -------------------------------------------------------------
+    def health(self, school_id: str, *, person_id: Optional[str] = None,
+               probe: bool = True) -> dict[str, Any]:
+        safe_school_id(school_id)
+        person = _validate_person(person_id)
+        status = self.transport(school_id, person).status()
+        base = {
+            "connector": self.id,
+            "school_id": school_id,
+            "provider": "composio",
+            "toolkit": self.toolkit,
+            "live_configured": bool(status.get("configured")),
+            "env": f"{composio_mcp.MCP_URL_ENV} or {composio_mcp.API_KEY_ENV}",
+            "scopes": list(self.scopes),
+        }
+        if not status.get("configured"):
+            return {
+                **base,
+                "status": "BLOCKED",
+                "note": "Set a Composio MCP URL or API key; fixtures remain the fallback.",
+            }
+        if not probe:
+            return {**base, "status": "CONFIGURED"}
+        try:
+            names = self.transport(school_id, person).list_tools()
+        except Exception as exc:  # discovery failure is reported, never swallowed
+            return {**base, "status": "ERROR", "detail": str(exc)[:200]}
+        return {
+            **base,
+            "status": "PROVEN",
+            "tool_count": len(names),
+            "has_read_tool": any(
+                hint.lower() in name.lower() for hint in self.read_tool_hints
+                for name in names
+            ),
+            "has_draft_tool": any(
+                hint.lower() in name.lower() for hint in self.draft_tool_hints
+                for name in names
+            ),
+        }
+
+    # -- read ---------------------------------------------------------------
+    def _read_arguments(self, query: ConnectorQuery) -> dict[str, Any]:
+        return {"query": query.query, "max_results": query.bounded_limit()}
+
+    def read(self, school_id: str, query: ConnectorQuery, *,
+             person_id: Optional[str] = None) -> ConnectorResult:
+        person = _validate_person(person_id)
+        transport = self.transport(school_id, person)
+        tool = _pick_tool(transport.list_tools(), self.read_tool_hints)
+        raw = transport.call(tool, self._read_arguments(query))
+        records = _walk_lists(raw)[: query.bounded_limit()]
+        items: list[ConnectorItem] = []
+        redactions = 0
+        for record in records:
+            item, count = _composio_item(record)
+            items.append(item)
+            redactions += count
+        return ConnectorResult(
+            connector=self.id,
+            school_id=school_id,
+            items=tuple(items),
+            fetched_at=_now(),
+            source="composio",
+            evidence={
+                "row_count": len(items),
+                "pii_redactions": redactions,
+                "query_digest": hashlib.sha256(
+                    json.dumps({"q": query.query, "labels": list(query.labels)},
+                               sort_keys=True).encode("utf-8")
+                ).hexdigest()[:16],
+                "tool": tool,
+                "as_of": _now(),
+                # The person is referenced by a short digest, never by id:
+                # evidence is not a staff directory.
+                "actor_ref": (
+                    hashlib.sha256(person.encode("utf-8")).hexdigest()[:12]
+                    if person else ""
+                ),
+            },
+        )
+
+    # -- draft --------------------------------------------------------------
+    def draft(self, school_id: str, draft: ConnectorDraft, *,
+              person_id: Optional[str] = None) -> ConnectorDraftResult:
+        if not draft.to:
+            raise ConnectorError("a draft needs at least one recipient")
+        transport = self.transport(school_id)
+        tool = _pick_tool(transport.list_tools(), self.draft_tool_hints)
+        result = transport.call(tool, {
+            "recipient_email": draft.to[0],
+            "subject": draft.subject,
+            "body": draft.body,
+        })
+        digest = hashlib.sha256(
+            json.dumps(
+                {"school": school_id, "to": list(draft.to), "subject": draft.subject},
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()[:12]
+        draft_id = _field(result, ("draftId", "draft_id", "id")) if isinstance(result, Mapping) else ""
+        return ConnectorDraftResult(
+            connector=self.id,
+            school_id=school_id,
+            draft_id=draft_id or f"draft-{digest}",
+            status="DRAFT",
+            note="Draft created in the school's mailbox. Alan cannot send it.",
+        )
+
+    # -- send (unreachable) -------------------------------------------------
+    def send(self, school_id: str, payload: Mapping[str, Any], *,
+             approval_id: str) -> dict[str, Any]:
+        if not approval_id:
+            raise ConnectorApprovalRequired(
+                "refusing to send without an approval_id; Alan cannot send"
+            )
+        raise ConnectorError(
+            "Composio connector send is not reachable from Alan; the approved "
+            "outbox path remains the only sender"
+        )
+
+    def handle_webhook(self, school_id: str, request: Mapping[str, Any]) -> ConnectorEvent:
+        raise ConnectorError(f"{self.id} is not a webhook connector")
+
+
+class ComposioGmailConnector(ComposioConnector):
+    id = "gmail"
+    toolkit = "gmail"
+    scopes = ("gmail.readonly", "gmail.compose")
+    read_tool_hints = ("FETCH_EMAILS", "SEARCH_EMAILS", "LIST_EMAILS", "FETCH_MESSAGES")
+    draft_tool_hints = ("CREATE_EMAIL_DRAFT", "CREATE_DRAFT", "COMPOSE_EMAIL")
+
+
+class ComposioCalendarConnector(ComposioConnector):
+    id = "calendar"
+    toolkit = "googlecalendar"
+    scopes = ("calendar.readonly",)
+    read_tool_hints = ("EVENTS_LIST", "LIST_EVENTS", "FIND_EVENT", "GET_EVENTS")
+    draft_tool_hints = ()
+
+    def _read_arguments(self, query: ConnectorQuery) -> dict[str, Any]:
+        arguments: dict[str, Any] = {"max_results": query.bounded_limit()}
+        if query.since:
+            arguments["time_min"] = query.since
+        return arguments
+
+    def draft(self, school_id: str, draft: ConnectorDraft, *,
+              person_id: Optional[str] = None) -> ConnectorDraftResult:
+        raise ConnectorError("calendar has no draft path; event creation needs approval")
+
+
+def connect_url(connector: str) -> dict[str, Any]:
+    """Return the Composio OAuth link for a toolkit, or the manual steps.
+
+    The real link is minted by Composio per school/user and is short-lived, so
+    it is never committed.  ``*_CONNECT_URL_*`` lets an operator paste the link
+    the Composio dashboard produced; otherwise the steps are returned.
+    """
+    key = str(connector or "").lower()
+    env_name = CONNECT_URL_ENVS.get(key)
+    if not env_name:
+        raise ConnectorError(f"no Composio connect link for connector {connector!r}")
+    url = os.environ.get(env_name, "").strip()
+    if url.startswith("https://"):
+        return {
+            "connector": key,
+            "status": "LINK",
+            "url": url,
+            "source": env_name,
+            "note": "Open the link, consent with the school's Google account, then re-check health.",
+        }
+    return {
+        "connector": key,
+        "status": "MANUAL",
+        "url": None,
+        "source": "composio_dashboard",
+        "steps": [
+            "Open the school's Composio project.",
+            "Add (or open) the toolkit connection for this connector.",
+            "Copy the OAuth URL Composio shows and send it to the school account holder.",
+            "After consent, the same session's tools/list exposes the read tools.",
+            f"Optionally set {env_name} to the link to surface it here.",
+        ],
+        "note": "No URL is hardcoded: the link is per-school and short-lived.",
+    }
+
+
+def connector_registry(
+    fixture_dir: Optional[Path] = None,
+    *,
+    use_composio: Optional[bool] = None,
+) -> dict[str, Any]:
+    """Every connector Alan knows.
+
+    With a Composio session configured, Gmail and Calendar read/draft through
+    Composio and the fixtures become the fallback. ``whatsapp`` stays on the
+    fixture path until its app secret exists. ``m365``/``drive`` stay
+    unimplemented.
+    """
+    if use_composio is None:
+        use_composio = composio_mcp.configured()
+    if use_composio:
+        return {
+            "gmail": ComposioGmailConnector(),
+            "whatsapp": WhatsAppConnector(fixture_dir),
+            "calendar": ComposioCalendarConnector(),
+        }
     return {
         "gmail": GmailConnector(fixture_dir),
         "whatsapp": WhatsAppConnector(fixture_dir),
@@ -439,9 +816,12 @@ def connector_registry(fixture_dir: Optional[Path] = None) -> dict[str, FixtureC
     }
 
 
-def connector_health(school_id: str) -> dict[str, Any]:
-    return {name: connector.health(school_id)
-            for name, connector in connector_registry().items()}
+def connector_health(school_id: str,
+                     person_id: Optional[str] = None) -> dict[str, Any]:
+    return {
+        name: connector.health(school_id, person_id=person_id)
+        for name, connector in connector_registry().items()
+    }
 
 
 __all__ = [
@@ -456,7 +836,12 @@ __all__ = [
     "ConnectorNotConfigured",
     "ConnectorQuery",
     "ConnectorResult",
+    "ComposioCalendarConnector",
+    "ComposioConnector",
+    "ComposioGmailConnector",
+    "ComposioTransport",
     "FixtureConnector",
+    "connect_url",
     "GmailConnector",
     "WhatsAppConnector",
     "connector_health",

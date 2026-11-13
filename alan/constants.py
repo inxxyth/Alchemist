@@ -113,11 +113,14 @@ CONNECTOR_ACCOUNT_STATUSES: tuple[str, ...] = ("ACTIVE", "EXPIRED", "REVOKED", "
 CONNECTOR_DIRECTIONS: tuple[str, ...] = ("inbound", "outbound")
 
 # Env var *names* only — a connector token is never read here, never logged.
+# Gmail and Calendar are read/draft through Composio, so the "credential" is a
+# Composio session, not a Google token. A direct sandbox token is not read by
+# any code path and would not make either connector live.
 CONNECTOR_SECRET_ENVS: dict[str, str] = {
-    "gmail": "MSOE_GMAIL_SANDBOX_TOKEN",
+    "gmail": "COMPOSIO_API_KEY",
     "m365": "MSOE_M365_TENANT_TOKEN",
     "whatsapp": "MSOE_WHATSAPP_APP_SECRET",
-    "calendar": "MSOE_CALENDAR_SANDBOX_TOKEN",
+    "calendar": "COMPOSIO_API_KEY",
     "drive": "MSOE_DRIVE_SANDBOX_TOKEN",
 }
 

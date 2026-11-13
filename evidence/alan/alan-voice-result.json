@@ -1,7 +1,7 @@
 {
   "audio_retained": false,
   "day": "ALAN-1",
-  "generated_at": "2026-11-13T11:14:14.762428+00:00",
+  "generated_at": "2026-11-13T11:32:48.175563+00:00",
   "live_stack": {
     "audio_retained": false,
     "blocked_reason": "no LiveKit/Pipecat endpoint configured (MSOE_VOICE_LIVEKIT_URL)",

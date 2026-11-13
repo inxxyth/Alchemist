@@ -2,9 +2,24 @@
   "connectors": {
     "calendar": {
       "as_of": "2026-11-13",
-      "blocked_input": "live credential MSOE_CALENDAR_SANDBOX_TOKEN",
+      "blocked_input": "COMPOSIO_API_KEY",
+      "connect": {
+        "connector": "calendar",
+        "note": "No URL is hardcoded: the link is per-school and short-lived.",
+        "source": "composio_dashboard",
+        "status": "MANUAL",
+        "steps": [
+          "Open the school's Composio project.",
+          "Add (or open) the toolkit connection for this connector.",
+          "Copy the OAuth URL Composio shows and send it to the school account holder.",
+          "After consent, the same session's tools/list exposes the read tools.",
+          "Optionally set MSOE_COMPOSIO_CONNECT_URL_CALENDAR to the link to surface it here."
+        ],
+        "url": null
+      },
       "evidence_row_count": 2,
       "fixture_items": 2,
+      "provider": "fixture",
       "scopes": [
         "calendar.readonly"
       ],
@@ -12,9 +27,24 @@
     },
     "gmail": {
       "as_of": "2026-11-13",
-      "blocked_input": "live credential MSOE_GMAIL_SANDBOX_TOKEN",
+      "blocked_input": "COMPOSIO_API_KEY",
+      "connect": {
+        "connector": "gmail",
+        "note": "No URL is hardcoded: the link is per-school and short-lived.",
+        "source": "composio_dashboard",
+        "status": "MANUAL",
+        "steps": [
+          "Open the school's Composio project.",
+          "Add (or open) the toolkit connection for this connector.",
+          "Copy the OAuth URL Composio shows and send it to the school account holder.",
+          "After consent, the same session's tools/list exposes the read tools.",
+          "Optionally set MSOE_COMPOSIO_CONNECT_URL_GMAIL to the link to surface it here."
+        ],
+        "url": null
+      },
       "evidence_row_count": 3,
       "fixture_items": 3,
+      "provider": "fixture",
       "scopes": [
         "gmail.readonly",
         "gmail.compose"
@@ -23,9 +53,10 @@
     },
     "whatsapp": {
       "as_of": "2026-11-13",
-      "blocked_input": "live credential MSOE_WHATSAPP_APP_SECRET",
+      "blocked_input": "MSOE_WHATSAPP_APP_SECRET",
       "evidence_row_count": 2,
       "fixture_items": 2,
+      "provider": "fixture",
       "scopes": [
         "whatsapp_business_messaging"
       ],
@@ -45,7 +76,7 @@
     }
   },
   "day": "ALAN-1",
-  "generated_at": "2026-11-13T11:14:14.762428+00:00",
+  "generated_at": "2026-11-13T11:32:48.175563+00:00",
   "read_draft_only": true,
   "send": "not wired on Day 1; the approved outbox remains the only sender"
 }
