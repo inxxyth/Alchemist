@@ -91,6 +91,9 @@ must not be assumed present.
 16. **Policy pack:** versioned and effective-dated; every citation carries
     `policy_pack_version`; reviewed monthly and on a new MoE/KHDA/ADEK circular;
     no runtime web fetch. Claim boundary: 100% of the loaded pack.
+17. **UI contract:** one React SPA, no new UI or chart library, CSS/SVG only.
+    WCAG 2.2 AA, keyboard-first, EN/AR RTL, responsive down to a 360px embedded
+    panel, initial JS ≤ 200 KB gzip. `/plugin` and `/chat` share every component.
 
 ---
 

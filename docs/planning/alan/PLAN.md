@@ -668,60 +668,168 @@ UI.
 
 ---
 
-## 11. UI: final plugin
+## 11. Frontend: final plugin
 
-### 11.1 Routes
+The SPA is the product surface. Day 1 shipped the shell; the 25-day plan fills
+it. The frontend is **not** a separate app: `/plugin` and `/chat` share every
+component, and the existing pages stay reachable as the Workbench.
 
-- `/plugin` — embedded shell, default Overview.
-- `/chat` — standalone default; same components, no host chrome.
-- `/dashboard` — existing dashboard (Workbench).
-- Existing pages under Workbench.
+### 11.0 Constraints (do not reopen)
 
-### 11.2 Components
+- React 19 + TypeScript + Vite; no new UI library, no chart library, no CSS
+  framework, no state library.
+- Reuse `web/src/components/Ui.tsx`; CSS/SVG only; system fonts only.
+- Route-based code splitting for the Workbench pages; the plugin shell stays in
+  the initial bundle.
+- No secret in `localStorage`/`sessionStorage`; session is an HttpOnly cookie or
+  an in-memory key.
+- No `dangerouslySetInnerHTML`; no HTML string from the server is rendered.
+- A role or `school_id` is never read from the URL, storage or a form field.
+
+### 11.1 Surfaces and routes
+
+| Route | Surface | Notes |
+|---|---|---|
+| `/plugin` | Embedded shell | Default Overview; host chrome absent when `?embed=1` |
+| `/chat` | Standalone | Same components, no Workbench tab |
+| `/` and the other 13 routes | Workbench | Unchanged; linked from the Workbench tab |
+
+Host bridge (Day 18): `postMessage` `alchemist:resize`, `alchemist:close`,
+`alchemist:open`; origin checked against the manifest allowlist; theme and
+locale passed as CSS variables, never as inline script.
+
+### 11.2 Screen inventory
+
+| Screen | Primary user | Ships |
+|---|---|---|
+| Overview | everyone | tiles, brief, infographics, approvals, files, ROI |
+| Alan chat | everyone | threads, transcript, evidence rail, composer, voice |
+| Approval inbox | approvers | queued actions, evidence, approve/reject, batch |
+| Artifact viewer | everyone | page/slide/sheet counts, citations, open/download |
+| Worklog / ROI | leadership | runs, files, approvals, hours, assumptions |
+| Campaign composer | principal, headmaster | cohort, language, preview, stage |
+| Teacher Studio | teachers | lesson deck, rubric, worksheet |
+| Timetable | leadership / teacher | repair draft, self-view, exam proposal |
+| Sports | PE | team sheet, clearance blockers |
+| SEN binder | compliance / leadership | student/grade picker, packs |
+| Clinic / Grading / Attendance / Portal | their roles | existing pages, wired into chat |
+| Settings | admin | templates, connectors, voice, memory |
+| Front office | front_office | attendance + family inbox only; no fees/clinic detail |
+
+### 11.3 Component inventory
 
 ```text
-web/src/pages/Plugin.tsx
-web/src/pages/Chat.tsx
-web/src/components/plugin/PluginShell.tsx
-web/src/components/plugin/Overview.tsx
-web/src/components/plugin/Infographic.tsx
-web/src/components/chat/ThreadList.tsx
-web/src/components/chat/MessageBubble.tsx
-web/src/components/chat/WorkLog.tsx
-web/src/components/chat/ArtifactCard.tsx
-web/src/components/chat/ApprovalCard.tsx
-web/src/components/chat/EvidenceRail.tsx
-web/src/components/chat/MemoryDrawer.tsx
-web/src/components/chat/BriefCard.tsx
-web/src/components/chat/Composer.tsx
-web/src/components/chat/RoiCard.tsx
-web/src/components/settings/Templates.tsx
-web/src/lib/chat.ts + chat.test.ts
-web/src/lib/plugin.ts + plugin.test.ts
-web/e2e/plugin.spec.ts
+components/plugin/{PluginShell,Overview,Infographic,MicButton}.tsx   (exists)
+components/chat/{ThreadList,MessageBubble,Composer,EvidenceRail,
+                 ArtifactCard,ApprovalCard,BriefCard,WorkLog,RoiCard}.tsx
+components/settings/{Templates,Connectors,Voice,Memory}.tsx
+components/common/{Drawer,Dialog,Tabs,Toast,Skeleton,StaleBadge,
+                  StatusDot,FileCard,CohortPicker,PreviewTable}.tsx
+lib/{chat,plugin,branding,format,flags}.ts + tests
+e2e/{plugin,chat,approvals,rtl}.spec.ts
 ```
 
-### 11.3 Design
+### 11.4 Design system
 
-- Warm parchment, sage, terracotta, gold; serif headings, system sans body.
-- Three columns on desktop; Overview/Alan tabs in plugin; context rail.
-- Hairline borders, 12px radius, generous padding, no heavy shadows.
-- Motion 160–220ms; reduced-motion support.
-- Light/dark; EN/AR RTL; offline-safe fonts.
-- Status by dot + text, not color floods.
-- Artifact cards: file type, size, pages/slides, citations, Open/Download.
-- Approval cards: action, reason, evidence, Approve (only with permission),
-  “Nothing sent yet”.
-- Work Summary: automations, files, approvals, seconds saved.
-- Empty state: “Good morning. Here is what needs you today.”
+- Palette: paper `#F7F4EE`, ink `#1E2420`, sage `#5E7A68`, terracotta
+  `#B8674B`, gold `#C6A15B`; light + dark; system serif headings, system sans
+  body.
+- Hairline borders, 12px radius, generous spacing, no heavy shadows.
+- Status is **dot + text**, never colour alone.
+- Motion 160–220ms; `prefers-reduced-motion` disables transitions.
+- Charts are inline SVG with a table fallback; no canvas, no external asset.
+- Every number shows its as-of date; a stale number wears a `StaleBadge`.
 
-### 11.4 Data-testids
+### 11.5 Accessibility (WCAG 2.2 AA)
 
-`alan-plugin`, `alan-overview`, `alan-chat`, `alan-message`, `alan-worklog`,
-`alan-artifact`, `alan-approval`, `alan-evidence`, `alan-memory`,
-`alan-brief`, `alan-infographic`, `alan-composer`, `alan-template`.
+- Full keyboard path: tabs, thread list, composer, approval dialog, artifact
+  download; visible focus; focus trap and restore in dialogs.
+- `aria-live` for new messages, run status and voice state; `role="log"` for the
+  transcript.
+- Charts: `<title>` + `aria-label` + table fallback (already in the Day 1 code).
+- 200% zoom and 320px width without horizontal scroll.
+- Contrast ≥ 4.5:1 for body text, ≥ 3:1 for large text and UI borders.
+- No meaning conveyed by colour alone; no time-limited interaction.
+- Playwright checks the critical labels; Lighthouse accessibility ≥ 95 on
+  `/plugin` and `/chat`.
 
----
+### 11.6 RTL and Arabic
+
+- Layout uses logical properties (`margin-inline`, `inset-inline-start`);
+  `dir` follows the locale; charts and the evidence rail mirror.
+- Every user-facing string lives in `lib/branding.ts` (EN + AR); no hardcoded
+  copy in components.
+- Clause captions are bilingual; numbers and dates keep their source format and
+  are labelled.
+- Arabic walkthrough is a Day 13 gate, not a Day 25 polish item.
+
+### 11.7 Responsive and performance budgets
+
+- Targets: 1440×900, 1024×768 (iPad), 768 collapse; embedded panel minimum
+  360px; no horizontal scroll at any of them.
+- Initial JS ≤ 200 KB gzip (today ~122 KB); lazy-load Workbench pages and the
+  artifact viewer.
+- First paint < 1s on the stage laptop; chat first event < 1s; p95 turn < 30s.
+- No layout shift from late-loading cards; skeletons reserve space.
+- The plugin must survive an iframe resize without losing composer state.
+
+### 11.8 States every screen must handle
+
+Loading (skeleton) · empty (a real sentence, not a spinner forever) · error with
+retry · stale (`as-of` + badge) · offline (banner, no fake data) · permission
+denied (role-scoped, never a blank page) · role unmapped (“ask your
+administrator”, least privilege).
+
+### 11.9 Frontend security
+
+- Artifacts download by **id**, never by path; `Content-Disposition` set by the
+  API; no filename from the client is trusted.
+- `postMessage` handlers check `event.origin`; the iframe is allowed only for
+  manifest-listed ancestors (CSP `frame-ancestors`).
+- CSRF header on mutations when the session is cookie-based.
+- No token, API key, parent phone, EID or student name in a URL, log, analytics
+  event or screenshot.
+- Approval and send actions exist only for users with the permission; the UI
+  hides them and the API refuses them independently.
+
+### 11.10 Frontend testing
+
+- Vitest (node env) for every pure helper: SSE reducer, evidence formatting,
+  refusal rendering, cohort preview, flags.
+- Playwright for the critical flows: plugin renders, ask a roster question
+  (citation or refusal), approval card, artifact download, RTL, keyboard-only.
+- No snapshot-only tests for behaviour; assert on text, role and data-testid.
+
+### 11.11 Data layer
+
+- `web/src/api/client.ts` stays the only fetch boundary; add typed methods and
+  `api/types.ts` shapes.
+- Chat uses `EventSource` on the same origin (HttpOnly cookie) — if the caller
+  authenticates with an API key, use a `fetch` stream instead, since
+  `EventSource` cannot send headers.
+- SSE state is a pure reducer in `lib/chat.ts` so reconnect/replay is testable.
+- `useAsync` remains the loading/error primitive; no data-fetching library.
+- The client never derives a role or permission; it renders what `/api/v1/me`
+  returns.
+
+### 11.12 Data-testids
+
+Stable hooks for Playwright; renaming one is a contract change.
+
+```text
+alan-plugin, alan-chat, alan-overview, alan-tabpanel
+alan-thread, alan-message, alan-composer, alan-evidence, alan-refusal
+alan-approval, alan-artifact, alan-brief, alan-infographic
+alan-worklog, alan-memory, alan-template, alan-connector, alan-campaign
+alan-voice, alan-status
+```
+
+### 11.13 Feature flags and the cut line
+
+- `lib/flags.ts` holds build-time flags (`VITE_ALAN_*`), default off for
+  non-green surfaces.
+- A cut feature is hidden from nav and tabs, not left as a dead link.
+- No hidden write path: a flag may hide a read surface only.
 
 ## 12. Twenty-five working days (16 Nov – 18 Dec 2026)
 
@@ -734,7 +842,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 | Day | Work | Gate |
 |---|---|---|
 | 1 | Schema, permissions, artifact spike, plugin shell, connector/voice seams, tool manifest | **DONE** — `evidence/alan/day1-gate.json`; 277 pytest, 14/14 live |
-| 2 | Chat spine (threads, messages, SSE, cancel), evidence contract (citation pills + `policy_pack_version` or `NO_EVIDENCE`), Overview API | A roster question answers with citations or refuses; every citation carries a clause id and pack version |
+| 2 | Chat spine (threads, messages, SSE, cancel), evidence contract (citation pills + `policy_pack_version` or `NO_EVIDENCE`), Overview API, **Alan tab wired to it** | A roster question answers in the plugin with citations or refuses; every citation carries a clause id and pack version |
 | 3 | M1 rejection/outbox reconciler; M4 artifact service v1 (template loader, validation) | Reject with a note → memory chip → re-stage in <3 s; four formats reopen |
 | 4 | M2 proactive worker v1: `agent_schedules`, 06:30 GST morning brief, Overview cards | Zero typing; every number maps to a row; works offline |
 
@@ -784,6 +892,19 @@ Higher velocity than the original 10-day estimate is why scope expands
 | 24 | Demo seed, runbook, evidence pack, performance | 20 golden prompts ≥95% correct workflow, 0 ungrounded numbers |
 | 25 | Freeze: full regression, tag `v2.0-alan`, handover | All acceptance green; no feature after this day |
 
+### Frontend definition of done by phase
+
+The UI is built inside each phase, not saved for the end.
+
+| Phase | UI that must exist by the end of the phase | Gate |
+|---|---|---|
+| A (1–4) | Alan tab live: threads, transcript, evidence pills, composer, SSE reconnect; Overview tiles from the API; morning brief card | Ask in the plugin; a citation or a refusal is visible; no placeholder number |
+| B (5–9) | Welfare and data-health case cards; campaign/approval cards; grading moderation; portal co-sign matrix; timetable + exam proposal; sports sheet; SEN picker | Every card shows evidence + as-of; no dead end, no blank page |
+| C (10–13) | Teacher Studio; artifact viewer (pages/slides/sheets, citations, download); templates settings; campaign composer; RTL + accessibility pass | Deck and rubric download; RTL walkthrough at 1280×800; keyboard-only path |
+| D (14–18) | Connector settings (connect/revoke/health); Gmail/WhatsApp/Teams inbox cards; Teams staged message; meeting brief/notes; host iframe + theme | Per-person connect works; Teams is draft-only; plugin runs inside the mock host |
+| E (19–21) | Voice UI: mic states, transcript, consent screen, call assist, mute/barge-in, offline text fallback | One voice round-trip in the plugin; text fallback always available |
+| F (22–25) | Adversarial UI tests; role/privacy views (front office); memory drawer; demo polish + runbook | Zero XSS/tenant leaks; demo rehearsed on 1440×900 and iPad |
+
 **If a day's gate fails:** stop feature work, fix the gate, do not start the
 next day. Cut from the end of Phase C before cutting Phase B or D.
 
@@ -806,6 +927,7 @@ next day. Cut from the end of Phase C before cutting Phase B or D.
 - **Teams meeting brief + notes** from a transcript the organiser shares; live join is deferred (founder decision 2026-11-13).
 - Push-to-talk, hands-free and **call assist** voice with streaming STT/TTS and transcript.
 - **Circular / awareness campaigns**: cohort resolution (student school email → parent email → skip), class-teacher routing, DOCX/PDF circular, dry-run preview, one approval, per-recipient receipts.
+- Full plugin UI: Overview, chat with evidence rail, approvals, artifacts, campaigns, Teacher Studio, timetable, sports, SEN, settings, front office, RTL, keyboard and responsive.
 - Memory (language, tone, format), role matrix, host session bridge.
 - Closed-source integration: iframe + signed launch, extension fallback, native module/LTI where available.
 
@@ -817,6 +939,8 @@ next day. Cut from the end of Phase C before cutting Phase B or D.
 - Always-on recording or wake word by default.
 - Autonomous external sends.
 - Full timetable optimisation.
+- Native mobile app or installable PWA.
+- Per-school custom themes beyond the manifest branding.
 - Multi-school switch inside one thread.
 - Microsoft 365 mail/Drive beyond what Composio exposes.
 
@@ -826,6 +950,7 @@ next day. Cut from the end of Phase C before cutting Phase B or D.
 - Arbitrary shell or code execution.
 - Voice-only approvals; voice biometrics or emotion inference.
 - 764-plugin parity or a generic plugin catalogue.
+- A third-party UI kit or chart library.
 - Forking a school's SIS, or shipping our source to the host.
 
 ## 14. Acceptance
@@ -848,13 +973,19 @@ Metrics:
 - 20 golden Alan prompts: ≥95% correct workflow, 0 ungrounded numbers, every citation carries a clause id and `policy_pack_version`.
 - Policy pack review cadence recorded; a new circular can be imported, reviewed, re-indexed and cited.
 - Overview tiles match trace/ROI.
-- All four artifact formats open and validate.
+- All four artifact formats open and validate in the viewer.
 - `PPT-TEMPLATE.md` spec is followed (slide order, count, footer).
 - Memory survives restart; delete works.
 - Role gate: teacher cannot generate timetable; VP can.
 - Front office cannot see fees/clinic detail.
 - 0 unapproved writes; 0 cross-tenant; 0 PII in logs.
-- Plugin loads in iframe; host role comes from signed session.
+- Plugin loads in a mock host iframe; host role comes from the signed session;
+  no console error and no frame-escape.
+- WCAG 2.2 AA: keyboard-only path, focus trap in dialogs, `aria-live` for chat
+  and voice, charts with a table fallback, 200% zoom.
+- RTL walkthrough at 1280×800; EN default; no layout break.
+- Initial JS ≤ 200 KB gzip; first paint < 1s; every screen has loading, empty,
+  error and stale states.
 - Offline deterministic path green.
 - Each staff member connects their own Gmail/Calendar; no school-wide mailbox read.
 - Teams reply is a draft; meeting notes are evidence-backed; no live send.

@@ -393,17 +393,44 @@ approval and a separate gate.
 
 ### 5.2 Overview
 
-- **Connector health tile**: Gmail, WhatsApp, Microsoft, Calendar, SIS, portal.
+- **Connector health tile**: Gmail, Calendar, Teams, WhatsApp, SIS, portal —
+  per person, with `FIXTURE / PROVEN / BLOCKED / ERROR` and the exact missing
+  input (never a generic "failed").
 - **Inbox tile**: unread parent/staff messages, drafts, approvals.
 - **Voice minutes** (optional) and “last call assist” summary.
 - Worklog includes voice-originated runs.
 
 ### 5.3 Settings
 
-- Connectors: connect/revoke Gmail, Microsoft, WhatsApp, Calendar, Drive.
+- Connectors: per-person connect/revoke for Gmail, Calendar, Teams, WhatsApp;
+  `token_ref` only, never a token; health re-check after consent.
 - Voice: provider, language, voice, push-to-talk/hands-free, consent.
-- Templates: `PPT-TEMPLATE.md`, sample PPTX, DOC/XLSX/PDF specs.
-- Memory: language/tone/format prefs.
+- Templates: `PPT-TEMPLATE.md`, sample PPTX, DOC/XLSX/PDF specs, version and
+  activate/rollback.
+- Memory: language/tone/format prefs, list/edit/forget.
+
+### 5.4 Teams and meeting cards
+
+- **Connector health** shows Teams separately from Microsoft 365 mail: consent
+  can exist for one and not the other.
+- **Staged message card**: channel/chat, body, evidence, "Nothing sent yet",
+  one **Approve & send** action for a permitted user.
+- **Meeting brief card**: agenda, attendees, related risk/approval items, each
+  linked to evidence.
+- **Meeting notes card**: from a transcript the organiser shares; actions are
+  proposals, never assignments.
+- No join button in the 25-day slice (§4.6).
+
+### 5.5 Chat surfaces (shared with PLAN §11)
+
+- Thread list + transcript + evidence rail + composer; `aria-live` on new
+  messages and run status.
+- Evidence pills: clause id, graph path, row count, as-of,
+  `policy_pack_version`; a refusal renders as a card, not a blank bubble.
+- Approval and artifact cards live in the same transcript; a file opens by id.
+- Voice button is always present; text fallback is never disabled.
+- The same components render in `/plugin` and `/chat`; no host chrome in
+  standalone and no Workbench tab in chat.
 
 ---
 
@@ -414,7 +441,7 @@ connector and voice days so the two documents cannot drift.
 
 | Day | Connector / voice work | Gate |
 |---|---|---|
-| 2 | Gmail read/search and draft tools exposed; no send | Search returns evidence; draft creates a draft |
+| 2 | No new connector work — the per-person Composio seam is already built (ALAN-1.1) | — |
 | 4 | Connector health tile in the Overview; inbox card in the brief | Health is per person; a missing account is visible, not silent |
 | 7 | Portal co-sign card reuses connector evidence | Drift refuses by name |
 | 14 | Per-person Gmail + Calendar: connect/revoke UI, `connector_accounts.person_id` | Each staff member connects their own; teacher mail is not school-wide |

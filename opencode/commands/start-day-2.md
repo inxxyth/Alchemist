@@ -99,14 +99,24 @@ Every assistant answer carries either evidence pills or a typed refusal.
 - Day 1 rows may be zero; zero is a real number, not a placeholder.
 - No artifact rows yet (Day 3) — the Files tile may legitimately say 0.
 
-### 5. Plugin wiring (thin)
+### 5. Frontend — chat and overview (PLAN §11)
 
-- Wire `web/src/components/plugin/PluginShell.tsx` Alan tab and
-  `Overview.tsx` tiles to the new API via `web/src/api/client.ts`.
-- Add `web/src/lib/chat.ts` + `chat.test.ts` for pure helpers (event reducer,
-  evidence formatting, refusal rendering).
+- `web/src/lib/chat.ts` + `chat.test.ts`: pure SSE reducer (append, replace,
+  reset, reconnect), evidence formatting (pills), refusal rendering, stale
+  handling. No React, no fetch in the reducer.
+- `web/src/components/chat/{ThreadList,MessageBubble,Composer,EvidenceRail}.tsx`.
+- Wire `PluginShell.tsx` Alan tab to the API: thread list, send, transcript,
+  evidence pills, refusal card; keep the mic seam and the text fallback.
+- Wire `Overview.tsx` tiles and brief to `GET /api/v1/chat/overview`; a zero is a
+  real number, a placeholder is not allowed.
+- Accessibility in this slice: `aria-live` for new messages and run status,
+  `role="log"` on the transcript, Ctrl/Cmd+Enter to send, visible focus, status
+  by dot + text.
 - Keep `/plugin` and `/chat`; every existing route stays declared.
-- No new dependency, no chart library, no `dangerouslySetInnerHTML`.
+- `web/e2e/chat.spec.ts`: sign in, ask a roster question, expect a citation
+  (clause id + `policy_pack_version`) or a refusal card; assert no console error.
+- No new dependency, no chart library, no `dangerouslySetInnerHTML`; keep the
+  initial bundle ≤ 200 KB gzip.
 
 ### 6. Tests
 
@@ -125,6 +135,7 @@ Every assistant answer carries either evidence pills or a typed refusal.
 - No approval execution, no send, no outbox row.
 - No new table; the Day 1 chat tables cover this.
 - No UI redesign; the calm shell is done.
+- No artifact viewer, approval inbox changes or settings pages (Day 3+).
 
 ## Invariants
 
@@ -139,11 +150,14 @@ Every assistant answer carries either evidence pills or a typed refusal.
 
 ## Gate (all must be true)
 
-- A roster question answers with citations that include a clause id and
-  `policy_pack_version`, **or** refuses with `NO_EVIDENCE`.
-- Zero invented numbers in any answer.
-- SSE delivers events; cancel stops the run; a reconnect replays.
-- `/chat/overview` returns tiles computed from rows.
+- A roster question answers **in the plugin** with citations that include a
+  clause id and `policy_pack_version`, **or** refuses with a `NO_EVIDENCE` card.
+- Zero invented numbers in any answer; zero placeholder numbers in the UI.
+- SSE delivers events; cancel stops the run; a reconnect replays without
+  duplicate messages.
+- `/chat/overview` returns tiles computed from rows, and the UI renders them
+  with an as-of label.
+- Keyboard-only path works for tab switch, thread open, send and read.
 - `make test` green (expect ~300 pytest with the new files), `npm --prefix web
   test` and `run build` green, `git diff --check` clean.
 - Zero new `approval_actions` / `action_outbox` rows from Day 2 code or tests.
@@ -154,8 +168,9 @@ Every assistant answer carries either evidence pills or a typed refusal.
 1. `feat(alan): chat spine and SSE`
 2. `feat(alan): evidence contract and deterministic concierge`
 3. `feat(alan): overview API`
-4. `feat(alan): wire the plugin to chat and overview`
-5. `test(alan): day 2 chat and evidence suites`
+4. `feat(alan): chat and overview components`
+5. `feat(alan): wire the plugin to chat and overview`
+6. `test(alan): day 2 chat and evidence suites`
 
 ## Report at the end
 
