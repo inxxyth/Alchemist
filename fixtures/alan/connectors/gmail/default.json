@@ -1,0 +1,29 @@
+{
+  "connector": "gmail",
+  "school_id": "default",
+  "as_of": "2026-11-13",
+  "note": "Synthetic fixture. No real message, sender, address or student record.",
+  "items": [
+    {
+      "external_id": "msg-synthetic-0001",
+      "summary": "Synthetic parent query about the Grade 9 field-trip consent form.",
+      "occurred_at": "2026-11-12T08:15:00+04:00",
+      "labels": ["inbox", "parents"],
+      "pii_scrubbed": true
+    },
+    {
+      "external_id": "msg-synthetic-0002",
+      "summary": "Synthetic staff note about a room change for the Grade 8 assembly.",
+      "occurred_at": "2026-11-12T09:40:00+04:00",
+      "labels": ["inbox", "staff"],
+      "pii_scrubbed": true
+    },
+    {
+      "external_id": "msg-synthetic-0003",
+      "summary": "Synthetic routine notice about the term calendar update.",
+      "occurred_at": "2026-11-11T14:05:00+04:00",
+      "labels": ["inbox", "notice"],
+      "pii_scrubbed": true
+    }
+  ]
+}

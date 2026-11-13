@@ -1,0 +1,51 @@
+{
+  "connectors": {
+    "calendar": {
+      "as_of": "2026-11-13",
+      "blocked_input": "live credential MSOE_CALENDAR_SANDBOX_TOKEN",
+      "evidence_row_count": 2,
+      "fixture_items": 2,
+      "scopes": [
+        "calendar.readonly"
+      ],
+      "status": "FIXTURE"
+    },
+    "gmail": {
+      "as_of": "2026-11-13",
+      "blocked_input": "live credential MSOE_GMAIL_SANDBOX_TOKEN",
+      "evidence_row_count": 3,
+      "fixture_items": 3,
+      "scopes": [
+        "gmail.readonly",
+        "gmail.compose"
+      ],
+      "status": "FIXTURE"
+    },
+    "whatsapp": {
+      "as_of": "2026-11-13",
+      "blocked_input": "live credential MSOE_WHATSAPP_APP_SECRET",
+      "evidence_row_count": 2,
+      "fixture_items": 2,
+      "scopes": [
+        "whatsapp_business_messaging"
+      ],
+      "status": "FIXTURE",
+      "webhook": {
+        "bad_signature_rejected": true,
+        "normalised_event": {
+          "connector": "whatsapp",
+          "direction": "inbound",
+          "event_type": "message",
+          "external_id": "wamid.spike.1",
+          "pii_scrubbed": true
+        },
+        "secret_source": "ephemeral in-process secret; never written or stored",
+        "signature_verified": true
+      }
+    }
+  },
+  "day": "ALAN-1",
+  "generated_at": "2026-11-13T10:40:38.601180+00:00",
+  "read_draft_only": true,
+  "send": "not wired on Day 1; the approved outbox remains the only sender"
+}

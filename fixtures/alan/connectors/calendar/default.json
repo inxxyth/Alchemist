@@ -1,0 +1,22 @@
+{
+  "connector": "calendar",
+  "school_id": "default",
+  "as_of": "2026-11-13",
+  "note": "Synthetic fixture. No real staff, student or room record.",
+  "items": [
+    {
+      "external_id": "evt-synthetic-0001",
+      "summary": "Synthetic staff briefing (whole school).",
+      "occurred_at": "2026-11-16T07:30:00+04:00",
+      "labels": ["staff", "briefing"],
+      "pii_scrubbed": true
+    },
+    {
+      "external_id": "evt-synthetic-0002",
+      "summary": "Synthetic Grade 9 assessment window opens.",
+      "occurred_at": "2026-11-17T08:00:00+04:00",
+      "labels": ["assessment", "grade-9"],
+      "pii_scrubbed": true
+    }
+  ]
+}

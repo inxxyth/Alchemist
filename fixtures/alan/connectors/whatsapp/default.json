@@ -1,0 +1,22 @@
+{
+  "connector": "whatsapp",
+  "school_id": "default",
+  "as_of": "2026-11-13",
+  "note": "Synthetic fixture. No real phone number, name or student record.",
+  "items": [
+    {
+      "external_id": "wamid.synthetic.0001",
+      "summary": "Synthetic attendance question from a family.",
+      "occurred_at": "2026-11-12T10:02:00+04:00",
+      "labels": ["inbound", "attendance"],
+      "pii_scrubbed": true
+    },
+    {
+      "external_id": "wamid.synthetic.0002",
+      "summary": "Synthetic reply confirming a clinic follow-up slot.",
+      "occurred_at": "2026-11-12T11:20:00+04:00",
+      "labels": ["inbound", "clinic"],
+      "pii_scrubbed": true
+    }
+  ]
+}

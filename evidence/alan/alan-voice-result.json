@@ -1,0 +1,26 @@
+{
+  "audio_retained": false,
+  "day": "ALAN-1",
+  "generated_at": "2026-11-13T10:40:38.601180+00:00",
+  "live_stack": {
+    "audio_retained": false,
+    "blocked_reason": "no LiveKit/Pipecat endpoint configured (MSOE_VOICE_LIVEKIT_URL)",
+    "can_approve": false,
+    "env": "MSOE_VOICE_LIVEKIT_URL",
+    "fallback": "offline-echo",
+    "provider": "livekit+pipecat",
+    "status": "BLOCKED",
+    "url_configured": false
+  },
+  "provider": "offline-echo",
+  "states_visited": [
+    "IDLE",
+    "LISTENING",
+    "THINKING",
+    "SPEAKING",
+    "IDLE"
+  ],
+  "status": "OK",
+  "transcript": "Synthetic push-to-talk spike transcript.",
+  "voice_can_approve": false
+}
