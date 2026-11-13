@@ -49,9 +49,13 @@ EVENT_AGENT = "agent_run"
 EVENT_CLINIC = "clinic_episode"
 # GRADING-1: assessment, moderation and publication facts.
 EVENT_GRADING = "grading_event"
+# ALAN-1: conversation, rendered artifacts and non-authoritative memory.
+EVENT_CHAT = "chat_event"
+EVENT_ARTIFACT = "artifact_event"
+EVENT_MEMORY = "memory_event"
 EVENT_TYPES = frozenset({
     EVENT_APPROVAL, EVENT_SIDE_EFFECT, EVENT_SYNC, EVENT_AUTH, EVENT_AGENT,
-    EVENT_CLINIC, EVENT_GRADING,
+    EVENT_CLINIC, EVENT_GRADING, EVENT_CHAT, EVENT_ARTIFACT, EVENT_MEMORY,
 })
 
 # school_id stamped on rows where no client school could be resolved

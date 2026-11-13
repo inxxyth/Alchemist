@@ -151,6 +151,11 @@ SESSION_COOKIE = "msoe_session"
 # Path -> required permission for browser sessions.  Service API keys are
 # trusted integrations and bypass the role matrix; browser sessions never do.
 _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
+    # ALAN-1: the plugin shell and the chat surface need the additive `chat`
+    # permission; the front-office desk is a separate least-privilege route and
+    # must be matched before the broader `/api/v1/executive/` prefix.
+    ("/api/v1/plugin", "chat"),
+    ("/api/v1/chat", "chat"),
     ("/api/v1/audit/compliance", "compliance"),
     ("/api/v1/audit/grade-", "compliance"),
     ("/api/v1/audit/scan-triage", "compliance"),
@@ -165,6 +170,7 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/curriculum/", "curriculum"),
     ("/api/v1/assessments/", "curriculum"),
     ("/api/v1/operations/substitute-dispatch", "substitutes"),
+    ("/api/v1/executive/front-desk", "front_office"),
     ("/api/v1/executive/", "executive"),
     ("/api/v1/attendance", "approvals"),
     ("/api/v1/approvals", "approvals"),

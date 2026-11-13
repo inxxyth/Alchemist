@@ -1,0 +1,130 @@
+"""Shared vocabulary for the Alan layer.
+
+One place for statuses, permissions, roles, event names, limits and file
+locations so the schema, the API and the plugin cannot drift apart.  Values
+that already exist elsewhere are imported, never re-typed: the audit event
+names come from ``audit_log`` and the table list from ``alan.ddl``.
+"""
+
+from __future__ import annotations
+
+import os
+
+import audit_log
+
+from .ddl import ALAN_TABLES
+
+ALAN_VERSION = "0.1.0-day1"
+
+# --- permissions -----------------------------------------------------------
+# Additive to ``auth_gibbon.ALL_PERMISSIONS``.  ``timetable.generate`` is a
+# separate permission on purpose: it must not be inherited by a teacher.
+PERMISSION_CHAT = "chat"
+PERMISSION_FRONT_OFFICE = "front_office"
+PERMISSION_TIMETABLE_GENERATE = "timetable.generate"
+PERMISSION_TIMETABLE_SELF = "timetable.self"
+PERMISSION_SPORTS = "sports"
+
+ALAN_PERMISSIONS: tuple[str, ...] = (
+    PERMISSION_CHAT,
+    PERMISSION_FRONT_OFFICE,
+    PERMISSION_TIMETABLE_GENERATE,
+    PERMISSION_TIMETABLE_SELF,
+    PERMISSION_SPORTS,
+)
+
+# --- roles -----------------------------------------------------------------
+ALAN_ROLES: tuple[str, ...] = (
+    "headmaster",
+    "vice_principal",
+    "front_office",
+    "pe_teacher",
+    "guest",
+)
+
+# Only these roles may generate a timetable (PLAN.md §8.1).
+TIMETABLE_GENERATE_ROLES: frozenset[str] = frozenset(
+    {"headmaster", "principal", "vice_principal", "admin"}
+)
+
+# --- audit events ----------------------------------------------------------
+EVENT_CHAT = "chat_event"
+EVENT_ARTIFACT = "artifact_event"
+EVENT_MEMORY = "memory_event"
+
+# The names must be registered in ``audit_log.EVENT_TYPES`` or ``record()``
+# refuses the row; the assertion keeps the two modules honest at import time.
+assert EVENT_CHAT in audit_log.EVENT_TYPES
+assert EVENT_ARTIFACT in audit_log.EVENT_TYPES
+assert EVENT_MEMORY in audit_log.EVENT_TYPES
+
+# --- chat ------------------------------------------------------------------
+THREAD_STATUSES: tuple[str, ...] = ("ACTIVE", "ARCHIVED", "CLOSED")
+MESSAGE_ROLES: tuple[str, ...] = ("user", "assistant", "system", "tool")
+THREAD_TITLE_MAX = 200
+
+# --- artifacts -------------------------------------------------------------
+ARTIFACT_KINDS: tuple[str, ...] = ("DOCX", "XLSX", "PPTX", "PDF")
+ARTIFACT_MIME: dict[str, str] = {
+    "DOCX": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "XLSX": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "PPTX": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "PDF": "application/pdf",
+}
+ARTIFACT_LIBRARY: dict[str, str] = {
+    "DOCX": "python-docx",
+    "XLSX": "openpyxl",
+    "PPTX": "python-pptx",
+    "PDF": "reportlab+pypdf",
+}
+ARTIFACT_MAX_BYTES = 25 * 1024 * 1024
+ARTIFACT_MAX_PAGES = 60
+ARTIFACT_MAX_SLIDES = 40
+ARTIFACT_STATUSES: tuple[str, ...] = ("READY", "FAILED", "EXPIRED")
+
+# Evidence and spike output.  Never inside ``web/`` or ``scratch/``.
+EVIDENCE_ROOT = os.environ.get("MSOE_ALAN_EVIDENCE_DIR", "evidence/alan")
+TEMPLATE_DIR = os.environ.get("MSOE_ALAN_TEMPLATE_DIR", "templates/artifacts")
+TEMPLATE_FILES: dict[str, str] = {
+    "DOCX": "DOC-TEMPLATE.md",
+    "XLSX": "XLSX-TEMPLATE.md",
+    "PPTX": "PPT-TEMPLATE.md",
+    "PDF": "PDF-TEMPLATE.md",
+}
+
+# --- memory ----------------------------------------------------------------
+MEMORY_SCOPES: tuple[str, ...] = ("user", "school", "workflow")
+MEMORY_SOURCES: tuple[str, ...] = ("explicit", "inferred", "system")
+
+# --- connectors ------------------------------------------------------------
+CONNECTOR_IDS: tuple[str, ...] = (
+    "gmail",
+    "m365",
+    "whatsapp",
+    "calendar",
+    "drive",
+)
+CONNECTOR_ACCOUNT_STATUSES: tuple[str, ...] = ("ACTIVE", "EXPIRED", "REVOKED", "ERROR")
+CONNECTOR_DIRECTIONS: tuple[str, ...] = ("inbound", "outbound")
+
+# Env var *names* only — a connector token is never read here, never logged.
+CONNECTOR_SECRET_ENVS: dict[str, str] = {
+    "gmail": "MSOE_GMAIL_SANDBOX_TOKEN",
+    "m365": "MSOE_M365_TENANT_TOKEN",
+    "whatsapp": "MSOE_WHATSAPP_APP_SECRET",
+    "calendar": "MSOE_CALENDAR_SANDBOX_TOKEN",
+    "drive": "MSOE_DRIVE_SANDBOX_TOKEN",
+}
+
+# --- voice -----------------------------------------------------------------
+VOICE_MODES: tuple[str, ...] = ("push_to_talk", "hands_free", "call_assist", "phone")
+VOICE_STATUSES: tuple[str, ...] = ("ACTIVE", "ENDED", "FAILED")
+# The UI contract: the plugin renders exactly these labels.
+VOICE_STATES: tuple[str, ...] = ("IDLE", "LISTENING", "THINKING", "SPEAKING", "MUTED")
+VOICE_LOCAL_STACK_ENV = "MSOE_VOICE_LIVEKIT_URL"
+
+# --- tools -----------------------------------------------------------------
+TOOL_EFFECTS: tuple[str, ...] = ("read", "propose")
+FORBIDDEN_EFFECT = "write"
+
+__all__ = [name for name in dir() if name.isupper()]

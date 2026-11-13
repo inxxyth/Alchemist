@@ -36,13 +36,33 @@ ALL_PERMISSIONS = (
     "audit",
     "graph",
     "clinic",
+    # ALAN-1 additions.  ``timetable.generate`` is deliberately separate from
+    # ``timetable.self`` so a teacher can never inherit generation.
+    "chat",
+    "front_office",
+    "timetable.generate",
+    "timetable.self",
+    "sports",
 )
 ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": ALL_PERMISSIONS,
     "principal": ALL_PERMISSIONS,
-    "compliance": ("dashboard", "compliance", "clinic", "audit", "graph"),
-    "nurse": ("dashboard", "clinic"),
-    "teacher": ("dashboard", "curriculum", "graph"),
+    # ALAN-1 roles (PLAN.md §3.3).  Existing role tuples only gain the
+    # additive capabilities the plan grants them; nothing is removed.
+    "headmaster": ALL_PERMISSIONS,
+    "vice_principal": tuple(
+        permission for permission in ALL_PERMISSIONS
+        if permission != "front_office"
+    ),
+    "compliance": ("dashboard", "chat", "compliance", "clinic", "audit", "graph"),
+    "nurse": ("dashboard", "chat", "clinic"),
+    "teacher": ("dashboard", "chat", "curriculum", "graph", "timetable.self"),
+    "front_office": ("dashboard", "chat", "front_office"),
+    "pe_teacher": (
+        "dashboard", "chat", "curriculum", "graph", "sports", "timetable.self",
+    ),
+    # Unmapped: public policy + chat only.  Never silently promoted.
+    "guest": ("chat",),
     "service": ALL_PERMISSIONS,
 }
 DEFAULT_ROLE = "teacher"
@@ -120,8 +140,21 @@ def normalize_role(role: Any) -> str:
         return "service"
     if text in {"admin", "administrator", "system administrator", "superadmin"}:
         return "admin"
-    if text in {"principal", "head", "headteacher", "head teacher", "vice principal"}:
+    if text in {"headmaster", "head master"}:
+        return "headmaster"
+    if text in {
+        "vice principal", "viceprincipal", "deputy head", "deputy headteacher",
+        "deputy head teacher",
+    }:
+        return "vice_principal"
+    if text in {"principal", "head", "headteacher", "head teacher", "head of school"}:
         return "principal"
+    if text in {"front office", "frontoffice", "registrar", "reception"}:
+        return "front_office"
+    if text in {"pe teacher", "pe", "physical education", "sports teacher"}:
+        return "pe_teacher"
+    if text in {"guest", "unmapped"}:
+        return "guest"
     if text in {"compliance", "compliance officer", "safeguarding", "safeguarding lead"}:
         return "compliance"
     if text in {"nurse", "school nurse", "lead nurse", "health coordinator"}:

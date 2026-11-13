@@ -507,18 +507,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS agent_steps_run_step_uidx ON agent_steps (run_
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run    ON agent_steps (run_id, step_no);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_school ON agent_steps (school_id, started_at DESC);
 
--- Widen the phase CHECK on databases created before PROPOSE existed.
+-- Widen the phase CHECK on databases created before PROPOSE / ALAN-1 phases
+-- existed.  Constraint swap only: no column and no row is dropped.
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'agent_steps'::regclass
           AND conname = 'agent_steps_phase_check'
-          AND pg_get_constraintdef(oid) LIKE '%PROPOSE%'
+          AND pg_get_constraintdef(oid) LIKE '%MEMORY%'
     ) THEN
         ALTER TABLE agent_steps DROP CONSTRAINT IF EXISTS agent_steps_phase_check;
         ALTER TABLE agent_steps ADD CONSTRAINT agent_steps_phase_check
-            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE'));
+            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE',
+                             'ROUTE','SUBAGENT','SYNTHESIS','ARTIFACT','MEMORY'));
     END IF;
 END $$;
 
@@ -859,3 +861,283 @@ BEGIN
             WHERE grading_submission_id IS NOT NULL;
     END IF;
 END $$;
+
+-- ALAN-1 Day 1 schema — mirrored verbatim from alan/ddl.py:ALAN_DDL.
+-- Keep the two copies byte-identical; test_alan_schema.py fails on drift.
+-- ---------------------------------------------------------------------------
+-- ALAN-1 (Day 1) — Alan runtime, memory, artifacts, connectors, voice,
+-- timetable and sports.  Additive only.
+-- ---------------------------------------------------------------------------
+
+-- M1 rejection reconciler needs the human's reason as a column, not as
+-- free text parsed out of an audit detail blob.
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+
+-- Chat ownership on the existing run ledger.  No FK to chat_threads here:
+-- this statement must stay valid on databases where the Alan tables are
+-- created later in the same file.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS thread_id VARCHAR(24);
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR(24);
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS agent_name VARCHAR(32);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread
+    ON agent_runs (school_id, thread_id, started_at DESC);
+
+-- Widen the enum-like CHECK so Alan phases are admissible.  This swaps a
+-- constraint, never a row: no column and no data is dropped.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'agent_steps'::regclass
+          AND conname = 'agent_steps_phase_check'
+          AND pg_get_constraintdef(oid) LIKE '%MEMORY%'
+    ) THEN
+        ALTER TABLE agent_steps DROP CONSTRAINT IF EXISTS agent_steps_phase_check;
+        ALTER TABLE agent_steps ADD CONSTRAINT agent_steps_phase_check
+            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE',
+                             'ROUTE','SUBAGENT','SYNTHESIS','ARTIFACT','MEMORY'));
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS chat_threads (
+    thread_id       VARCHAR(24) PRIMARY KEY,
+    school_id       VARCHAR(64) NOT NULL DEFAULT 'default',
+    created_by      VARCHAR(128) NOT NULL,
+    title           VARCHAR(200) NOT NULL DEFAULT 'New conversation',
+    status          VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+                    CHECK (status IN ('ACTIVE','ARCHIVED','CLOSED')),
+    last_message_at TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_threads_school
+    ON chat_threads (school_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_threads_actor
+    ON chat_threads (school_id, created_by, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    message_id      VARCHAR(24) PRIMARY KEY,
+    thread_id       VARCHAR(24) NOT NULL
+                    REFERENCES chat_threads(thread_id) ON DELETE CASCADE,
+    school_id       VARCHAR(64) NOT NULL DEFAULT 'default',
+    role            VARCHAR(16) NOT NULL
+                    CHECK (role IN ('user','assistant','system','tool')),
+    content         TEXT NOT NULL,
+    run_id          VARCHAR(24),
+    evidence        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_thread
+    ON chat_messages (thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_school
+    ON chat_messages (school_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_artifacts (
+    artifact_id      VARCHAR(24) PRIMARY KEY,
+    school_id        VARCHAR(64) NOT NULL DEFAULT 'default',
+    thread_id        VARCHAR(24)
+                     REFERENCES chat_threads(thread_id) ON DELETE SET NULL,
+    run_id           VARCHAR(24),
+    kind             VARCHAR(8) NOT NULL
+                     CHECK (kind IN ('DOCX','XLSX','PPTX','PDF')),
+    filename         VARCHAR(255) NOT NULL,
+    mime_type        VARCHAR(128) NOT NULL,
+    bytes            BIGINT NOT NULL DEFAULT 0,
+    sha256           CHAR(64),
+    template_id      BIGINT,
+    template_version SMALLINT,
+    spec_hash        CHAR(64),
+    status           VARCHAR(16) NOT NULL DEFAULT 'READY'
+                     CHECK (status IN ('READY','FAILED','EXPIRED')),
+    expires_at       TIMESTAMPTZ,
+    created_by       VARCHAR(128) NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_artifacts_school
+    ON chat_artifacts (school_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_artifacts_thread
+    ON chat_artifacts (thread_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_thread_reads (
+    thread_id     VARCHAR(24) NOT NULL
+                  REFERENCES chat_threads(thread_id) ON DELETE CASCADE,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    actor         VARCHAR(128) NOT NULL,
+    last_read_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (thread_id, actor)
+);
+
+-- Non-authoritative preferences only.  Never student names, contacts,
+-- clinic detail, grades or secrets (see PLAN.md §7).
+CREATE TABLE IF NOT EXISTS agent_memory (
+    memory_id     BIGSERIAL PRIMARY KEY,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    actor         VARCHAR(128) NOT NULL,
+    scope         VARCHAR(16) NOT NULL
+                  CHECK (scope IN ('user','school','workflow')),
+    key           VARCHAR(128) NOT NULL,
+    value         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    source        VARCHAR(16) NOT NULL DEFAULT 'explicit'
+                  CHECK (source IN ('explicit','inferred','system')),
+    confidence    NUMERIC(4,3) NOT NULL DEFAULT 1.000
+                  CHECK (confidence >= 0 AND confidence <= 1),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS agent_memory_uidx
+    ON agent_memory (school_id, actor, scope, key);
+
+CREATE TABLE IF NOT EXISTS artifact_templates (
+    template_id      BIGSERIAL PRIMARY KEY,
+    school_id        VARCHAR(64) NOT NULL DEFAULT 'default',
+    kind             VARCHAR(8) NOT NULL
+                     CHECK (kind IN ('DOCX','XLSX','PPTX','PDF')),
+    name             VARCHAR(128) NOT NULL,
+    spec_markdown    TEXT NOT NULL DEFAULT '',
+    sample_filename  VARCHAR(255),
+    sample_sha256    CHAR(64),
+    version          SMALLINT NOT NULL DEFAULT 1,
+    is_active        BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by       VARCHAR(128) NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS artifact_templates_version_uidx
+    ON artifact_templates (school_id, kind, version);
+CREATE UNIQUE INDEX IF NOT EXISTS artifact_templates_active_uidx
+    ON artifact_templates (school_id, kind) WHERE is_active;
+
+CREATE TABLE IF NOT EXISTS agent_schedules (
+    schedule_id   BIGSERIAL PRIMARY KEY,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    name          VARCHAR(128) NOT NULL,
+    workflow      VARCHAR(64) NOT NULL,
+    cron          VARCHAR(64) NOT NULL,
+    timezone      VARCHAR(64) NOT NULL DEFAULT 'Asia/Dubai',
+    enabled       BOOLEAN NOT NULL DEFAULT TRUE,
+    last_run_at   TIMESTAMPTZ,
+    next_run_at   TIMESTAMPTZ,
+    created_by    VARCHAR(128) NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS agent_schedules_uidx
+    ON agent_schedules (school_id, workflow);
+
+-- token_ref is a vault/KMS reference.  A token itself is never stored here.
+CREATE TABLE IF NOT EXISTS connector_accounts (
+    account_id       BIGSERIAL PRIMARY KEY,
+    school_id        VARCHAR(64) NOT NULL DEFAULT 'default',
+    connector        VARCHAR(32) NOT NULL,
+    external_account VARCHAR(128),
+    scopes           JSONB NOT NULL DEFAULT '[]'::jsonb,
+    token_ref        VARCHAR(128) NOT NULL,
+    status           VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+                     CHECK (status IN ('ACTIVE','EXPIRED','REVOKED','ERROR')),
+    last_sync_at     TIMESTAMPTZ,
+    created_by       VARCHAR(128) NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS connector_accounts_uidx
+    ON connector_accounts (school_id, connector, external_account);
+
+CREATE TABLE IF NOT EXISTS connector_events (
+    event_id      BIGSERIAL PRIMARY KEY,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    connector     VARCHAR(32) NOT NULL,
+    external_id   VARCHAR(128) NOT NULL,
+    event_type    VARCHAR(48) NOT NULL,
+    direction     VARCHAR(8) NOT NULL DEFAULT 'inbound'
+                  CHECK (direction IN ('inbound','outbound')),
+    summary       TEXT,
+    payload       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    pii_scrubbed  BOOLEAN NOT NULL DEFAULT TRUE,
+    received_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS connector_events_uidx
+    ON connector_events (school_id, connector, external_id);
+CREATE INDEX IF NOT EXISTS idx_connector_events_school
+    ON connector_events (school_id, received_at DESC);
+
+-- Transcript + consent only.  No raw audio column by design.
+CREATE TABLE IF NOT EXISTS voice_sessions (
+    voice_id    VARCHAR(24) PRIMARY KEY,
+    school_id   VARCHAR(64) NOT NULL DEFAULT 'default',
+    thread_id   VARCHAR(24) REFERENCES chat_threads(thread_id) ON DELETE CASCADE,
+    mode        VARCHAR(16) NOT NULL DEFAULT 'push_to_talk'
+                CHECK (mode IN ('push_to_talk','hands_free','call_assist','phone')),
+    provider    VARCHAR(32) NOT NULL,
+    status      VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+                CHECK (status IN ('ACTIVE','ENDED','FAILED')),
+    started_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at    TIMESTAMPTZ,
+    transcript  JSONB NOT NULL DEFAULT '[]'::jsonb,
+    consent     JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_voice_sessions_school
+    ON voice_sessions (school_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_voice_sessions_thread
+    ON voice_sessions (thread_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS timetable_slots (
+    slot_id      BIGSERIAL PRIMARY KEY,
+    school_id    VARCHAR(64) NOT NULL DEFAULT 'default',
+    class_name   VARCHAR(64) NOT NULL,
+    subject      VARCHAR(64) NOT NULL,
+    teacher_ref  VARCHAR(128),
+    room         VARCHAR(64),
+    day_of_week  SMALLINT NOT NULL CHECK (day_of_week BETWEEN 0 AND 6),
+    period       SMALLINT NOT NULL CHECK (period BETWEEN 1 AND 12),
+    term         VARCHAR(32) NOT NULL DEFAULT 'TERM-1',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS timetable_slots_uidx
+    ON timetable_slots (school_id, class_name, term, day_of_week, period);
+CREATE INDEX IF NOT EXISTS idx_timetable_slots_teacher
+    ON timetable_slots (school_id, teacher_ref, day_of_week, period);
+
+CREATE TABLE IF NOT EXISTS sports_houses (
+    house_id   BIGSERIAL PRIMARY KEY,
+    school_id  VARCHAR(64) NOT NULL DEFAULT 'default',
+    name       VARCHAR(64) NOT NULL,
+    colour     VARCHAR(32),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sports_houses_uidx
+    ON sports_houses (school_id, name);
+
+CREATE TABLE IF NOT EXISTS sports_categories (
+    category_id BIGSERIAL PRIMARY KEY,
+    school_id   VARCHAR(64) NOT NULL DEFAULT 'default',
+    name        VARCHAR(64) NOT NULL,
+    age_group   VARCHAR(32),
+    gender      VARCHAR(8) NOT NULL DEFAULT 'mixed'
+                CHECK (gender IN ('male','female','mixed')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sports_categories_uidx
+    ON sports_categories (school_id, name);
+
+CREATE TABLE IF NOT EXISTS sports_events (
+    event_id      BIGSERIAL PRIMARY KEY,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    category_id   BIGINT REFERENCES sports_categories(category_id) ON DELETE SET NULL,
+    name          VARCHAR(128) NOT NULL,
+    scheduled_on  DATE,
+    venue         VARCHAR(128),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sports_events_school
+    ON sports_events (school_id, scheduled_on);
+
+CREATE TABLE IF NOT EXISTS sports_entries (
+    entry_id    BIGSERIAL PRIMARY KEY,
+    school_id   VARCHAR(64) NOT NULL DEFAULT 'default',
+    event_id    BIGINT NOT NULL REFERENCES sports_events(event_id) ON DELETE CASCADE,
+    student_id  BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    house_id    BIGINT REFERENCES sports_houses(house_id) ON DELETE SET NULL,
+    status      VARCHAR(16) NOT NULL DEFAULT 'NOMINATED'
+                CHECK (status IN ('NOMINATED','CLEARED','BLOCKED','WITHDRAWN')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sports_entries_uidx
+    ON sports_entries (event_id, student_id);
