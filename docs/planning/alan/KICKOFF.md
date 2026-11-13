@@ -1,8 +1,8 @@
 # ALAN — Official Implementation Kickoff Prompt (Day 1)
 
-Copy/paste this into the implementation agent tomorrow. It is intentionally
-scoped to **Day 1 only**. Do not start Day 2 until the founder reviews the Day 1
-gate.
+**Status: executed 2026-11-13.** Day 1 gate recorded in
+`evidence/alan/day1-gate.json`; the 25-day plan in `PLAN.md` §12 governs Day 2+.
+This file is kept as the historical Day 1 instruction and is not re-run.
 
 ---
 
@@ -343,4 +343,4 @@ Stop immediately and report if:
 - a required credential is missing and a fixture cannot substitute;
 - a Day 2+ feature is being pulled into Day 1.
 
-Do not start Day 2 until the founder reviews the Day 1 gate.
+Day 1 is complete; the plan moved to v2 (25 working days) on 2026-11-13.

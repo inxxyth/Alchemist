@@ -1,7 +1,8 @@
 # Alan — planning home
 
-**Status:** plan final. Branch `alan-v1` cut from a clean `grading-v1`.
-**Day 1 has not started.** Start it with `/alan-kickoff`.
+**Status:** plan v2 — **25 working days**. Branch `alan-v1`.
+**Day 1 complete** (2026-11-13); evidence in `evidence/alan/day1-gate.json`.
+**Day 2 next.** The 10-day sequence is superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -10,19 +11,43 @@ explains, renders and proposes. It never writes, sends, submits or approves.
 
 ---
 
+## What Alan is (frozen product definition)
+
+> **Alchemist is the school's operations engine** — roster, attendance, clinic,
+> grading, SEN, timetable, fees, policy, approvals and audit. **Alan is the
+> agent on top:** he reads that data, grounds every answer in the school's
+> policy pack, renders the document, and stages every external action for a
+> named human. **Channels are read/draft surfaces; they are never autonomous
+> senders.**
+
+| Layer | Owns | Never |
+|---|---|---|
+| **Engine** | canonical roster and records; policy pack and graph; approvals, outbox, audit; every domain check | never invents a fact, clause or count; never writes without approval |
+| **Alan** | conversation, routing, memory, artifacts, proactive briefs, evidence, proposals | never a source of school facts; never sends, approves or submits |
+| **Channels** | Gmail, Calendar, WhatsApp Business, Teams (via Composio), voice | never a destination product; never an autonomous sender |
+
+A school has **no single mailbox**. Identity comes from the signed host session
+(`person_id`, `school_id`, `role`); every staff member connects their own apps,
+and a connection belongs to that person — not to the school.
+
+**Timeline:** 25 working days (16 Nov – 18 Dec 2026); 20 Dec cut line;
+7 Jan hard freeze retained.
+
+---
+
 ## Documents in this folder
 
 | File | Role |
 |---|---|
 | `README.md` | This index, locked decisions, gates and open inputs |
-| `PLAN.md` | Product plan: plugin shape, roles, artifacts, memory, APIs, 10-day slice |
+| `PLAN.md` | Product plan: plugin shape, roles, artifacts, memory, APIs, **25-day plan (§12)** |
 | `CONNECTORS-VOICE.md` | **Normative addendum.** Sovereign-agent definition, Gmail/Microsoft/WhatsApp/Calendar/Drive connectors, push-to-talk. **Wins on conflict with `PLAN.md`.** |
-| `KICKOFF.md` | The official Day 1 instruction. Scoped to Day 1 only; do not start Day 2. |
+| `KICKOFF.md` | Historical Day 1 instruction (executed 2026-11-13). [x] |
 | `REVIEW-PROMPT.md` | Adversarial review prompt for a frontier model before Day 1 |
 | `BASELINE.md` | Recorded pre-Day-1 baseline: exact commands, counts, environment state |
 | `REPO-CONTEXT-PACK.md` | Ground-truth repo context for a model that cannot see the code |
 | `ORACLE-PROMPT.md` | Copy-paste review prompt for a chat-only frontier model |
-| `ORACLE-BRIEF.md` | **Frozen, corrected execution brief** from the oracle review — the instruction the executor follows |
+| `ORACLE-BRIEF.md` | Corrected brief from the oracle review. The ten moves stand; its 10-day sequence is superseded by `PLAN.md` §12. |
 
 Local plans under the founder's gitignored `scratch/` are **not normative** and
 must not be assumed present.
@@ -55,9 +80,10 @@ must not be assumed present.
 12. **Connectors:** Gmail, Microsoft 365, WhatsApp Business Cloud, Calendar,
     Drive. Read/draft by default; send only through the existing approval gate.
     No unofficial WhatsApp bridge.
-13. **Voice:** push-to-talk in the slice; hands-free and call-assist are thin;
-    inbound telephony is cut. Voice can stage, never approve.
-14. **Timeline:** 10 working days, **20 Dec cut line**, **7 Jan hard freeze**.
+13. **Voice:** push-to-talk, hands-free and call assist are all in the
+    25-day slice; inbound telephony is out. Voice can stage, never approve.
+14. **Timeline:** **25 working days** (16 Nov – 18 Dec), **20 Dec cut line**,
+    **7 Jan hard freeze**. Scope expanded; the date did not slip.
 
 ---
 
@@ -65,16 +91,18 @@ must not be assumed present.
 
 Alan exists as a working seam when all of these are true:
 
-- [ ] normative plan committed (done in ALAN-0)
-- [ ] baseline green (`BASELINE.md`) and re-verified on Day 1
-- [ ] `alan/` schema + API skeleton in place, additive DDL, applied twice
-- [ ] artifact stack renders DOCX, XLSX, PPTX, PDF and reopens each
-- [ ] plugin shell renders `/plugin` with Overview + Alan tabs; existing routes intact
-- [ ] connector/voice spikes proven **or** recorded `BLOCKED` with a fixture fallback
-- [ ] `alan/tool_manifest.py` lists every service with permission/effect/evidence
-- [ ] no new approval or outbox row created by Day 1 work
+- [x] normative plan committed (ALAN-0)
+- [x] baseline green (`BASELINE.md`) and re-verified on Day 1 — 179 pytest, 14/14 live
+- [x] `alan/` schema + API skeleton, additive DDL, applied twice (15 tables)
+- [x] artifact stack renders DOCX, XLSX, PPTX, PDF and reopens each
+- [x] plugin shell renders `/plugin` with Overview + Alan tabs; 13 existing routes intact
+- [x] connector/voice seams proven; bridge built, account connection is the remaining input
+- [x] `alan/tool_manifest.py` lists every service with permission/effect/evidence (84 tools)
+- [x] no new approval or outbox row created by Day 1 work
 
-Do not start Day 2 until the founder reviews this gate.
+Day 1 evidence: `evidence/alan/day1-gate.json`. `make test` 277 pytest,
+14/14 live, `make test-full` 10 writeback + 5 sync, web 70 tests, 3 Playwright
+checks. **Day 2 may start.**
 
 ---
 
@@ -99,9 +127,12 @@ Do not start Day 2 until the founder reviews this gate.
 
 | Input | Needed for | If missing |
 |---|---|---|
-| Gmail sandbox credentials | connector spike (Day 1) | record `BLOCKED`, use fixture |
+| Composio session (`COMPOSIO_API_KEY` or `MSOE_COMPOSIO_MCP_URL`) | Gmail/Calendar/Teams connectors | fixture fallback (already wired) |
+| One connected account per staff member | per-person Gmail/Calendar/Teams | fixture until the person consents |
+| M365 **tenant admin consent** for Teams/Graph scopes | Teams read/draft | fixture + recorded `BLOCKED` |
+| Meeting-join provider decision (media bot / hosted provider / notes-only) | Teams meeting assistant (Day 17) | notes-only with a recorded decision |
 | WhatsApp template names approved in Meta | live templates | code sends staged name; demo uses fixture |
-| LiveKit/Pipecat local stack | voice spike | record `BLOCKED`, keep text fallback |
+| LiveKit/Pipecat local stack | voice (Days 19–21) | offline echo + text fallback |
 | Host launch secret for the demo SIS | embedded plugin | signed synthetic launch fixture |
 | 1Password service account | portal harness | manual login path |
 | Portal snapshots | sinker | existing `fixtures/portals/*.html` |
@@ -115,5 +146,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Then run `/alan-kickoff`. It reads `KICKOFF.md`, enforces the Day 1 gate, and
-stops before Day 2.
+Day 1 is complete. Start Day 2 from `PLAN.md` §12 (chat spine + evidence
+contract + Overview API). `/alan-kickoff` remains the historical Day 1 entry
+point; it is not re-run.

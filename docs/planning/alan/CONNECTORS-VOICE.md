@@ -114,7 +114,8 @@ approval.
 | Connector | Inbound | Outbound | Default |
 |---|---|---|---|
 | **Gmail / Google Workspace** | read threads, labels, attachments; summarize; detect parent/staff mail | create **draft**; send only via approval | read + draft |
-| **Microsoft 365 / Outlook** | read mail, calendar, Teams messages | draft mail/Teams; send via approval | read + draft |
+| **Microsoft 365 / Outlook** | read mail, calendar | draft mail; send via approval | read + draft |
+| **Microsoft Teams** (via Composio) | read channels, chats and meeting metadata; @mention polling | draft replies; channel post only via approval | read + draft |
 | **Google Calendar / Outlook Calendar** | read events, availability, school calendar | create/update event only via approval | read |
 | **Google Drive / OneDrive / SharePoint** | read files, attach to artifacts | upload artifact only via approval | read |
 | **WhatsApp Business Cloud** | inbound webhook messages, media, delivery status | template message only via approval; no unofficial WhatsApp Web | read + draft |
@@ -132,7 +133,15 @@ be approved by Meta; the school owns the business account.
 only used inside an approved outbox action, never directly from Alan.
 
 **Microsoft rule:** `Mail.Read`, `Mail.Send` (approval), `Calendars.Read`,
-`Files.Read`; least privilege; tenant consent.
+`Files.Read`, Teams read scopes; least privilege. **Composio supplies the OAuth
+app**, so Alchemist registers no Azure application — but the school's M365
+**tenant admin still consents once** to the scopes. A consent cannot be
+delegated to an individual teacher.
+
+**Teams is not a bot by default.** Composio exposes action tools (read/send
+messages, read meetings). Real-time meeting participation needs a media bot
+(Bot Framework + Graph Communications) or a hosted meeting-bot provider; that
+is a Day 17 decision, not a connector switch. See §4.6.
 
 ### 3.2 Connector contract
 
@@ -211,12 +220,20 @@ connector.whatsapp.draft
 connector.whatsapp.send       (approval only)
 connector.calendar.events
 connector.calendar.create     (approval only)
+connector.teams.channels
+connector.teams.messages
+connector.teams.reply_draft   (draft only)
+connector.teams.meeting_brief
+connector.teams.meeting_notes
 connector.drive.list
 connector.drive.read
 connector.drive.upload        (approval only)
 connector.health
 connector.accounts
 ```
+
+Every Teams call is per staff member: the connection belongs to the person who
+consented, never to the school mailbox.
 
 Every tool returns evidence with source, message ID, timestamp and a PII-safe
 summary.
@@ -236,12 +253,12 @@ Three modes, in order of v1 priority:
    - Barge-in: start talking to interrupt.
    - Text fallback always available.
 
-2. **Hands-free / wake word (v1.1, thin)**
+2. **Hands-free / wake word (v1, must — Day 20)**
    - “Hey Alan” or VAD-based turn detection.
    - Mute button; no always-on by default.
    - Useful when typing is impossible.
 
-3. **Call assist / whisper (v1.1, thin)**
+3. **Call assist / whisper (v1, must — Day 20)**
    - User explicitly starts “Call assist.”
    - Alan transcribes the user's side of the call (and optionally call audio
      with consent), shows suggested answers, policy citations and next steps in
@@ -249,7 +266,7 @@ Three modes, in order of v1 priority:
    - No TTS unless asked; no recording saved by default; visible indicator.
    - This is the “assist me while I’m on a call” mode, not a covert recorder.
 
-**Phone line (v2, cut from the 2-week slice):** Twilio Programmable Voice /
+**Phone line (v2, not in the 25-day slice):** Twilio Programmable Voice /
 Media Streams or a SIP trunk lets a parent call Alan. This needs telephony
 compliance, recording consent, number provisioning and a separate runbook. Not
 in the January plugin slice.
@@ -344,6 +361,22 @@ recording reference.
 
 ---
 
+### 4.6 Meeting join — what an MCP connector can and cannot do
+
+A Composio Teams tool call can read a meeting's metadata, list attendees and
+post a summary to a channel. It **cannot** join a live meeting and speak,
+because MCP is request/response, not real-time media. Three viable paths:
+
+| Path | What it needs | Cost | When |
+|---|---|---|---|
+| **Notes-only** (default) | calendar read + transcript the organiser shares | ~0 | Day 17, ships either way |
+| **Hosted meeting bot** (e.g. Recall.ai-class provider) | a meeting-bot account, consent, data-processing terms | vendor + 2–3 days | Day 17 spike |
+| **Own media bot** | Azure Bot registration, Graph Communications, real-time media, tenant install | build + 5–8 days, portfolio-wide approval | post-freeze at the earliest |
+
+Day 17 produces one of: notes-only shipped, a hosted bot proven with one
+recorded meeting, or `BLOCKED` with the exact missing dependency. No promise is
+made before that proof.
+
 ## 5. Plugin UI additions
 
 ### 5.1 Alan tab
@@ -372,102 +405,50 @@ recording reference.
 
 ---
 
-## 6. Revised 10-day plan (connectors + voice included)
+## 6. Where connectors and voice sit in the 25-day plan
 
-The prior 10-day plan stands; these are the additions/changes.
+The sequence is normative in `PLAN.md` §12. This section only fixes the
+connector and voice days so the two documents cannot drift.
 
-### Day 1 — Scaffold + connector/voice spike
+| Day | Connector / voice work | Gate |
+|---|---|---|
+| 2 | Gmail read/search and draft tools exposed; no send | Search returns evidence; draft creates a draft |
+| 4 | Connector health tile in the Overview; inbox card in the brief | Health is per person; a missing account is visible, not silent |
+| 7 | Portal co-sign card reuses connector evidence | Drift refuses by name |
+| 14 | Per-person Gmail + Calendar: connect/revoke UI, `connector_accounts.person_id` | Each staff member connects their own; teacher mail is not school-wide |
+| 15 | WhatsApp Business: inbound summary, template draft, approved send, receipts | Draft only; send via approval; curfew and consent |
+| 16 | Teams via Composio: channel/chat read, @mention polling, reply draft, meeting brief | Reply is a draft; tenant consent recorded; no Azure app built |
+| 17 | Teams meeting assistant decision + spike (§4.6) | Notes-only shipped, hosted bot proven, or `BLOCKED` with the dependency |
+| 18 | Host integration: iframe + signed launch for iSAMS/PowerSchool/Gibbon; extension fallback | Plugin runs in a mock host; role from the signed token; source stays closed |
+| 19 | Push-to-talk streaming STT/TTS (LiveKit/Pipecat, self-hosted) | One round-trip; text fallback |
+| 20 | Hands-free + call assist; consent screen; no recording by default | Suggestions only; voice cannot approve |
+| 21 | Voice polish: barge-in, mute, Arabic, offline fallback | Degrades gracefully; transcript PII redacted |
 
-- Add `connector_accounts`, `connector_events`, `voice_sessions` DDL.
-- Add `AlanConnector` protocol and Gmail/WhatsApp/Calendar stubs.
-- Add voice spike: LiveKit room + Pipecat echo agent in the plugin.
-- Keep the rest of Day 1 (schema, plugin shell, artifacts, templates).
+## 7. Ships / later / not planned
 
-**Gate:** one real Gmail read (sandbox), one WhatsApp webhook fixture, one
-push-to-talk round-trip in the plugin.
+### Ships in 25 days
 
-### Day 2 — Chat + connectors
+- Per-person Gmail read/draft, Calendar read, **Teams** channel/chat read and
+  @mention polling with draft replies, **WhatsApp Business** inbound summary and
+  approved templates.
+- **Teams meeting assistant** — notes-only at minimum; hosted bot only if Day 17
+  proves it.
+- Push-to-talk, hands-free and **call assist** with streaming STT/TTS and a
+  transcript.
+- Connector health, per-person connect/revoke, and one consent record per
+  person.
+- Closed-source host integration: iframe + signed launch, extension fallback,
+  native module/LTI where the host supports it.
 
-- Gmail read/search/draft; WhatsApp inbound summary/draft; Calendar read.
-- Connector health tile; inbox card.
-- Chat spine/SSE and Overview as before.
+### Later
 
-**Gate:** “Summarize unread parent emails” and “What’s in the WhatsApp cluster?”
-return evidence; drafts only.
+- Real-time Teams media bot (own build), inbound telephony, always-on wake word,
+  Microsoft 365 mail/Drive beyond what Composio exposes.
 
-### Day 3–6 — As before
+### Not planned
 
-- Artifacts, SEN, Teacher Studio, timetable, sports, subagents.
-- Connectors exposed as native tools; no direct sends.
-
-### Day 7 — Plugin + voice + portal
-
-- Embedded iframe + extension/host bridge.
-- Push-to-talk voice with streaming ASR/TTS; transcript.
-- Call-assist toggle (thin).
-- Portal harness + 1Password/manual login.
-
-**Gate:** front staff can hold a voice conversation while the plugin stays open;
-portal prepare works; no submit.
-
-### Day 8 — Polish/RTL/offline
-
-- Voice UI states, mute, barge-in, mobile.
-- Connector empty/expired/revoked states.
-- Offline text fallback; voice disabled gracefully.
-
-### Day 9 — Hardening + cut line
-
-- Connector token leakage, OAuth state, webhook replay, cross-tenant.
-- Voice consent/transcript PII; no voice approval.
-- Full regression.
-
-**Gate:** zero unapproved sends, zero secret leaks, zero cross-tenant; voice
-fallback works.
-
-### Day 10 — Evidence/demo/freeze
-
-- Demo: voice ask → SEN binder; Gmail/WhatsApp brief; approval; ROI.
-- Docs: `docs/alan-connectors.md`, `docs/alan-voice.md`,
-  `docs/compliance/ALAN-VOICE-DATA-NOTE.md`.
-- Tag `v2.0-alan`.
-
----
-
-## 7. Must / thin / cut (revised)
-
-### Must
-
-- Plugin Overview + Alan chat + Workbench.
-- All Alchemist services as native tools.
-- SEN binder, Morning Brief, Teacher Studio, timetable permission, team sheets.
-- Connectors: **Gmail read/draft**, **WhatsApp inbound summary/draft**,
-  **Calendar read**.
-- **Push-to-talk voice** with streaming STT/TTS and transcript.
-- Four artifact formats; template specs + sample PPTX upload.
-- Memory; host role session; approvals; ROI; worklog.
-- Plugin iframe + signed host session.
-
-### Thin (if green by Day 9)
-
-- Call-assist/whisper mode.
-- Hands-free VAD/wake word.
-- Microsoft 365/Teams/Drive.
-- WhatsApp template send (approval).
-- Gmail send (approval).
-- Portal live login (1Password/harness).
-- Artifact previews.
-
-### Cut (not in 2-week slice)
-
-- Inbound phone number / Twilio telephony.
-- Always-on recording/wake word by default.
-- Cross-connector autonomous workflows (e.g., “reply to every email”).
-- 764-plugin parity; arbitrary shell/code execution.
-- Voice-only approvals.
-- Voice biometrics/emotion.
-
----
+- Unofficial WhatsApp bridges, voice-only approvals, voice biometrics or emotion
+  inference, autonomous sends, forking a school's SIS.
 
 ## 8. Acceptance (additions)
 
@@ -514,7 +495,7 @@ Evidence:
 | WhatsApp unofficial bridge | Official Cloud API only; template approval. |
 | Gmail send risk | Draft default; send only approved outbox. |
 | Connector noise | Inbox cards/briefs; no auto-reply. |
-| 2-week scope | Voice push-to-talk + read/draft connectors must; telephony/call-assist thin/cut. |
+| 25-day scope | Push-to-talk, hands-free, call assist, Teams and per-person connectors all ship; telephony stays out. |
 | Hermes parity trap | Capability parity only; curated school tools, no 764 plugins. |
 | Plugin host variance | Iframe + signed session primary; extension/host bridge fallback. |
 | Role mapping | Host role map + `role_source`; unmapped = least privilege. |

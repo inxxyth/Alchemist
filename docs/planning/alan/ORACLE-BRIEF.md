@@ -2,6 +2,9 @@
 
 **Status:** FROZEN 2026-11-13. Source: oracle review of `PLAN.md` +
 `REPO-CONTEXT-PACK.md`. **Corrected against the repository before freezing.**
+**Sequence superseded 2026-11-13:** the 10-day table in §4 is replaced by the
+25-day plan in `PLAN.md` §12. The ten moves below remain mandatory and are
+placed there; nothing in this brief is withdrawn.
 **Executor rule:** follow this brief in order. Do not re-plan. If reality
 diverges, return a DELTA (what was different, evidence, proposed fix) instead
 of silently changing scope.
@@ -156,32 +159,32 @@ Each item lists: what, files, acceptance, effort, day.
 | Streaming/full-duplex voice | Venue audio and socket state | Push-to-talk → deterministic transcript → staged proposal |
 | Free-form LLM slide layout | Broken RTL, invented numbers | Four fixed regulation-grade templates |
 | Sports CRUD / fixtures | Non-agentic | Clearance gate |
-| **Teacher Studio + subagents (Days 4–6 of the plan)** | Duplicates artifact output; adds no agentic depth; competes with M3/M5 | **Post-freeze amendment.** Not before 20 Dec. |
+| ~~Teacher Studio + subagents~~ | **Reinstated** with the 25-day timeline: Teacher Studio is Day 10, bounded subagents return in Phase B. The original cut was a 10-day trade-off. | Teacher Studio deck Day 10; bounded subagents from Day 5. |
 | New routes inside `main.py` | 5,649 lines already | `alan/router.py` mounted with one `include_router` line |
 
 ---
 
-## 4. Frozen 10-day sequence
+## 4. Sequence (superseded — see `PLAN.md` §12)
 
-Day 1 is the locked gate and includes the M4 spike.
+The 10-day table below was the frozen order on the original timeline. With the
+25-day plan it is replaced, but every move keeps its identity and moves intact:
 
-| Day | Work | Gate |
+| Move | What | 25-day day |
 |---|---|---|
-| 1 | Schema (15 tables + `rejection_reason`), permissions, `alan/` skeletons, 4-format artifact spike, `/plugin` + `/chat` shell, connector/voice fixture spikes, tool manifest | four files open; plugin renders; baseline 179+14+45 green; no approval rows created |
-| 2 | Chat spine + evidence contract: every answer carries citation pills (clause, graph path, row count) or `NO_EVIDENCE` | ungrounded question refuses; no write tool exists |
-| 3 | M1 reconciler + M4 full artifacts | rejection → memory → re-stage in <3s; second rejection terminates |
-| 4 | M3 welfare convergence | seeded case cites policy, cancels truancy, no PII leak |
-| 5 | M2 morning brief + M8 sinker card | brief <500ms offline; drift → `REFUSED` |
-| 6 | M5 data-health breaker + M7 timetable repair | 0/28 register blocks one section; statutory minutes 100% |
-| 7 | M6 Arabic staff mode + M9 sports clearance + front-office view | RTL walkthrough; squad blocks two students; role isolation |
-| 8 | M10 family shield + voice polish + connector replay safety | 18→1 digest; push-to-talk stages offline |
-| 9 | Adversarial: cross-tenant body spoof, curfew bypass, batch force, medication override, Neo4j-down parity | `make test-full` green; zero high/medium findings |
-| 10 | `make demo-alan` seed + runbook; rehearse 3 loops with Wi-Fi off | 20 Dec freeze tag |
+| **M1** | Rejection / outbox reconciler | Day 3 |
+| **M4** | Artifact service + inspector evidence pack | Day 3 spike, Day 9 full |
+| **M2** | 06:30 morning triage | Day 4 |
+| **M3** | Cross-silo welfare convergence | Day 5 |
+| **M5** | Bad-data-day circuit breaker | Day 5 |
+| **M10** | Family anti-fatigue shield | Day 6 |
+| **M8** | Portal sinker co-sign card | Day 7 |
+| **M7** | Timetable disruption repair | Day 8 |
+| **M9** | Sports clearance gate | Day 8 |
+| **M6** | Arabic-first staff mode | Day 13 |
 
-**If a day's gate fails:** stop feature work, fix the gate, do not start the
-next day. If Day 6 is red, cut M7 before M5.
-
----
+The original gate rule still applies: **if a day's gate fails, stop feature
+work, fix the gate, do not start the next day.** Cut from the end of Phase C
+before cutting Phase B or D.
 
 ## 5. The three signature loops (demo spine)
 
@@ -244,8 +247,9 @@ Teacher Studio is post-freeze or dropped entirely.
 
 ## 8. Execution protocol
 
-1. Start with `/alan-kickoff`; Day 1 gate only.
-2. One move per day, in the order above.
+1. Day 1 is complete (`evidence/alan/day1-gate.json`). Day 2+ follows
+   `PLAN.md` §12.
+2. One move per day, in the order placed in `PLAN.md` §12.
 3. Commit at each gate; message names the move.
 4. On divergence, write a DELTA block in `scratch/ORACLE-DELTA.md`:
    `move | expected | actual | evidence | proposed fix`, and stop.

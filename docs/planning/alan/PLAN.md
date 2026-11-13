@@ -6,9 +6,12 @@
 **Product:** **Alan** — the Alchemist school operations agent.
 **Company:** Alchemist.
 **Branch:** `alan-v1`, cut after `grading-v1`.
-**Ship target:** 10 working days. Hard freeze 7 January 2027 if the 10-day
-production slice slips.
-**Supersedes:** the earlier local chat plan (not committed) for decisions and scope.
+**Ship target:** **25 working days** (16 Nov – 18 Dec 2026). 20 Dec cut line
+retained. Hard freeze **7 January 2027** retained. The original 10-day
+estimate was superseded on 2026-11-13: Day 1 landed early, so scope expands
+rather than the date.
+**Supersedes:** the earlier local chat plan (not committed) for decisions and
+scope, and the 10-day sequence in §12 (replaced by the 25-day plan).
 **Normative addendum:** `docs/planning/alan/CONNECTORS-VOICE.md`.
 It adds the sovereign-agent definition, Gmail/WhatsApp/Microsoft/Calendar/Drive
 connectors, push-to-talk + call-assist voice, and the revised Day 1/2/7 plan.
@@ -56,15 +59,16 @@ of Education policies.”
 | 7 | DOCX/XLSX/PDF templates | Same pattern: `DOC-TEMPLATE.md`, `XLSX-TEMPLATE.md`, `PDF-TEMPLATE.md` + optional sample files. |
 | 8 | Timetable | Generate only for Headmaster, Principal, VP, admin. Teachers get self-view only. Front office restricted. |
 | 9 | Sports | **Team sheets only.** No certificates, fixtures or brackets in v1. |
-| 10 | Timeline | 10 working days production slice; 20 Dec cut line; 7 Jan hard freeze. |
+| 10 | Timeline | **25 working days** (16 Nov – 18 Dec); 20 Dec cut line; 7 Jan hard freeze. |
 | 11 | Formats | DOCX, XLSX, PPTX, **PDF**. |
 | 12 | Front office | Separate `front_office` permission/route. Least privilege. |
 | 13 | Portal | Live 1Password login **or** manual login via a browser harness; Alan automates and stages; no submit without approval. |
 | 14 | Host role | Read from the host's current session via signed launch assertion / OIDC / host introspection; never trust a client-supplied role. |
 | 15 | Write rule | Alan reads, explains, renders and proposes. A human approval is the only write gate. |
 | 16 | Alan's nature | Alan is the sovereign agent runtime + plugin persona, not a thin client proxy. Alchemist domain services are the authoritative engine for school facts, policy, evidence and writes. |
-| 17 | Connectors | Gmail, Microsoft 365, WhatsApp Business Cloud, Calendar and Drive are native Alan connectors; read/draft by default, send only via approval. No unofficial WhatsApp bridge. |
-| 18 | Voice | Push-to-talk is in the 2-week slice; hands-free and call-assist are thin; inbound phone/telephony is cut. Voice can stage, never approve. |
+| 17 | Connectors | Gmail, **Microsoft Teams**, Microsoft 365, WhatsApp Business Cloud, Calendar and Drive are native Alan connectors through **Composio**; read/draft by default, send only via approval. Composio supplies the OAuth app; the school's tenant admin consents once. No unofficial WhatsApp bridge. |
+| 18 | Voice | Push-to-talk, hands-free and **call assist are all in the 25-day slice**; inbound telephony stays out. Voice can stage, never approve. |
+| 19 | Integration & source | Alchemist stays **closed source**. Schools integrate by embedding the plugin (iframe + signed launch), installing the browser-extension fallback, or using a native module/LTI where the host supports it. We never fork a school's SIS and never ship our source to the host. |
 
 ---
 
@@ -236,12 +240,12 @@ Plugin Alan tab     ──► /api/v1/chat/threads/* (conversation, SSE work log
 | **TeacherStudio** | curriculum harmonize, rubric engine, lesson plan, PPTX | must |
 | **Artifacts** | DOCX, XLSX, PPTX, PDF, template specs, validation | must |
 | **Worklog/ROI** | agent runs, approvals, artifacts, `roi_model` | must |
-| **Timetable** | timetable_slots, conflict solver, XLSX | thin |
-| **Sports/PE** | houses, categories, entries, team sheets | thin |
-| **Clinic** | timeline, patterns, follow-ups, medication check | thin |
-| **Grading** | queue, submission summary, rubric gaps, analytics | thin |
-| **Comms** | WhatsApp cluster, family inbox, email draft | thin |
-| **Portal** | portal prepare, readback, staged approval, harness | thin |
+| **Timetable** | timetable_slots, disruption repair, XLSX | Day 8 |
+| **Sports/PE** | houses, categories, entries, clearance-checked team sheets | Day 8 |
+| **Clinic** | timeline, patterns, follow-ups, medication check | Day 5 |
+| **Grading** | queue, submission summary, rubric gaps, analytics | Day 7 |
+| **Comms** | WhatsApp cluster, family inbox, email draft | Day 15 |
+| **Portal** | portal prepare, readback, staged approval, harness | Day 7 |
 
 All subagents are in-process classes over `AgentRuntime` with filtered tools,
 permission intersection, max 4 steps and a deadline. They cannot call each
@@ -652,171 +656,105 @@ web/e2e/plugin.spec.ts
 
 ---
 
-## 12. Two-week production slice
+## 12. Twenty-five working days (16 Nov – 18 Dec 2026)
 
-**10 working days. Parallel tracks. Cut line at end of Day 9.**
+**25 working days. 20 Dec cut line retained. 7 Jan hard freeze retained.**
+Higher velocity than the original 10-day estimate is why scope expands
+(Teams, meetings, voice, integration) rather than the date moving.
 
-> The addendum `ALAN-SOVEREIGN-CONNECTORS-VOICE.md` §6 revises Day 1, Day 2 and
-> Day 7 to include the connector layer and push-to-talk voice. Read both
-> sections together; the addendum is normative for those days.
+### Phase A — Foundation (Days 1–4)
 
-### Day 1 — Lock and scaffold
+| Day | Work | Gate |
+|---|---|---|
+| 1 | Schema, permissions, artifact spike, plugin shell, connector/voice seams, tool manifest | **DONE** — `evidence/alan/day1-gate.json`; 277 pytest, 14/14 live |
+| 2 | Chat spine (threads, messages, SSE, cancel), evidence contract (citation pills or `NO_EVIDENCE`), Overview API | A roster question answers with citations or refuses; no ungrounded number |
+| 3 | M1 rejection/outbox reconciler; M4 artifact service v1 (template loader, validation) | Reject with a note → memory chip → re-stage in <3 s; four formats reopen |
+| 4 | M2 proactive worker v1: `agent_schedules`, 06:30 GST morning brief, Overview cards | Zero typing; every number maps to a row; works offline |
 
-- Freeze this plan; branch `alan-v1`.
-- Add schema: chat, memory, artifacts, templates, timetable, sports, schedules,
-  `connector_accounts`, `connector_events`, `voice_sessions`.
-- Add `chat`/`front_office`/`timetable.generate`/`sports` permissions.
-- Add `AlanConnector` protocol + Gmail/WhatsApp/Calendar stubs; LiveKit/Pipecat
-  push-to-talk spike.
-- Scaffold `/plugin` and `/chat` shells; design tokens.
-- Add artifact libs and one DOCX/XLSX/PPTX/PDF spike.
-- Write `PPT-TEMPLATE.md`, `DOC-TEMPLATE.md`, `XLSX-TEMPLATE.md`,
-  `PDF-TEMPLATE.md`.
-- Tool registry parity manifest.
+### Phase B — Domain depth (Days 5–9)
 
-**Gate:** all four files open; plugin shell renders; no test regressions.
+| Day | Work | Gate |
+|---|---|---|
+| 5 | M3 welfare convergence + M5 data-health breaker | Seeded case cites policy, cancels truancy, leaks no diagnosis; 0/28 register blocks one section only |
+| 6 | Attendance outreach in Alan + M10 family anti-fatigue shield | 18 raw alerts → 1 digest; parent payload scrubbed and curfew-held |
+| 7 | Grading moderation in chat + M8 portal co-sign card | Publish stays two-key; snapshot drift → `REFUSED: PORTAL_SCHEMA_MISMATCH` |
+| 8 | M7 timetable disruption repair + M9 sports clearance | Statutory minutes 100%; squad blocks an uncleared and a non-consented student |
+| 9 | SEN binder + inspection evidence pack (DOCX/XLSX/PDF) | Binder opens; every number matches a source row; audit ids in the footer |
 
-### Day 2 — Chat spine + Overview API
+### Phase C — Teacher Studio + artifacts (Days 10–13)
 
-- Threads/messages/SSE/cancel; one active run.
-- Concierge skeleton + deterministic router.
-- Gmail read/search/draft, WhatsApp inbound summary/draft, Calendar read;
-  connector health + inbox tile; no sends.
-- Overview API: work, approvals, files, ROI, infographics, brief.
-- Infographic components (SVG bar/sparkline/donut).
-- Memory v1: user prefs, chips, delete.
-- Plugin host session stub (`/plugin/session`).
+| Day | Work | Gate |
+|---|---|---|
+| 10 | Teacher Studio v1: lesson plan → PPTX (template), rubric DOCX/XLSX, worksheet | 12–14 slide deck follows `PPT-TEMPLATE.md`; rubric opens |
+| 11 | Template management: sample upload, validation (no macros/links, size cap), version, spec hash | Activate + rollback; an invalid upload is refused by name |
+| 12 | Document packs from chat for every service | Any service can produce its DOCX/XLSX/PDF pack from rows |
+| 13 | M6 Arabic staff mode: RTL, bilingual clause captions, Arabic intents | Full RTL walkthrough; English default; no layout break at 1280×800 |
 
-**Gate:** ask a roster question in Alan; Overview shows live work.
+### Phase D — Channels + integration (Days 14–18)
 
-### Day 3 — Artifacts + SEN binder
+| Day | Work | Gate |
+|---|---|---|
+| 14 | Composio per-person Gmail + Calendar: connect/revoke UI, connector health tile, inbox card | Each staff member connects their own account; a teacher's mail is not school-wide |
+| 15 | WhatsApp Business in Alan: inbound summary, template draft, approved send, receipts | Drafts only; send via approval; curfew and consent enforced |
+| 16 | Teams via Composio: channel/chat read, @mention polling, reply draft, meeting brief | Reply is a draft; tenant consent recorded; no Azure app built by us |
+| 17 | Teams meeting assistant: decision + spike (media bot vs hosted meeting-bot vs notes-only) | One meeting yields notes + actions, or a recorded `BLOCKED` with the exact dependency |
+| 18 | Host integration: iframe launch for iSAMS/PowerSchool/Gibbon + extension fallback + role map | Plugin runs inside a mock host; role comes from the signed token; source stays closed |
 
-- Artifact service: DOCX/XLSX/PPTX/PDF; template loader; validation.
-- SEN binder one student + Grade 9 index.
-- Artifact card UI; evidence footer; download.
-- Worklog/ROI card; `roi_model` units for new workflows.
-- Morning Brief v1.
+### Phase E — Voice (Days 19–21)
 
-**Gate:** real SEN DOCX/XLSX/PDF; brief card; no writes.
+| Day | Work | Gate |
+|---|---|---|
+| 19 | Push-to-talk streaming STT/TTS (LiveKit/Pipecat, self-hosted), transcript in chat | One voice round-trip; text fallback always available |
+| 20 | Hands-free/wake word + call assist (listen + suggest; no recording by default) | Consent screen, visible indicator, no voice approval path |
+| 21 | Voice polish: barge-in, mute, Arabic, offline fallback | Voice degrades gracefully offline; transcript PII redacted |
 
-### Day 4 — Teacher Studio + templates
+### Phase F — Hardening + freeze (Days 22–25)
 
-- Lesson plan → PPTX; rubric DOCX/XLSX; worksheet.
-- `PPT-TEMPLATE.md` + sample upload settings.
-- Template versioning and `spec_hash`.
-- Artifact preview (page/slide counts).
+| Day | Work | Gate |
+|---|---|---|
+| 22 | Adversarial: cross-tenant body spoof, curfew bypass, batch force, medication override, prompt injection, file paths | Zero high/medium findings |
+| 23 | Role/privacy matrix, memory governance, retention, connector revocation | Front office cannot see fees/clinic detail; revoke is effective |
+| 24 | Demo seed, runbook, evidence pack, performance | 20 golden prompts ≥95% correct workflow, 0 ungrounded numbers |
+| 25 | Freeze: full regression, tag `v2.0-alan`, handover | All acceptance green; no feature after this day |
 
-**Gate:** 10–14 slide lesson deck follows the md spec; rubric opens.
+**If a day's gate fails:** stop feature work, fix the gate, do not start the
+next day. Cut from the end of Phase C before cutting Phase B or D.
 
-### Day 5 — Timetable + sports + roles
+## 13. What ships in 25 days
 
-- `timetable_slots`; draft generator; conflict XLSX/PDF.
-- Timetable permission gate (headmaster/principal/VP/admin).
-- Sports tables + team sheet XLSX/PDF; PE role.
-- Host role map; `vice_principal`, `headmaster`, `front_office`, `pe_teacher`.
-- Front-office route and least-privilege checks.
+### Ships
 
-**Gate:** teacher cannot generate timetable; VP can; PE team sheet opens.
+- Plugin shell with Overview + Alan chat + Workbench, embedded in the school's system.
+- Proactive worker: 06:30 GST morning brief, event briefs, weekly ROI, work-done infographics.
+- Every existing Alchemist service as a native tool (attendance, clinic, grading, SEN, substitutes, portal, comms, approvals/audit, timetable, sports, ROI).
+- Concierge + bounded subagents with evidence, refusal and a work summary.
+- Artifacts: DOCX/XLSX/PPTX/PDF, template specs + sample upload, validation, previews.
+- Teacher Studio: lesson deck, rubric, worksheet.
+- SEN binder (student + grade index), inspection evidence pack.
+- Timetable disruption repair with statutory-minute protection; sports team sheets with clearance.
+- Composio per-person connectors: **Gmail** read/draft/send-via-approval, **Calendar** read, **WhatsApp Business** inbound summary + approved templates, **Teams** channel/chat read, @mention polling, reply drafts, meeting briefs.
+- **Teams meeting assistant** — join path chosen on Day 17 (media bot, hosted meeting-bot, or notes-only with a recorded decision).
+- Push-to-talk, hands-free and **call assist** voice with streaming STT/TTS and transcript.
+- Memory (language, tone, format), role matrix, host session bridge.
+- Closed-source integration: iframe + signed launch, extension fallback, native module/LTI where available.
 
-### Day 6 — All services wired
+### Later (post-freeze, only if green)
 
-- Clinic, Grading, Comms, Portal, DataAnalyst, Compliance subagents.
-- Tool parity test: every service has a native tool.
-- Parallel dispatch + synthesis.
-- Approval cards for proposals.
-- Work summary from trace.
-- Morning Brief full.
-
-**Gate:** every service has at least one chat workflow; no orphan service.
-
-### Day 7 — Plugin host + harness
-
-- Embedded iframe launch + postMessage resize/close.
-- Extension content script/host bridge spike.
-- Host role introspection / OIDC adapter.
-- Browser harness abstraction: Playwright/Stagehand, manual Live View, host
-  bridge, mock.
-- 1Password broker optional; manual login path.
-- Portal prepare card.
-
-**Gate:** plugin runs inside a mock host iframe; role comes from signed token;
-portal prepare works without submit.
-
-### Day 8 — UI polish + RTL + offline
-
-- Overview/Alan visual pass; calm typography/spacing.
-- RTL/Arabic; reduced motion; keyboard.
-- Artifact/approval/evidence drawers.
-- Offline `MSOE_LLM_EXTERNAL=off` deterministic path.
-- Performance: first event <1s, p95 turn <30s.
-
-**Gate:** founder walkthrough on 1440×900 and iPad; all must workflows green.
-
-### Day 9 — Hardening + cut line
-
-- PII/cross-tenant/prompt-injection/file-path/memory tests.
-- Artifact validity; template upload security.
-- Budgets, cancellation, stale data, error states.
-- Full regression: `make test`, `make test-full`, all E2Es.
-- **Cut line:** hide any non-green thin subagent behind a flag.
-
-**Gate:** zero unapproved writes, zero cross-tenant, zero secret/PII leaks.
-
-### Day 10 — Evidence + demo + freeze
-
-- Evidence: chat transcript, overview screenshot, infographics, SEN binder,
-  lesson PPTX, timetable XLSX, team sheet XLSX, ROI PDF.
-- Docs: `docs/alan.md`, `docs/alan-plugin.md`,
-  `docs/alan-runbook.md`, `docs/compliance/ALAN-DATA-NOTE.md`.
-- Update README, architecture, QA, submission, proof book, ledger.
-- Demo video and stage runthrough.
-- Tag `v2.0-alan`.
-
-**Gate:** all acceptance commands green; no feature after this day.
-
----
-
-## 13. What ships in the 2-week slice
-
-### Must
-
-- Plugin shell with Overview + Alan chat + Workbench.
-- Dashboard work-done, proactive brief, infographics, approvals, files, ROI.
-- Concierge + all native tools (thin depth for some).
-- SEN binder (student + grade) DOCX/XLSX/PDF.
-- Morning Brief DOCX/PDF + in-chat cards.
-- Teacher Studio PPTX/DOCX/XLSX; PPT-TEMPLATE.md + sample upload.
-- Timetable draft with role gate XLSX/PDF.
-- Sports team sheets XLSX/PDF.
-- Clinic/Grading/Comms/Portal workflows.
-- Memory (language, tone, format, workflow).
-- Host session/role bridge.
-- Connectors: Gmail read/draft, WhatsApp inbound summary/draft, Calendar read.
-- Push-to-talk voice with streaming STT/TTS and transcript.
-- Four formats.
-- Tests + evidence.
-
-### Thin
-
-- Timetable generator (draft only).
-- Sports (team sheets only).
-- Portal (prepare + approval; no live submit in demo).
-- Comms (summary + draft; no send).
-- Hands-free/wake-word voice; call-assist/whisper mode.
-- Microsoft 365/Teams/Drive; Gmail/WhatsApp send via approval.
-- Artifact previews.
-
-### Not in the slice
-
-- Certificates/fixtures/brackets.
-- Full timetable optimisation.
+- Teams real-time media bot, if Day 17 does not prove it.
+- Inbound telephony / phone line.
+- Always-on recording or wake word by default.
 - Autonomous external sends.
-- Inbound phone/telephony; always-on recording; voice-only approvals.
-- Mobile native app.
-- Multi-school switch inside a thread.
-- Full PDF fidelity from DOCX; PDF is generated from structured data.
+- Full timetable optimisation.
+- Multi-school switch inside one thread.
+- Microsoft 365 mail/Drive beyond what Composio exposes.
 
----
+### Not planned
+
+- Certificates, fixtures or brackets.
+- Arbitrary shell or code execution.
+- Voice-only approvals; voice biometrics or emotion inference.
+- 764-plugin parity or a generic plugin catalogue.
+- Forking a school's SIS, or shipping our source to the host.
 
 ## 14. Acceptance
 
@@ -829,6 +767,8 @@ make e2e-alan
 make e2e-clinic
 make e2e-grading
 make e2e-sinker
+python3 -m pytest -q test_alan_*.py
+python3 scripts/alan_connector_connect.py --status
 ```
 
 Metrics:
@@ -843,6 +783,9 @@ Metrics:
 - 0 unapproved writes; 0 cross-tenant; 0 PII in logs.
 - Plugin loads in iframe; host role comes from signed session.
 - Offline deterministic path green.
+- Each staff member connects their own Gmail/Calendar; no school-wide mailbox read.
+- Teams reply is a draft; meeting notes are evidence-backed; no live send.
+- Call assist produces suggestions and never an approval.
 - Existing release gate green.
 
 Evidence:
@@ -864,7 +807,7 @@ Evidence:
 
 | Risk | Control |
 |---|---|
-| 2-week scope | Must/thin/cut; cut line Day 9; no new features Day 10. |
+| 25-day scope | Phases and gates; cut from the end of Phase C first; no new features Day 25. |
 | Plugin integration delays | Iframe + signed launch is the must; extension/native module is a fallback. |
 | Role mapping wrong | Signed host token; role map; `role_source` audit; unmapped role = least privilege. |
 | LLM hallucination | Native tools + evidence + austere narrator + validator; no raw SQL. |
@@ -912,9 +855,10 @@ of Education policies.”
 
 ---
 
-## 17. No open product questions
+## 17. Open inputs (25-day plan)
 
-The only inputs needed on Day 1:
+Questions 1–7 were the Day 1 inputs and are resolved or fixture-backed. With the
+extended timeline, the remaining inputs are:
 
 1. One school system for the plugin demo (Gibbon is already the reference).
 2. Its role names for the role map.
