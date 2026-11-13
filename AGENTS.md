@@ -33,14 +33,13 @@ Read → explain → propose → human approves → replay-safe outbox → audit
 
 ## Current state
 
-- Branch: `grading-v1`, with uncommitted work. **Do not start Alan on a dirty
-  tree.** Close out/commit the current work first.
-- Alan branch: `alan-v1` (create only after `grading-v1` is verified/clean).
+- Branch: `alan-v1`, clean, cut from the closed `grading-v1` tree.
+- Alan Day 1 has **not** started. Entry point: `/alan-kickoff`.
 - Attendance Phase 3 is complete: scan, stage, batch approve, calendar,
   lateness, WhatsApp templates, delivery receipts, sibling consolidation.
 - `alan/` does not exist yet. Day 1 creates it.
-- Alan plans live in `scratch/ALAN-*.md` (gitignored); Day 1 moves the normative
-  copies to `docs/planning/alan/`.
+- Alan plans are normative in `docs/planning/alan/` (committed). The
+  founder's `scratch/ALAN-*.md` copies are local and non-normative.
 
 ## Agent routing
 

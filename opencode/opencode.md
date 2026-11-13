@@ -40,8 +40,8 @@ replay-safe outbox.
 
 | Item | State |
 |---|---|
-| Working branch | `grading-v1` (has uncommitted work; **not clean**) |
-| Alan branch | `alan-v1` — create only after `grading-v1` is verified and committed |
+| Working branch | `alan-v1` (clean; cut from the closed `grading-v1`) |
+| Alan branch | `alan-v1` — exists; Day 1 has not started |
 | API | FastAPI in `main.py` (large; ~5.6k lines) |
 | Database | PostgreSQL (`schema.sql`), Neo4j for the policy/risk graph |
 | Frontend | React 19 + TypeScript + Vite in `web/` |
@@ -53,7 +53,7 @@ replay-safe outbox.
 | Grading | GRADING-1 evidence-backed moderation + publish (`grading_engine.py`) |
 | Agent runtime | `agent/` — 19 read/propose tools, no write tool |
 | Alan package | `alan/` does **not exist yet**; Day 1 creates it |
-| Alan plans | Local-only in `scratch/ALAN-*.md` (gitignored) |
+| Alan plans | Normative in `docs/planning/alan/` |
 
 **Important:** before starting Alan, close out and commit the current
 `grading-v1` work. Do not branch `alan-v1` from a dirty tree. See §15.
@@ -294,15 +294,16 @@ Rules:
 
 ## 10. Alan — the next build
 
-Read the local Alan plan before starting Day 1:
+Read the normative Alan plan before starting Day 1:
 
-1. `scratch/ALAN-FINAL-PLAN.md`
-2. `scratch/ALAN-SOVEREIGN-CONNECTORS-VOICE.md`
-3. `scratch/ALAN-IMPLEMENTATION-KICKOFF-PROMPT.md`
-4. `scratch/ALAN-PLAN-REVIEW-PROMPT.md`
+1. `docs/planning/alan/README.md` — index, locked decisions, open inputs
+2. `docs/planning/alan/BASELINE.md` — recorded green baseline
+3. `docs/planning/alan/KICKOFF.md` — Day 1 instruction
+4. `docs/planning/alan/PLAN.md`
+5. `docs/planning/alan/CONNECTORS-VOICE.md` (wins on conflict)
+6. `docs/planning/alan/REVIEW-PROMPT.md`
 
-These are gitignored today. Day 1 moves the normative copies into
-`docs/planning/alan/`.
+Start with `/alan-kickoff`. Local `scratch/ALAN-*.md` copies are not normative.
 
 Alan Day 1 gate (from the kickoff):
 
@@ -475,23 +476,18 @@ curl -s http://127.0.0.1:8000/api/v1/sis/status \
 
 ## 15. Git, branches and release protocol
 
-### Before Alan
+### Before Alan (done in ALAN-0)
+
+The `grading-v1` work is committed and the tree is clean. `alan-v1` was created
+from it:
 
 ```bash
-git status
-git log --oneline -6
-# Resolve/commit the current grading-v1 work first.
-# Do not branch alan-v1 from a dirty tree.
+git status --porcelain      # empty
+git branch --show-current   # alan-v1
 ```
 
-When the tree is clean and verified:
-
-```bash
-git checkout grading-v1
-git checkout -b alan-v1
-```
-
-If `alan-v1` already exists, stop and report; never force-reset it.
+If `alan-v1` already exists, verify you are on it and that the tree is clean;
+never recreate or force-reset it.
 
 ### Commit small
 
@@ -574,7 +570,7 @@ A release commit requires:
 | First run | `docs/first-run.md`, `docs/STAGE-RUNBOOK.md` |
 | Agent trace | `docs/planning/agent-run-trace-spec.md` |
 | Attendance plan (local) | `scratch/ATTENDANCE-COMMS-STAGING-PLAN.md` |
-| Alan plan (local) | `scratch/ALAN-FINAL-PLAN.md` |
+| Alan plan | `docs/planning/alan/README.md` |
 
 ---
 
@@ -629,8 +625,8 @@ curl -s http://127.0.0.1:8000/health | python -m json.tool
 
 - `main.py` is large; prefer extracting a service module over adding more
   endpoint-local logic.
-- `scratch/` is local-only; the Alan plan must be moved into
-  `docs/planning/alan/` on Day 1.
+- `scratch/` is local-only; the Alan plan is already normative in
+  `docs/planning/alan/`.
 - The full test suite depends on the local stack; document environment
   failures separately from product failures.
 - WhatsApp template names must exist in Meta Business Manager before production

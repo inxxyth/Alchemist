@@ -29,7 +29,7 @@ opencode/
 │   ├── alan-verify.md
 │   ├── alan-handoff.md
 │   ├── alan-release.md
-│   └── alan-day1.md
+│   └── alan-kickoff.md
 ├── templates/                  # task brief, handoff, review, verification, release gate
 ├── sync-opencode.sh            # canonical → .opencode/
 └── check-opencode.sh           # frontmatter, JSON and drift checks
