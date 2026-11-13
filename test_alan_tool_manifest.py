@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -127,6 +128,28 @@ def test_validator_catches_a_missing_agent_tool(monkeypatch) -> None:
     reduced = {k: v for k, v in agent_tools.TOOLS.items() if k != "clinic.timeline"}
     problems = m.validate_manifest(agent_tools=reduced)
     assert any("clinic.timeline" in problem for problem in problems)
+
+
+def test_every_stage_action_exists_in_the_approval_path() -> None:
+    """An action name may only be promised if the code really stages it."""
+    sources = "\n".join(
+        Path(name).read_text(encoding="utf-8")
+        for name in (
+            "main.py",
+            "agent/tools.py",
+            "attendance_comms.py",
+            "family_inbox.py",
+            "clinic_service.py",
+            "grading_engine.py",
+        )
+    )
+    for action in m.STAGE_ACTIONS:
+        assert f'"{action}"' in sources, f"{action} is not staged anywhere in the code"
+
+
+def test_audit_detail_strings_are_not_stage_actions() -> None:
+    assert "PUBLISH_STAGED" not in m.STAGE_ACTIONS
+    assert "UPDATE_SCHEDULE" not in m.STAGE_ACTIONS
 
 
 def test_summary_reports_the_shape() -> None:

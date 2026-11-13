@@ -10,8 +10,11 @@ parent or staff record is read, rendered or stored.
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,8 +25,28 @@ from alan import artifact_service, constants  # noqa: E402
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--now",
+        default=os.environ.get("MSOE_ALAN_SPIKE_NOW", "2026-11-13T06:30:00+00:00"),
+        help="Fixed render timestamp (ISO 8601). Defaults to the Day 1 date so "
+             "the evidence filenames stay stable across runs.",
+    )
+    args = parser.parse_args()
+    now = datetime.fromisoformat(args.now)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+
     out = ROOT / constants.EVIDENCE_ROOT / "spike"
-    report = artifact_service.spike(out)
+    out.mkdir(parents=True, exist_ok=True)
+    # Remove the bundle this script previously generated, so a re-run cannot
+    # leave two generations of evidence side by side. These are our own
+    # synthetic renders, never school data.
+    for extension in ("docx", "xlsx", "pptx", "pdf"):
+        for stale in out.glob(f"*.{extension}"):
+            stale.unlink()
+
+    report = artifact_service.spike(out, now)
     # Store repo-relative paths: the evidence bundle must be portable and must
     # not leak a workstation path into a committed artifact.
     for artifact in report["artifacts"]:

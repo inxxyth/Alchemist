@@ -10,8 +10,10 @@ Design rules carried from PLAN.md §6:
 
 - render from structured data, not free-form HTML;
 - every file carries a footer with school, run id, as-of and confidentiality;
-- the template spec is hashed into ``spec_hash`` so a rendered file can be tied
-  back to the exact contract that produced it;
+- the template spec is hashed into ``spec_hash`` so a file records *which*
+  contract was in force at render time.  The Day 1 renderers are fixed-layout
+  and do not parse the markdown; the loader that reads the spec arrives with the
+  full artifact service on Day 3;
 - validation is a reopen, never a trust-me flag;
 - caps: 25 MB, 60 pages, 40 slides.
 
@@ -149,10 +151,15 @@ def _slug(text: str, limit: int = 40) -> str:
     return (cleaned or "artifact")[:limit].strip("-") or "artifact"
 
 
-def _filename(request: ArtifactRequest, now: datetime) -> str:
+def _filename(request: ArtifactRequest, now: datetime, kind: str) -> str:
+    """Build the filename from the renderer's own kind, never request.kind.
+
+    A caller cannot choose the extension or inject a path segment: ``kind`` is
+    the literal the renderer was invoked with and ``_slug`` strips separators.
+    """
     stamp = now.strftime("%Y%m%d-%H%M")
     short_run = _slug(request.run_id, 12).replace("-", "")[:8] or "spike"
-    ext = request.kind.lower()
+    ext = kind.lower()
     return f"{ext}-{_slug(request.title)}-{stamp}-{short_run}.{ext}"
 
 
@@ -194,31 +201,41 @@ def _result(
     path: Path,
     request: ArtifactRequest,
     spec_hash: str,
+    kind: str,
     *,
     pages: int = 0,
     slides: int = 0,
     sheets: int = 0,
 ) -> ArtifactResult:
     size = path.stat().st_size
+
+    def over_cap(reason: str) -> "ArtifactError":
+        # Do not leave an over-cap file behind: this is our own just-rendered
+        # temporary artifact, never school data.
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return ArtifactError(f"{path.name}: {reason}")
+
     if size > constants.ARTIFACT_MAX_BYTES:
-        raise ArtifactError(
-            f"{path.name} is {size} bytes, over the "
-            f"{constants.ARTIFACT_MAX_BYTES} byte cap"
+        raise over_cap(
+            f"{size} bytes is over the {constants.ARTIFACT_MAX_BYTES} byte cap"
         )
     if pages > constants.ARTIFACT_MAX_PAGES:
-        raise ArtifactError(f"{path.name} has {pages} pages, over the cap")
+        raise over_cap(f"{pages} pages is over the {constants.ARTIFACT_MAX_PAGES} page cap")
     if slides > constants.ARTIFACT_MAX_SLIDES:
-        raise ArtifactError(f"{path.name} has {slides} slides, over the cap")
+        raise over_cap(f"{slides} slides is over the {constants.ARTIFACT_MAX_SLIDES} slide cap")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if path.suffix.lower() == ".pdf":
         has_macros, has_external_links = False, b"/URI" in path.read_bytes()
     else:
         has_macros, has_external_links = _package_flags(path)
     return ArtifactResult(
-        kind=request.kind.upper(),
+        kind=kind,
         filename=path.name,
         path=str(path),
-        mime_type=constants.ARTIFACT_MIME[request.kind.upper()],
+        mime_type=constants.ARTIFACT_MIME[kind],
         bytes=size,
         sha256=digest,
         spec_hash=spec_hash,
@@ -245,7 +262,7 @@ def render_docx(request: ArtifactRequest, out_dir: str | Path,
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / _filename(request, now)
+    path = out / _filename(request, now, "DOCX")
 
     document = Document()
     for section in document.sections:
@@ -302,7 +319,7 @@ def render_docx(request: ArtifactRequest, out_dir: str | Path,
     footer.paragraphs[0].text = _footer(request)
 
     document.save(path)
-    return _result(path, request, spec_hash)
+    return _result(path, request, spec_hash, "DOCX")
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +337,7 @@ def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / _filename(request, now)
+    path = out / _filename(request, now, "XLSX")
 
     headers = list(request.headers) or ["Key", "Value", "Source"]
     rows = [list(map(str, row)) for row in request.rows]
@@ -359,7 +376,7 @@ def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
     evidence.column_dimensions["B"].width = 60
 
     workbook.save(path)
-    return _result(path, request, spec_hash, sheets=len(workbook.sheetnames))
+    return _result(path, request, spec_hash, "XLSX", sheets=len(workbook.sheetnames))
 
 
 # ---------------------------------------------------------------------------
@@ -369,7 +386,12 @@ def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
 
 def _deck_slides(request: ArtifactRequest) -> list[tuple[str, tuple[str, ...]]]:
     if request.slides:
-        return list(request.slides)[:DECK_MAX_SLIDES]
+        if len(request.slides) > DECK_MAX_SLIDES:
+            raise ArtifactError(
+                f"deck has {len(request.slides)} slides, over the "
+                f"{DECK_MAX_SLIDES} slide cap"
+            )
+        return list(request.slides)
     bullets: tuple[str, ...] = request.summary or (NO_EVIDENCE,)
     deck: list[tuple[str, tuple[str, ...]]] = []
     for heading in DECK_ORDER:
@@ -395,7 +417,7 @@ def render_pptx(request: ArtifactRequest, out_dir: str | Path,
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / _filename(request, now)
+    path = out / _filename(request, now, "PPTX")
 
     deck = _deck_slides(request)
     if len(deck) > DECK_MAX_SLIDES:
@@ -435,7 +457,7 @@ def render_pptx(request: ArtifactRequest, out_dir: str | Path,
         footer_paragraph.font.color.rgb = ink
 
     presentation.save(path)
-    return _result(path, request, spec_hash, slides=len(deck))
+    return _result(path, request, spec_hash, "PPTX", slides=len(deck))
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +474,7 @@ def render_pdf(request: ArtifactRequest, out_dir: str | Path,
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / _filename(request, now)
+    path = out / _filename(request, now, "PDF")
 
     width, height = A4
     margin = 56.0
@@ -525,7 +547,7 @@ def render_pdf(request: ArtifactRequest, out_dir: str | Path,
 
     pdf.save()
     pages = state["pages"]
-    return _result(path, request, spec_hash, pages=pages)
+    return _result(path, request, spec_hash, "PDF", pages=pages)
 
 
 RENDERERS = {
@@ -620,6 +642,14 @@ def validate(path: str | Path, kind: str | None = None) -> dict[str, Any]:
         report["has_external_links"] = has_external_links
     report["bytes"] = target.stat().st_size
     report["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+
+    # A validated file must also respect the caps; reopening is not enough.
+    if report["bytes"] > constants.ARTIFACT_MAX_BYTES:
+        raise ArtifactError(f"{target.name} is over the byte cap")
+    if report.get("pages", 0) > constants.ARTIFACT_MAX_PAGES:
+        raise ArtifactError(f"{target.name} is over the page cap")
+    if report.get("slides", 0) > constants.ARTIFACT_MAX_SLIDES:
+        raise ArtifactError(f"{target.name} is over the slide cap")
     return report
 
 

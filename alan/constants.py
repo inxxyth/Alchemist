@@ -53,10 +53,15 @@ EVENT_ARTIFACT = "artifact_event"
 EVENT_MEMORY = "memory_event"
 
 # The names must be registered in ``audit_log.EVENT_TYPES`` or ``record()``
-# refuses the row; the assertion keeps the two modules honest at import time.
-assert EVENT_CHAT in audit_log.EVENT_TYPES
-assert EVENT_ARTIFACT in audit_log.EVENT_TYPES
-assert EVENT_MEMORY in audit_log.EVENT_TYPES
+# refuses the row.  This is an explicit check, not an ``assert``: assertions
+# disappear under ``python -O`` and a silently unregistered event would only
+# surface as a swallowed audit failure at runtime.
+for _event_name in (EVENT_CHAT, EVENT_ARTIFACT, EVENT_MEMORY):
+    if _event_name not in audit_log.EVENT_TYPES:
+        raise RuntimeError(
+            f"audit event {_event_name!r} is not registered in audit_log.EVENT_TYPES"
+        )
+del _event_name
 
 # --- chat ------------------------------------------------------------------
 THREAD_STATUSES: tuple[str, ...] = ("ACTIVE", "ARCHIVED", "CLOSED")

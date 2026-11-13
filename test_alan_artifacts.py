@@ -122,6 +122,27 @@ def test_filenames_are_deterministic_and_typed(tmp_path: Path) -> None:
     assert first.filename.startswith("docx-")
 
 
+def test_oversized_deck_is_refused_and_leaves_no_file(tmp_path: Path) -> None:
+    request = artifact_service.ArtifactRequest(
+        kind="PPTX",
+        title="Synthetic oversized deck",
+        slides=tuple((f"Slide {index}", ("Synthetic bullet",)) for index in range(41)),
+    )
+    with pytest.raises(artifact_service.ArtifactError):
+        artifact_service.render_pptx(request, tmp_path, FIXED_NOW)
+    assert list(tmp_path.glob("*.pptx")) == []
+
+
+def test_direct_renderer_ignores_a_hostile_request_kind(tmp_path: Path) -> None:
+    hostile = artifact_service.ArtifactRequest(kind="../../evil", title="Synthetic path test")
+    result = artifact_service.render_docx(hostile, tmp_path, FIXED_NOW)
+    path = Path(result.path)
+    assert path.parent == tmp_path
+    assert path.name.endswith(".docx")
+    assert ".." not in path.name
+    assert "/" not in path.name
+
+
 def test_spike_requests_contain_no_pii() -> None:
     """A spike payload must never look like a real record."""
     forbidden = re.compile(

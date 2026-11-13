@@ -31,19 +31,22 @@ import auth_gibbon
 
 TOOL_EFFECTS: tuple[str, ...] = ("read", "propose")
 
-# Actions the existing approval/outbox path already understands.  A propose
-# tool may only stage one of these; inventing a new action name is a review
-# event, not a typo.
+# Actions the existing approval/outbox path really stages.  Every value here is
+# a literal passed to ``approval_store.stage(...)`` (or a module constant whose
+# value is); ``test_alan_tool_manifest.py`` greps the repository to prove it, so
+# an invented action cannot survive.  Audit-detail strings such as
+# ``PUBLISH_STAGED`` are deliberately absent: they are not staged actions.
 STAGE_ACTIONS: frozenset[str] = frozenset({
     "SEND_PARENT_NOTIFICATION",
     "SEND_FAMILY_DIGEST",
     "UPDATE_ATTENDANCE_EXCUSED",
     "SYNC_ATTENDANCE",
     "PUBLISH_GRADING_RESULT",
-    "PUBLISH_STAGED",
+    "REVIEW_GRADE_ANOMALY",
     "SYNC_SEN_TO_ESIS_PASS",
     "SYNC_VERIFIED_GRADES",
-    "UPDATE_SCHEDULE",
+    "CLINIC_ADMINISTER_MEDICATION",
+    "APPLY_CLINIC_ATTENDANCE_EFFECT",
 })
 
 # The evidence vocabulary.  A tool may only promise keys that a caller can
@@ -172,7 +175,7 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("substitute.rank", "substitutes", "Rank internal cover candidates.", "substitutes", implemented=True),
     _read("leave.request", "substitutes", "Read a leave request and its constraints.", "substitutes"),
     _propose("cover.assign", "substitutes", "Stage a cover assignment for approval.", "substitutes",
-             pending_day="Day 6", stage_action="UPDATE_SCHEDULE"),
+             pending_day="Day 6"),
 
     # --- executive ---------------------------------------------------------
     _read("executive.ask", "executive", "Grounded leadership answer or refusal.", "executive"),
@@ -236,7 +239,7 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("timetable.self", "timetable", "The caller's own periods only.", "timetable.self"),
     _read("timetable.conflicts", "timetable", "Clashes and statutory-minute gaps.", "timetable.generate"),
     _propose("timetable.generate", "timetable", "Stage a disruption-repair draft.", "timetable.generate",
-             pending_day="Day 6", stage_action="UPDATE_SCHEDULE",
+             pending_day="Day 6",
              evidence=("source", "as_of", "row_count", "action_id")),
 
     # --- sports ------------------------------------------------------------
@@ -244,7 +247,7 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("sports.categories", "sports", "Age and gender categories.", "sports"),
     _read("sports.entries", "sports", "Entries with clearance state.", "sports"),
     _propose("sports.team_sheet", "sports", "Stage a clearance-checked team sheet.", "sports",
-             pending_day="Day 7", stage_action="PUBLISH_STAGED",
+             pending_day="Day 7",
              evidence=("source", "as_of", "row_count", "action_id")),
 
     # --- connectors --------------------------------------------------------

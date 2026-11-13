@@ -90,6 +90,46 @@ def test_fixture_tenant_mismatch_is_refused(tmp_path: Path) -> None:
         gmail.read("default", connectors.ConnectorQuery())
 
 
+def test_school_id_cannot_traverse_a_path() -> None:
+    gmail = connectors.GmailConnector(FIXTURE_ROOT)
+    for hostile in ("../secrets", "..", "a/b", "default.json", "x" * 65, ""):
+        with pytest.raises(connectors.ConnectorError):
+            gmail.read(hostile, connectors.ConnectorQuery())
+        with pytest.raises(connectors.ConnectorError):
+            gmail.health(hostile)
+
+
+def test_read_scrubs_pii_even_when_the_fixture_claims_otherwise(tmp_path: Path) -> None:
+    target = tmp_path / "gmail"
+    target.mkdir()
+    (target / "default.json").write_text(
+        json.dumps(
+            {
+                "connector": "gmail",
+                "school_id": "default",
+                "items": [
+                    {
+                        "external_id": "msg-x",
+                        "summary": "Write to parent@example.test or +971501234567.",
+                        "occurred_at": "2026-11-13T09:00:00+04:00",
+                        "labels": ["inbox"],
+                        "pii_scrubbed": False,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = connectors.GmailConnector(tmp_path).read("default", connectors.ConnectorQuery())
+    summary = result.items[0].summary
+    assert "parent@example.test" not in summary
+    assert "+971501234567" not in summary
+    assert "[REDACTED_EMAIL]" in summary
+    assert "[REDACTED_PHONE]" in summary
+    assert result.items[0].pii_scrubbed is True
+    assert result.evidence["pii_redactions"] >= 2
+
+
 def test_health_reports_blocked_without_a_credential() -> None:
     health = connectors.GmailConnector(FIXTURE_ROOT).health("default")
     assert health["status"] == "FIXTURE"
@@ -154,6 +194,36 @@ def test_whatsapp_webhook_normalises_a_verified_message(monkeypatch) -> None:
     assert event.payload["pii_scrubbed"] is True
     # The sender number is never part of the normalised event.
     assert "from" not in event.payload
+
+
+def test_whatsapp_webhook_without_a_signature_is_refused(monkeypatch) -> None:
+    monkeypatch.setenv("MSOE_WHATSAPP_APP_SECRET", "synthetic-test-secret-value")
+    body, _ = _signed_whatsapp_body("synthetic-test-secret-value")
+    connector = connectors.WhatsAppConnector(FIXTURE_ROOT)
+    with pytest.raises(connectors.ConnectorError):
+        connector.handle_webhook("default", {"body": body})
+    with pytest.raises(connectors.ConnectorError):
+        connector.handle_webhook("default", {"body": body, "signature": ""})
+
+
+def test_whatsapp_webhook_rejects_a_pre_parsed_body(monkeypatch) -> None:
+    secret = "synthetic-test-secret-value"
+    monkeypatch.setenv("MSOE_WHATSAPP_APP_SECRET", secret)
+    body, signature = _signed_whatsapp_body(secret)
+    connector = connectors.WhatsAppConnector(FIXTURE_ROOT)
+    # A parsed mapping cannot be verified over the exact bytes, so it is refused
+    # rather than re-serialised into something that might verify by accident.
+    with pytest.raises(connectors.ConnectorError):
+        connector.handle_webhook(
+            "default", {"body": json.loads(body), "signature": signature}
+        )
+
+
+def test_non_ascii_signature_returns_false_not_a_crash() -> None:
+    body, _ = _signed_whatsapp_body("synthetic-test-secret-value")
+    assert connectors.verify_whatsapp_signature(
+        body, "sha256=" + "é" * 64, app_secret="synthetic-test-secret-value"
+    ) is False
 
 
 def test_whatsapp_webhook_rejects_a_bad_signature(monkeypatch) -> None:

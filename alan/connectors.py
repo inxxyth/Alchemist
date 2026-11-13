@@ -25,10 +25,13 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Optional, Protocol, Sequence
+
+import pii_guard
 
 from . import constants
 
@@ -55,6 +58,20 @@ class ConnectorNotConfigured(ConnectorError):
 
 class ConnectorApprovalRequired(ConnectorError):
     """A send was attempted without the human approval identifier."""
+
+
+# A school id is used as a filename segment. Only this shape may reach a path,
+# so `../` traversal is refused before any filesystem call.
+_SCHOOL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def safe_school_id(school_id: str) -> str:
+    text = str(school_id or "")
+    if not _SCHOOL_ID_RE.match(text):
+        raise ConnectorError(
+            "school_id must match ^[A-Za-z0-9_-]{1,64}$ before it reaches a path"
+        )
+    return text
 
 
 @dataclass(frozen=True)
@@ -161,7 +178,7 @@ def _now() -> str:
 
 
 def _fixture_path(connector: str, school_id: str) -> Path:
-    return FIXTURE_DIR / connector / f"{school_id}.json"
+    return FIXTURE_DIR / connector / f"{safe_school_id(school_id)}.json"
 
 
 def load_fixture(connector: str, school_id: str) -> dict[str, Any]:
@@ -195,8 +212,9 @@ class FixtureConnector:
 
     # -- health -------------------------------------------------------------
     def health(self, school_id: str) -> dict[str, Any]:
+        safe_school_id(school_id)
         configured = bool(os.environ.get(self.env_name)) if self.env_name else False
-        fixture = self._fixture_dir / self.id / f"{school_id}.json"
+        fixture = self._fixture_dir / self.id / f"{safe_school_id(school_id)}.json"
         return {
             "connector": self.id,
             "school_id": school_id,
@@ -214,16 +232,21 @@ class FixtureConnector:
     # -- read ---------------------------------------------------------------
     def read(self, school_id: str, query: ConnectorQuery) -> ConnectorResult:
         payload = self._load(school_id)
-        items = [
-            ConnectorItem(
-                external_id=str(entry["external_id"]),
-                summary=str(entry["summary"]),
-                occurred_at=str(entry["occurred_at"]),
-                labels=tuple(entry.get("labels") or ()),
-                pii_scrubbed=bool(entry.get("pii_scrubbed", True)),
+        items = []
+        redactions = 0
+        for entry in payload.get("items", []):
+            summary, count = pii_guard.redact_free_text(str(entry["summary"]))
+            redactions += count
+            items.append(
+                ConnectorItem(
+                    external_id=str(entry["external_id"]),
+                    summary=summary,
+                    occurred_at=str(entry["occurred_at"]),
+                    labels=tuple(entry.get("labels") or ()),
+                    # Derived from the scrub above, never read from the file.
+                    pii_scrubbed=True,
+                )
             )
-            for entry in payload.get("items", [])
-        ]
         needle = query.query.strip().lower()
         if needle:
             items = [
@@ -239,8 +262,8 @@ class FixtureConnector:
             fetched_at=_now(),
             source="fixture",
             evidence={
-                "fixture": str(self._fixture_dir / self.id / f"{school_id}.json"),
                 "row_count": len(items),
+                "pii_redactions": redactions,
                 "query_digest": hashlib.sha256(
                     json.dumps({"q": query.query, "labels": list(query.labels)},
                                sort_keys=True).encode("utf-8")
@@ -286,7 +309,7 @@ class FixtureConnector:
 
     # -- internals ----------------------------------------------------------
     def _load(self, school_id: str) -> dict[str, Any]:
-        path = self._fixture_dir / self.id / f"{school_id}.json"
+        path = self._fixture_dir / self.id / f"{safe_school_id(school_id)}.json"
         if not path.is_file():
             raise ConnectorNotConfigured(self.id, self.env_name)
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -327,13 +350,14 @@ def verify_whatsapp_signature(
         raise ConnectorNotConfigured(
             "whatsapp", constants.CONNECTOR_SECRET_ENVS["whatsapp"]
         )
-    if not signature_header:
+    if not isinstance(signature_header, str) or not signature_header.startswith("sha256="):
         return False
-    if not signature_header.startswith("sha256="):
+    provided = signature_header.split("=", 1)[1].strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", provided):
         return False
     expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    provided = signature_header.split("=", 1)[1].strip()
-    return hmac.compare_digest(expected, provided)
+    # Compare bytes: compare_digest(str, str) raises TypeError on non-ASCII.
+    return hmac.compare_digest(expected.encode("ascii"), provided.encode("ascii"))
 
 
 class WhatsAppConnector(FixtureConnector):
@@ -344,20 +368,29 @@ class WhatsAppConnector(FixtureConnector):
     scopes = ("whatsapp_business_messaging",)
 
     def handle_webhook(self, school_id: str, request: Mapping[str, Any]) -> ConnectorEvent:
-        """Normalise one inbound message.  Signature is checked by the caller.
+        """Normalise one inbound message after verifying its signature.
 
-        ``request`` carries the already-verified raw JSON body under ``body``
-        and the signature under ``signature``.  Verification is repeated here
-        when the signature is present so the connector is not safe by accident.
+        ``request`` must carry the exact raw request bytes under ``body`` and
+        the ``X-Hub-Signature-256`` header under ``signature``.  There is no
+        unsigned path: a missing signature, a re-serialised dict body or a bad
+        digest is refused before the payload is parsed.
         """
+        safe_school_id(school_id)
         raw = request.get("body")
-        if raw is None:
-            raise ConnectorError("webhook body missing")
-        signature = str(request.get("signature") or "")
-        body = raw if isinstance(raw, bytes) else json.dumps(raw, sort_keys=True).encode("utf-8")
-        if signature and not verify_whatsapp_signature(body, signature):
+        if not isinstance(raw, (bytes, bytearray)):
+            raise ConnectorError(
+                "webhook body must be the exact raw request bytes, not a parsed mapping"
+            )
+        body = bytes(raw)
+        signature = request.get("signature")
+        if not signature:
+            raise ConnectorError("webhook signature missing; unsigned webhooks are refused")
+        if not verify_whatsapp_signature(body, str(signature)):
             raise ConnectorError("webhook signature verification failed")
-        payload = raw if isinstance(raw, Mapping) else json.loads(body)
+        try:
+            payload = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ConnectorError("webhook body is not valid JSON") from exc
 
         try:
             entry = payload["entry"][0]
