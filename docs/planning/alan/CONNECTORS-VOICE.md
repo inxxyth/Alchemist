@@ -42,7 +42,7 @@ The clean sentence:
 | **Sovereign runtime** | Alan Core runs inside the school's Alchemist instance/tenant. Conversation state, memory, tool calls, evidence and artifacts stay there. |
 | **School-owned data** | The school database is the authoritative record for facts. Alan reads it; he does not fork it. |
 | **Domain services are the product** | Compliance, curriculum, clinic, grading, SEN, portal, comms and ROI are not “just data”. They perform the policy checks, produce the evidence, enforce the approvals and write the audit trail. |
-| **School-owned policy** | Every claim is grounded in the school's policy pack / Ministry policy graph. No generic web knowledge. |
+| **School-owned policy** | Every claim is grounded in the school's versioned policy pack / Ministry policy graph. No generic web knowledge. Every citation carries a clause id and pack version. |
 | **School-owned connectors** | Gmail/WhatsApp/Microsoft tokens belong to the school, are encrypted per tenant, and can be revoked. |
 | **Model optional** | `MSOE_LLM_EXTERNAL=off` keeps a deterministic path. No vendor lock. |
 | **Human sovereign** | Alan can read, explain, render and propose. A named human approves every write. |

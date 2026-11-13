@@ -14,7 +14,7 @@ Repository: `/home/inxxyth/Desktop/Alchemist`
 ## Read first, in this order
 
 1. `docs/planning/alan/PLAN.md` — product, plugin, roles, artifacts, memory,
-   10-day plan.
+   25-day plan (§12). The 10-day sequence is historical.
 2. `docs/planning/alan/CONNECTORS-VOICE.md` — normative addendum:
    sovereign-agent definition, connectors, voice, revised Day 1/2/7.
 3. `docs/planning/alan/REVIEW-PROMPT.md` — the review prompt.
@@ -231,8 +231,9 @@ existing route breaks.
 ### Connectors
 
 - `alan/connectors.py` protocol only.
-- Gmail: if a sandbox token is available, read one message; otherwise use a
-  fixture and record `BLOCKED: Gmail sandbox credentials`.
+- Gmail: use a Composio session if configured, read one message; otherwise use
+  a fixture. (Historical Day 1 wording said "sandbox credentials"; the shipped
+  path is Composio per-person.)
 - WhatsApp: verify a synthetic webhook signature and normalize one inbound
   message; use a fixture. No real WhatsApp.
 - Calendar: fixture read only.

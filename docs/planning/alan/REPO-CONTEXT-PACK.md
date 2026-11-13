@@ -1,3 +1,6 @@
+> **Historical (2026-11-13):** the repository snapshot below predates the 25-day
+> plan and the per-person Composio connectors. `PLAN.md` §12 governs.
+
 # Repository context pack — Alchemist / Alan
 
 **Upload this file together with `PLAN.md` (the Alan final feature plan).**

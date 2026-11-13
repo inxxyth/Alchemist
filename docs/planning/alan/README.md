@@ -77,13 +77,20 @@ must not be assumed present.
     introspection — never from a client-supplied role or `school_id`.
 11. **Write rule:** Alan reads, explains, renders and proposes. A named human
     approval is the only write gate.
-12. **Connectors:** Gmail, Microsoft 365, WhatsApp Business Cloud, Calendar,
-    Drive. Read/draft by default; send only through the existing approval gate.
-    No unofficial WhatsApp bridge.
+12. **Connectors:** Gmail, **Microsoft Teams**, Microsoft 365, WhatsApp Business
+    Cloud, Calendar and Drive through **Composio**. Read/draft by default; send
+    only through the existing approval gate. Composio supplies the OAuth app;
+    the school tenant admin consents once. No unofficial WhatsApp bridge.
 13. **Voice:** push-to-talk, hands-free and call assist are all in the
     25-day slice; inbound telephony is out. Voice can stage, never approve.
 14. **Timeline:** **25 working days** (16 Nov – 18 Dec), **20 Dec cut line**,
     **7 Jan hard freeze**. Scope expanded; the date did not slip.
+15. **Connector ownership:** a connection belongs to a staff member, not a
+    school mailbox (`alchemist-<school>-<person>`); a service session keeps the
+    school-level user for shared send paths.
+16. **Policy pack:** versioned and effective-dated; every citation carries
+    `policy_pack_version`; reviewed monthly and on a new MoE/KHDA/ADEK circular;
+    no runtime web fetch. Claim boundary: 100% of the loaded pack.
 
 ---
 
@@ -136,6 +143,7 @@ checks. **Day 2 may start.**
 | Host launch secret for the demo SIS | embedded plugin | signed synthetic launch fixture |
 | 1Password service account | portal harness | manual login path |
 | Portal snapshots | sinker | existing `fixtures/portals/*.html` |
+| Policy pack owner + review cadence (MoE/KHDA/ADEK updates) | the 100% grounding claim | the loaded pack stays at its last reviewed version and is labelled as such |
 
 ---
 

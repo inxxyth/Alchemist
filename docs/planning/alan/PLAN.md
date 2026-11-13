@@ -69,6 +69,8 @@ of Education policies.”
 | 17 | Connectors | Gmail, **Microsoft Teams**, Microsoft 365, WhatsApp Business Cloud, Calendar and Drive are native Alan connectors through **Composio**; read/draft by default, send only via approval. Composio supplies the OAuth app; the school's tenant admin consents once. No unofficial WhatsApp bridge. |
 | 18 | Voice | Push-to-talk, hands-free and **call assist are all in the 25-day slice**; inbound telephony stays out. Voice can stage, never approve. |
 | 19 | Integration & source | Alchemist stays **closed source**. Schools integrate by embedding the plugin (iframe + signed launch), installing the browser-extension fallback, or using a native module/LTI where the host supports it. We never fork a school's SIS and never ship our source to the host. |
+| 20 | Connector ownership | A connection belongs to a **staff member**, not a school mailbox. Identity comes from the signed host session; the Composio user is `alchemist-<school>-<person>`; a service session keeps the school-level user for shared send paths. |
+| 21 | Policy pack | The MoE/emirate pack is **versioned and effective-dated**. Every answer, artifact footer and evidence row carries `policy_pack_version` and a clause id. No runtime web fetch; updates are an operator import plus review. |
 
 ---
 
@@ -172,6 +174,8 @@ host:
     "School Nurse": nurse
     "Compliance Officer": compliance
     "Administrator": admin
+    "IT Administrator": admin
+    "IT Support": admin
 ```
 
 ### 3.3 Roles and permissions
@@ -206,6 +210,25 @@ cannot be inherited accidentally. Teachers only get `timetable.self`.
   Ask your administrator.” Alan does not silently promote.
 
 ---
+
+### 3.5 Who uses Alan
+
+Alan is present to **every staff member**, each with their own connection and
+their own thread scope. The role decides what is visible; the person decides
+whose mailbox/apps are read.
+
+| Role | What Alan does for them |
+|---|---|
+| Principal | School-wide brief, risk queue, exam-date proposal, circular campaigns, approvals |
+| Headmaster | Meeting scheduling + staged messages to staff, cover, approvals |
+| Vice principal | Timetable disruption repair, cover, approvals |
+| Front office | Attendance outreach, family inbox; least privilege, no fees/clinic detail |
+| Teacher | Lesson decks, rubrics, worksheets, own timetable, class context |
+| PE teacher | Team sheets with clearance checks |
+| School nurse | Clinic timeline and follow-ups from coded facts; never a diagnosis |
+| Compliance | Risk scan, SEN evidence, policy lookup |
+| IT | Connector health, sync status, audit; **not** device or network administration |
+| Admin | Full surface |
 
 ## 4. Alan architecture
 
@@ -295,6 +318,27 @@ Every propose tool stages `approval_actions`; every write tool is unreachable
 from Alan.
 
 ---
+
+### 4.5 Policy pack and grounding
+
+Grounding is a **data contract**, not a prompt.
+
+- The pack is versioned (`pack_version`), effective-dated and clause-addressed:
+  `clause_id`, `title_en`, `title_ar`, `effective_from`, `source_ref`.
+- Every answer, artifact footer and evidence row carries
+  `policy_pack_version` + the clause id. A citation without a pack version is a
+  defect, not a style issue.
+- No clause match → `NO_EVIDENCE`. The model never supplies a clause.
+- The pack is reviewed **monthly** and on publication of a new MoE/KHDA/ADEK
+  circular; a change log records who changed what, when, and which clauses were
+  superseded. Old pack versions stay readable so an old decision can be
+  explained.
+- The instance never fetches policy from the web at runtime. An update is an
+  operator action (import + review + re-index), which keeps the offline path and
+  the audit trail intact.
+- Claim boundary: **100% of the loaded pack** — every answer traces to a loaded
+  clause version. We do not claim 100% of all UAE education law until that corpus
+  is ingested and reviewed, and the UI says which pack version is loaded.
 
 ## 5. Overview dashboard + infographics
 
@@ -491,6 +535,9 @@ recipient list.
   term) from SIS/synthetic fixture.
 - Draft generator: constraints (teacher conflict, room conflict, subject
   periods/week, max periods/day, locked slots); greedy + backtracking.
+- **Exam-date proposal** (same constraint engine): rooms, invigilators,
+  assessment windows, statutory minutes and clashes. This is a *proposal with
+  trade-offs*, not a full exam scheduler; a human owns the dates.
 - Output XLSX (master + teacher views), PDF/DOCX conflict report.
 - **Generate permission:** `timetable.generate` — headmaster, principal,
   vice_principal, admin only.
@@ -687,7 +734,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 | Day | Work | Gate |
 |---|---|---|
 | 1 | Schema, permissions, artifact spike, plugin shell, connector/voice seams, tool manifest | **DONE** — `evidence/alan/day1-gate.json`; 277 pytest, 14/14 live |
-| 2 | Chat spine (threads, messages, SSE, cancel), evidence contract (citation pills or `NO_EVIDENCE`), Overview API | A roster question answers with citations or refuses; no ungrounded number |
+| 2 | Chat spine (threads, messages, SSE, cancel), evidence contract (citation pills + `policy_pack_version` or `NO_EVIDENCE`), Overview API | A roster question answers with citations or refuses; every citation carries a clause id and pack version |
 | 3 | M1 rejection/outbox reconciler; M4 artifact service v1 (template loader, validation) | Reject with a note → memory chip → re-stage in <3 s; four formats reopen |
 | 4 | M2 proactive worker v1: `agent_schedules`, 06:30 GST morning brief, Overview cards | Zero typing; every number maps to a row; works offline |
 
@@ -698,7 +745,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 | 5 | M3 welfare convergence + M5 data-health breaker | Seeded case cites policy, cancels truancy, leaks no diagnosis; 0/28 register blocks one section only |
 | 6 | Attendance outreach in Alan + M10 family anti-fatigue shield | 18 raw alerts → 1 digest; parent payload scrubbed and curfew-held |
 | 7 | Grading moderation in chat + M8 portal co-sign card | Publish stays two-key; snapshot drift → `REFUSED: PORTAL_SCHEMA_MISMATCH` |
-| 8 | M7 timetable disruption repair + M9 sports clearance | Statutory minutes 100%; squad blocks an uncleared and a non-consented student |
+| 8 | M7 timetable disruption repair + exam-date proposal (draft) + M9 sports clearance | Statutory minutes 100%; squad blocks an uncleared and a non-consented student; exam proposal shows its trade-offs |
 | 9 | SEN binder + inspection evidence pack (DOCX/XLSX/PDF) | Binder opens; every number matches a source row; audit ids in the footer |
 
 ### Phase C — Teacher Studio + artifacts (Days 10–13)
@@ -733,7 +780,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 | Day | Work | Gate |
 |---|---|---|
 | 22 | Adversarial: cross-tenant body spoof, curfew bypass, batch force, medication override, prompt injection, file paths | Zero high/medium findings |
-| 23 | Role/privacy matrix, memory governance, retention, connector revocation | Front office cannot see fees/clinic detail; revoke is effective |
+| 23 | Role/privacy matrix, memory governance, retention, connector revocation, **policy pack review + change log** | Front office cannot see fees/clinic detail; revoke is effective; a new circular can be imported, reviewed and cited |
 | 24 | Demo seed, runbook, evidence pack, performance | 20 golden prompts ≥95% correct workflow, 0 ungrounded numbers |
 | 25 | Freeze: full regression, tag `v2.0-alan`, handover | All acceptance green; no feature after this day |
 
@@ -751,6 +798,9 @@ next day. Cut from the end of Phase C before cutting Phase B or D.
 - Artifacts: DOCX/XLSX/PPTX/PDF, template specs + sample upload, validation, previews.
 - Teacher Studio: lesson deck, rubric, worksheet.
 - SEN binder (student + grade index), inspection evidence pack.
+- **Versioned policy pack**: effective dates, EN/AR clause titles, monthly + on-circular review, pack version on every citation.
+- **Role coverage**: principal, headmaster, VP, front office, teacher, PE, nurse, compliance, IT, admin.
+- **Exam-date proposal** with constraints and trade-offs (not a full solver).
 - Timetable disruption repair with statutory-minute protection; sports team sheets with clearance.
 - Composio per-person connectors: **Gmail** read/draft/send-via-approval, **Calendar** read, **WhatsApp Business** inbound summary + approved templates, **Teams** channel/chat read + staged messages (draft → one human click → outbox), meeting briefs from the calendar.
 - **Teams meeting brief + notes** from a transcript the organiser shares; live join is deferred (founder decision 2026-11-13).
@@ -795,7 +845,8 @@ python3 scripts/alan_connector_connect.py --status
 
 Metrics:
 
-- 20 golden Alan prompts: ≥95% correct workflow, 0 ungrounded numbers.
+- 20 golden Alan prompts: ≥95% correct workflow, 0 ungrounded numbers, every citation carries a clause id and `policy_pack_version`.
+- Policy pack review cadence recorded; a new circular can be imported, reviewed, re-indexed and cited.
 - Overview tiles match trace/ROI.
 - All four artifact formats open and validate.
 - `PPT-TEMPLATE.md` spec is followed (slide order, count, footer).
@@ -871,6 +922,10 @@ Evidence:
 
 Then turn `MSOE_LLM_EXTERNAL=off`; repeat a common ask; deterministic path.
 
+**Live variant:** the same script with the human click sending through Gmail,
+Teams and an approved WhatsApp template. The offline variant is unchanged and
+needs no credential.
+
 **The line:** “The Agent who handles your school’s most repetitive tasks,
 backed by your database so it doesn’t hallucinate, and grounded in real Ministry
 of Education policies.”
@@ -879,17 +934,20 @@ of Education policies.”
 
 ## 17. Open inputs (25-day plan)
 
-Questions 1–7 were the Day 1 inputs and are resolved or fixture-backed. With the
-extended timeline, the remaining inputs are:
+Items 1–7 were the Day 1 inputs; they are resolved or fixture-backed. With the
+extended timeline the remaining inputs are:
 
 1. One school system for the plugin demo (Gibbon is already the reference).
 2. Its role names for the role map.
 3. A sample PPTX or approval to use the Alchemist template.
 4. Whether the portal demo uses 1Password TOTP or manual Live View.
 5. A test tenant/test student for any live portal path.
-6. Gmail/WhatsApp/Calendar sandbox credentials or fixtures for the connector
-   demo.
+6. A Composio session and one connected account per demo staff member
+   (Gmail/Calendar/Teams); fixtures remain the fallback.
 7. Voice provider choice: self-hosted LiveKit/Pipecat/faster-whisper/Piper or an
    approved cloud voice provider.
+8. **Policy pack owner, review cadence and corpus scope** — which MoE/KHDA/ADEK
+   documents are in scope, who signs off a new circular, and how often the pack
+   is re-reviewed. Without this, the claim stays "100% of the loaded pack".
 
 Everything else is decided in this document plus the normative addendum.

@@ -1,3 +1,7 @@
+> **Historical (2026-11-13):** written for the 10-day plan. The 25-day plan in
+> `PLAN.md` §12 governs; the review questions below remain useful as an audit
+> checklist.
+
 # Alan — Frontier Model Plan Review Prompt
 
 Use this prompt with a frontier model that has filesystem access to the Alchemist

@@ -1,3 +1,6 @@
+> **Historical (2026-11-13):** written for the 10-day plan. The 25-day plan in
+> `PLAN.md` §12 governs.
+
 # Oracle prompt — critical review of the Alan plan
 
 **Use with:** a strong reasoning model in a chat interface (Gemini 4 Argon High
