@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-// ALAN-1 Day 1 gate: `/plugin` renders with Overview + Alan (and Workbench)
-// tabs and an empty state, `/chat` renders the standalone shell, the mic seam
-// cycles its labels, and no existing route breaks.
+// ALAN-1 gate: `/plugin` renders with Overview + Alan (and Workbench) tabs,
+// `/chat` renders the standalone shell, the mic seam cycles its labels, and no
+// existing route breaks.
 //
-// The day-1 shell renders no live numbers: every tile is an em dash and the
-// greeting is the only claim. Assertions below check presence and copy, never
-// a fabricated count.
+// Day 2 wires the Alan tab to the chat spine, so the composer assertions moved
+// to `chat.spec.ts`. The Overview tile values are asserted as *present*; their
+// real numbers are covered by the API suite, never fabricated here.
 
 const API = process.env.MSOE_API_URL ?? "http://127.0.0.1:8000";
 const API_KEY = process.env.MSOE_API_KEY ?? "demo-api-key-2026";
@@ -61,13 +61,14 @@ test("plugin shell renders Overview and Alan with an empty state", async ({ page
   const charts = page.getByTestId("alan-infographic");
   expect(await charts.count()).toBeGreaterThan(0);
 
-  // Alan tab: composer + push-to-talk seam, send deliberately disabled.
+  // Alan tab: composer + push-to-talk seam. The Day 2 chat spine is wired, so
+  // Send is only disabled while the draft is empty.
   await page.getByRole("tab", { name: "Alan", exact: true }).click();
   await expect(page.getByTestId("alan-composer")).toBeVisible();
   await expect(page.getByTestId("alan-composer")).toContainText(
-    "Push-to-talk is a UI seam on Day 1",
+    "Push-to-talk arrives with the voice slice",
   );
-  await expect(page.getByRole("button", { name: "Send · Day 2" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
   // Mic states: Idle → Listening.
   await expect(page.getByText("Voice: Idle.")).toBeVisible();

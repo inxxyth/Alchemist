@@ -1,35 +1,100 @@
 // Overview tab — "what has Alan done, what needs me, what did it save?".
 //
-// Day 1 has no overview API, so every tile shows an em dash and every chart its
-// empty state. No number is invented: a placeholder is `—`, never a plausible
-// count. The guardrail sentence is repeated in each card because the overview
-// is the first surface a principal sees.
+// Every number comes from `GET /api/v1/chat/overview`, which computes it from
+// rows (`agent_runs`, `approval_actions`, `chat_artifacts`, `roi_events`).
+// Zero is rendered as zero: there is no placeholder and no invented count.
+// Every panel carries the API's as-of label.
 
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../../api/client";
+import { formatAsOf, shortHash, type ChatOverview } from "../../lib/chat";
 import {
   ALAN_GREETING,
-  ALAN_GREETING_DETAIL,
   ALAN_GUARDRAIL,
   ALAN_NOTHING_STAGED,
   ALAN_NOTHING_STAGED_DETAIL,
   ALAN_TILES,
-  ALAN_TILE_VALUE,
 } from "../../lib/plugin";
-import { EmptyState, StatTile } from "../Ui";
+import { useAsync } from "../../lib/useAsync";
+import { ErrorState, Loading, StatTile } from "../Ui";
 import { BarChart, Donut, Sparkline } from "./Infographic";
 
+function tileValues(data: ChatOverview): string[] {
+  return [
+    String(data.tiles.work_today.count ?? 0),
+    String(data.tiles.needs_you.count ?? 0),
+    String(data.tiles.files.count ?? 0),
+    (data.tiles.hours_returned.hours ?? 0).toFixed(1),
+  ];
+}
+
+function tileDetails(data: ChatOverview): string[] {
+  return [
+    data.tiles.work_today.detail ?? "agent runs since 00:00 GST",
+    data.tiles.needs_you.detail ?? "actions pending human approval",
+    data.tiles.files.detail ?? "artifacts in the school workspace",
+    data.tiles.hours_returned.detail ?? "from the ROI ledger",
+  ];
+}
+
 export function Overview() {
+  const [nonce, setNonce] = useState(0);
+  const state = useAsync(() => api.chatOverview(), [nonce]);
+
+  if (state.loading) return <Loading label="Loading the overview…" />;
+  if (state.error) {
+    return (
+      <ErrorState
+        error={state.error}
+        onRetry={() => setNonce((value) => value + 1)}
+      />
+    );
+  }
+  const data = state.data;
+  if (!data) {
+    return (
+      <section className="alan-overview" data-testid="alan-overview">
+        <p className="muted">The overview returned no data.</p>
+      </section>
+    );
+  }
+
+  const values = tileValues(data);
+  const details = tileDetails(data);
+  const week = data.week.map((day) => day.count);
+  const workflows = data.workflows.map((row) => row.count);
+  const workflowLabels = data.workflows.map((row) => row.workflow);
+  const approvalSeries = [
+    data.approvals.approved,
+    data.approvals.rejected,
+    data.approvals.pending,
+  ];
+  const pending = data.tiles.needs_you.count ?? 0;
+
   return (
-    <section className="alan-overview" data-testid="alan-overview" aria-label="Alan overview">
-      <EmptyState title={ALAN_GREETING} detail={ALAN_GREETING_DETAIL} />
+    <section
+      className="alan-overview"
+      data-testid="alan-overview"
+      aria-label="Alan overview"
+    >
+      <div className="alan-overview-head">
+        <p className="alan-greeting">{ALAN_GREETING}</p>
+        <p className="muted">
+          As of {formatAsOf(data.as_of)} · computed from live rows
+          {data.policy_pack_version
+            ? ` · pack ${shortHash(data.policy_pack_version)}`
+            : ""}
+        </p>
+      </div>
 
       <div className="stat-grid">
-        {ALAN_TILES.map((tile) => (
+        {ALAN_TILES.map((tile, index) => (
           <StatTile
             key={tile.label}
             label={tile.label}
-            value={ALAN_TILE_VALUE}
-            detail={tile.detail}
+            value={values[index]}
+            detail={details[index]}
           />
         ))}
       </div>
@@ -37,25 +102,54 @@ export function Overview() {
       <div className="grid-2">
         <article className="card alan-card">
           <h2>Work done (7-day)</h2>
-          <Sparkline values={[]} label="Work done over the last seven days" />
-          <p className="muted">{ALAN_GUARDRAIL}</p>
+          <Sparkline values={week} label="Agent runs over the last seven days" />
+          <p className="muted">
+            {week.reduce((sum, count) => sum + count, 0)} run(s) across the last
+            seven days, {data.timezone}.
+          </p>
         </article>
 
         <article className="card alan-card">
-          <h2>Automations by workflow</h2>
-          <BarChart values={[]} label="Automations by workflow" />
-          <p className="muted">{ALAN_GUARDRAIL}</p>
+          <h2>Workflows today</h2>
+          <BarChart
+            values={workflows}
+            labels={workflowLabels}
+            label="Agent runs by workflow today"
+          />
+          <p className="muted">
+            {workflows.length === 0
+              ? "No agent runs yet today."
+              : workflowLabels.join(" · ")}
+          </p>
         </article>
 
         <article className="card alan-card">
           <h2>Approval outcomes</h2>
-          <Donut values={[]} label="Approval outcomes" />
-          <p className="muted">{ALAN_GUARDRAIL}</p>
+          <Donut values={approvalSeries} label="Approval outcomes" />
+          <ul className="alan-legend">
+            <li>
+              <span className="alan-dot alan-dot-good" aria-hidden="true" />
+              Approved {data.approvals.approved}
+            </li>
+            <li>
+              <span className="alan-dot alan-dot-critical" aria-hidden="true" />
+              Rejected {data.approvals.rejected}
+            </li>
+            <li>
+              <span className="alan-dot alan-dot-warning" aria-hidden="true" />
+              Pending {data.approvals.pending}
+            </li>
+          </ul>
+          <p className="muted">
+            {data.approvals.total === 0
+              ? "No approval decisions recorded yet."
+              : `${data.approvals.total} decision(s), all time.`}
+          </p>
         </article>
 
         <article className="card alan-card alan-brief">
           <h2>Morning Brief · 06:30 GST</h2>
-          <p className="muted">No brief yet. The proactive worker starts on Day 5.</p>
+          <p className="muted">{data.brief.detail}</p>
           <p className="muted">{ALAN_GUARDRAIL}</p>
         </article>
       </div>
@@ -63,9 +157,13 @@ export function Overview() {
       <article className="card alan-card alan-approvals">
         <h2>Needs you</h2>
         <p>
-          <strong>{ALAN_NOTHING_STAGED}</strong>
+          <strong>{pending === 0 ? ALAN_NOTHING_STAGED : `${pending} waiting`}</strong>
         </p>
-        <p className="muted">{ALAN_NOTHING_STAGED_DETAIL}</p>
+        <p className="muted">
+          {pending === 0
+            ? ALAN_NOTHING_STAGED_DETAIL
+            : "A named human approves or rejects every external action. Alan cannot approve or execute anything."}
+        </p>
         <Link className="btn btn-ghost" to="/approvals">
           Open approvals
         </Link>

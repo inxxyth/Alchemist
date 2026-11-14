@@ -5,7 +5,6 @@ import {
   ALAN_GUARDRAIL,
   ALAN_NOTHING_STAGED,
   ALAN_TILES,
-  ALAN_TILE_VALUE,
   ALAN_VOICE_SEAM,
   CHAT_TABS,
   DEFAULT_TAB,
@@ -168,23 +167,24 @@ describe("plugin copy", () => {
     expect(ALAN_GUARDRAIL).toContain("nothing is sent without human approval");
   });
 
-  it("has an empty staged state and a placeholder tile value", () => {
+  it("keeps an explicit empty staged sentence for a real zero", () => {
     expect(ALAN_NOTHING_STAGED).toBe("Nothing is staged yet.");
-    expect(ALAN_TILE_VALUE).toBe("—");
   });
 
-  it("names the four overview tiles without invented counts", () => {
+  it("names the four overview tiles and their evidence sources", () => {
     expect(ALAN_TILES.map((tile) => tile.label)).toEqual([
       "Work today",
       "Needs you",
       "Files",
       "Hours returned",
     ]);
+    expect(ALAN_TILES[0].detail).toContain("agent runs");
+    expect(ALAN_TILES[3].detail).toContain("ROI");
   });
 
   it("keeps the voice and composer seams explicit", () => {
     expect(ALAN_VOICE_SEAM).toContain("voice cannot approve anything");
-    expect(ALAN_COMPOSER_SEAM).toContain("Nothing is sent on Day 1");
+    expect(ALAN_COMPOSER_SEAM).toContain("Nothing is sent");
   });
 });
 

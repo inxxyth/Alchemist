@@ -43,7 +43,7 @@ export function tabsFor(variant: PluginVariant): readonly PluginTab[] {
 export const ALAN_GREETING = "Good morning. Here is what needs you today.";
 
 export const ALAN_GREETING_DETAIL =
-  "Alan has nothing to report yet. This is the Day 1 shell: the overview summary lands on Day 2.";
+  "Every tile below is a row count from the school's data. A zero is a real zero.";
 
 export const ALAN_GUARDRAIL =
   "Alan reads, explains, renders and proposes — nothing is sent without human approval.";
@@ -53,15 +53,13 @@ export const ALAN_NOTHING_STAGED = "Nothing is staged yet.";
 export const ALAN_NOTHING_STAGED_DETAIL =
   "Approvals appear here only after a named human stages the action. Alan cannot approve or execute anything.";
 
-export const ALAN_NO_DATA = "No data yet. The overview API arrives on Day 2.";
+export const ALAN_NO_DATA = "The overview returned no data.";
 
 export const ALAN_VOICE_SEAM =
-  "Push-to-talk is a UI seam on Day 1; voice cannot approve anything.";
+  "Push-to-talk arrives with the voice slice; voice cannot approve anything.";
 
 export const ALAN_COMPOSER_SEAM =
-  "Nothing is sent on Day 1. The chat spine arrives on Day 2.";
-
-export const ALAN_TILE_VALUE = "—";
+  "Nothing is sent. Alan reads, cites and proposes.";
 
 export interface AlanTile {
   label: string;
@@ -70,10 +68,10 @@ export interface AlanTile {
 
 /** The four Overview tiles from PLAN §5.1, without invented counts. */
 export const ALAN_TILES: readonly AlanTile[] = [
-  { label: "Work today", detail: "Awaiting the overview API" },
-  { label: "Needs you", detail: "Awaiting the overview API" },
-  { label: "Files", detail: "No artifacts yet" },
-  { label: "Hours returned", detail: "No worklog yet" },
+  { label: "Work today", detail: "agent runs since 00:00 GST" },
+  { label: "Needs you", detail: "actions pending human approval" },
+  { label: "Files", detail: "artifacts in the school workspace" },
+  { label: "Hours returned", detail: "from the ROI ledger" },
 ];
 
 export interface WorkbenchLink {
