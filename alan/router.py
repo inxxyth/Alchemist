@@ -25,6 +25,7 @@ import audit_log
 
 from . import chat_service
 from .concierge import READ_PERMISSIONS
+from .overview import overview as overview_summary
 from .constants import EVENT_CHAT
 
 #: The stream polls persisted rows; a terminal run ends it immediately.
@@ -293,6 +294,11 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                                 detail="Thread not found") from exc
         result = chat_service.cancel_thread(school_id, person_id, thread_id)
         return {"status": "OK", **result}
+
+    @router.get("/overview")
+    def overview(request: Request) -> dict[str, Any]:
+        school_id, _person_id, _role, _permissions = _identity(request)
+        return overview_summary(school_id)
 
     return router
 
