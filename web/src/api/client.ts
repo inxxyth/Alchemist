@@ -1,4 +1,12 @@
 import type { AuthResponse, HostConfig, MeResponse } from "./types";
+import { parseSseBuffer } from "../lib/chat";
+import type {
+  ChatEvent,
+  ChatMessage,
+  ChatOverview,
+  ChatRun,
+  ChatThread,
+} from "../lib/chat";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -104,6 +112,60 @@ function applyAuth(auth: AuthResponse): AuthResponse {
   sessionToken = auth.token;
   csrfToken = auth.csrf_token ?? null;
   return auth;
+}
+
+/**
+ * Read the chat SSE stream with `fetch`, not `EventSource`.
+ *
+ * The plugin authenticates with an in-memory bearer token; `EventSource`
+ * cannot send an `Authorization` header (PLAN §11.11).  Events are parsed by
+ * the pure helper in `lib/chat.ts` so reconnect/replay is unit-tested.
+ */
+export async function streamChatEvents(
+  threadId: string,
+  after: string | null,
+  signal: AbortSignal,
+  onEvent: (event: ChatEvent) => void,
+): Promise<void> {
+  const headers = new Headers({ Accept: "text/event-stream" });
+  if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
+  else if (serviceKey) headers.set("X-API-Key", serviceKey);
+  const search = after ? `?after=${encodeURIComponent(after)}` : "";
+  const response = await fetch(
+    apiUrl(
+      `/api/v1/chat/threads/${encodeURIComponent(threadId)}/events${search}`,
+    ),
+    { headers, credentials: "same-origin", signal },
+  );
+  if (!response.ok || !response.body) {
+    throw new ApiError(response.status, await response.text());
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finished = false;
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parsed = parseSseBuffer(buffer);
+      buffer = parsed.rest;
+      for (const event of parsed.events) {
+        onEvent(event);
+        if (event.type === "done") {
+          finished = true;
+          break;
+        }
+      }
+    }
+    if (!finished && buffer.trim()) {
+      for (const event of parseSseBuffer(`${buffer}\n\n`).events) onEvent(event);
+    }
+  } finally {
+    if (finished) await reader.cancel().catch(() => undefined);
+  }
 }
 
 export const api = {
@@ -471,4 +533,43 @@ export const api = {
     request<import("./types").GradingAnalytics>(
       `/api/v1/grading/analytics${query(params)}`,
     ),
+
+  // Alan chat (ALAN-1 Day 2)
+  chatThreads: () =>
+    request<{ status: string; school_id: string; count: number; threads: ChatThread[] }>(
+      "/api/v1/chat/threads",
+    ),
+  chatCreateThread: (title?: string) =>
+    request<{ status: string; thread: ChatThread }>("/api/v1/chat/threads", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    }),
+  chatThread: (threadId: string) =>
+    request<{
+      status: string;
+      thread: ChatThread;
+      messages: ChatMessage[];
+      run: ChatRun | null;
+    }>(`/api/v1/chat/threads/${encodeURIComponent(threadId)}`),
+  chatSend: (threadId: string, content: string) =>
+    request<{
+      status: string;
+      thread: ChatThread;
+      message: ChatMessage;
+      run: ChatRun;
+    }>(`/api/v1/chat/threads/${encodeURIComponent(threadId)}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+  chatCancel: (threadId: string) =>
+    request<{
+      status: string;
+      cancelled: boolean;
+      reason: string;
+      run: ChatRun | null;
+    }>(`/api/v1/chat/threads/${encodeURIComponent(threadId)}/cancel`, {
+      method: "POST",
+    }),
+  chatOverview: () => request<ChatOverview>("/api/v1/chat/overview"),
+  streamChat: streamChatEvents,
 };

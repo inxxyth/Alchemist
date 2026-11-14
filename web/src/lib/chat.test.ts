@@ -1,0 +1,310 @@
+import { describe, expect, it } from "vitest";
+import {
+  chatReducer,
+  formatAsOf,
+  initialChatState,
+  isStale,
+  parseSseBuffer,
+  pillDetail,
+  pillLabel,
+  cancelledOf,
+  refusalOf,
+  runStatusText,
+  runStatusTone,
+  shortHash,
+  threadLabel,
+  upsertMessage,
+  type ChatMessage,
+  type ChatRun,
+  type ChatState,
+  type EvidencePill,
+} from "./chat";
+
+function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    message_id: "m1",
+    thread_id: "t1",
+    role: "assistant",
+    content: "Grade 7 has 3 active student(s).",
+    evidence: [],
+    created_at: "2026-11-13T06:30:00+00:00",
+    ...overrides,
+  };
+}
+
+function run(overrides: Partial<ChatRun> = {}): ChatRun {
+  return {
+    run_id: "r1",
+    status: "RUNNING",
+    intent: "roster",
+    ...overrides,
+  };
+}
+
+function apply(state: ChatState, ...events: Parameters<typeof chatReducer>[1][]) {
+  return events.reduce(chatReducer, state);
+}
+
+describe("chat reducer", () => {
+  it("appends a new message", () => {
+    const state = chatReducer(initialChatState, {
+      type: "message",
+      message: message(),
+    });
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].message_id).toBe("m1");
+  });
+
+  it("replaces a message with the same id instead of duplicating it", () => {
+    const first = message({ content: "pending" });
+    const second = message({ content: "answered" });
+    const state = apply(
+      initialChatState,
+      { type: "message", message: first },
+      { type: "message", message: second },
+    );
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].content).toBe("answered");
+  });
+
+  it("resets to the server's transcript", () => {
+    const state = apply(
+      initialChatState,
+      { type: "message", message: message() },
+      {
+        type: "reset",
+        messages: [message({ message_id: "m2" }), message({ message_id: "m3" })],
+        run: run({ status: "SUCCEEDED" }),
+      },
+    );
+    expect(state.messages.map((item) => item.message_id)).toEqual(["m2", "m3"]);
+    expect(state.run?.status).toBe("SUCCEEDED");
+    expect(state.done).toBe(false);
+  });
+
+  it("replays a reconnect without duplicating messages", () => {
+    // The client reconnects with its last cursor; the server may still resend
+    // a message the client already rendered. The reducer must converge.
+    const question = message({
+      message_id: "q1",
+      content: "question",
+      role: "user",
+    });
+    const answered = message({ content: "answered" });
+    const state = apply(
+      initialChatState,
+      { type: "message", message: question },
+      { type: "message", message: answered },
+      { type: "message", message: answered },
+      { type: "reset", messages: [question, answered], run: null },
+      { type: "message", message: answered },
+    );
+    expect(state.messages).toHaveLength(2);
+    expect(state.messages.map((item) => item.message_id)).toEqual(["q1", "m1"]);
+  });
+
+  it("replaces the run status and marks the stream done", () => {
+    const state = apply(
+      initialChatState,
+      { type: "run", run: run() },
+      { type: "run", run: run({ status: "SUCCEEDED" }) },
+      { type: "done" },
+    );
+    expect(state.run?.status).toBe("SUCCEEDED");
+    expect(state.done).toBe(true);
+  });
+
+  it("surfaces a stream error without dropping the transcript", () => {
+    const state = apply(
+      initialChatState,
+      { type: "message", message: message() },
+      { type: "error", message: "network" },
+    );
+    expect(state.messages).toHaveLength(1);
+    expect(state.error).toBe("network");
+  });
+
+  it("ignores malformed messages and events", () => {
+    const state = apply(
+      initialChatState,
+      { type: "message", message: { message_id: "x" } as ChatMessage },
+      { type: "unknown" } as never,
+    );
+    expect(state.messages).toEqual([]);
+  });
+});
+
+describe("SSE parsing", () => {
+  it("parses a complete frame", () => {
+    const { events, rest } = parseSseBuffer(
+      'event: message\ndata: {"message_id":"m1","thread_id":"t1","role":"assistant","content":"hi"}\n\n',
+    );
+    expect(rest).toBe("");
+    expect(events).toEqual([
+      {
+        type: "message",
+        message: {
+          message_id: "m1",
+          thread_id: "t1",
+          role: "assistant",
+          content: "hi",
+        },
+      },
+    ]);
+  });
+
+  it("keeps an unfinished frame in the buffer", () => {
+    const { events, rest } = parseSseBuffer("event: done\ndata: {}");
+    expect(events).toEqual([]);
+    expect(rest).toBe("event: done\ndata: {}");
+  });
+
+  it("handles a frame split across chunks", () => {
+    const first = parseSseBuffer('event: run\ndata: {"run_id":"r1","sta');
+    expect(first.events).toEqual([]);
+    const second = parseSseBuffer(`${first.rest}tus":"SUCCEEDED"}\n\n`);
+    expect(second.events).toEqual([
+      { type: "run", run: { run_id: "r1", status: "SUCCEEDED" } },
+    ]);
+  });
+
+  it("handles CRLF, comments and blank keep-alives", () => {
+    const { events } = parseSseBuffer(
+      ": keep-alive\r\n\r\nevent: done\r\ndata: {\"reason\":\"TIMEOUT\"}\r\n\r\n",
+    );
+    expect(events).toEqual([{ type: "done", reason: "TIMEOUT" }]);
+  });
+
+  it("drops a malformed data frame without killing the stream", () => {
+    const { events } = parseSseBuffer(
+      'event: message\ndata: {not json}\n\nevent: done\ndata: {}\n\n',
+    );
+    expect(events).toEqual([{ type: "done", reason: undefined }]);
+  });
+
+  it("parses a reset frame with messages and a run", () => {
+    const { events } = parseSseBuffer(
+      'event: reset\ndata: {"messages":[{"message_id":"m1","thread_id":"t1","role":"user","content":"q"}],"run":{"run_id":"r1","status":"RUNNING"}}\n\n',
+    );
+    const event = events[0];
+    expect(event.type).toBe("reset");
+    if (event.type === "reset") {
+      expect(event.messages).toHaveLength(1);
+      expect(event.run?.status).toBe("RUNNING");
+    }
+  });
+});
+
+describe("evidence formatting", () => {
+  const version = "sha256:" + "a".repeat(64);
+
+  it("labels a roster pill with its grade and row count", () => {
+    const pill: EvidencePill = {
+      kind: "roster",
+      source: "students",
+      row_count: 3,
+      grade_level: 7,
+      as_of: "2026-11-13T02:30:00Z",
+      query_hash: "abc123",
+      policy_pack_version: version,
+    };
+    expect(pillLabel(pill)).toBe("Grade 7 · 3 rows");
+    const detail = pillDetail(pill);
+    expect(detail).toContain("students");
+    expect(detail).toContain("as of 13 Nov 06:30 GST");
+    expect(detail).toContain("hash abc123");
+    expect(detail).toContain("pack sha256:aaaaaaaaaaaa…");
+  });
+
+  it("labels a policy pill with the clause and shows the pack version", () => {
+    const pill: EvidencePill = {
+      kind: "policy",
+      source: "uae_attendance_policy_2025_2026.md",
+      clause_id: "uae_attendance_policy_2025_2026.md:4",
+      clause_number: "4",
+      policy_title: "UAE Attendance Policy",
+      policy_pack_version: version,
+    };
+    expect(pillLabel(pill)).toBe("Clause 4");
+    const detail = pillDetail(pill);
+    expect(detail).toContain("UAE Attendance Policy");
+    expect(detail).toContain("sha256:aaaaaaaaaaaa…");
+  });
+
+  it("never invents a count for a missing row_count", () => {
+    expect(pillLabel({ kind: "roster" })).toBe("Roster · count");
+    expect(pillLabel({ kind: "attendance", effective_days: 1 })).toBe(
+      "Attendance · 1 effective day",
+    );
+    expect(pillLabel({ kind: "graph" })).toBe("Graph path");
+  });
+
+  it("detects a refusal and a cancellation", () => {
+    const refused = message({
+      evidence: [
+        { kind: "refusal", code: "NO_EVIDENCE", reason: "No active students" },
+      ],
+    });
+    expect(refusalOf(refused)?.code).toBe("NO_EVIDENCE");
+    expect(cancelledOf(refused)).toBeNull();
+
+    const stopped = message({
+      evidence: [{ kind: "cancelled", code: "CANCELLED", reason: "Stopped" }],
+    });
+    expect(cancelledOf(stopped)?.code).toBe("CANCELLED");
+    expect(refusalOf(stopped)).toBeNull();
+
+    expect(refusalOf(message())).toBeNull();
+  });
+
+  it("shortens a pack hash without hiding its prefix", () => {
+    expect(shortHash(version)).toBe("sha256:aaaaaaaaaaaa…");
+    expect(shortHash("v1")).toBe("v1");
+    expect(shortHash(undefined)).toBe("");
+  });
+});
+
+describe("status and staleness", () => {
+  it("maps every run status to a label and a tone", () => {
+    expect(runStatusText("RUNNING")).toBe("Running");
+    expect(runStatusText("SUCCEEDED")).toBe("Answered");
+    expect(runStatusText("REFUSED")).toBe("Refused");
+    expect(runStatusText("CANCELLED")).toBe("Stopped");
+    expect(runStatusText("FAILED")).toBe("Stopped before an answer");
+    expect(runStatusText(null)).toBe("Ready");
+    expect(runStatusTone("SUCCEEDED")).toBe("good");
+    expect(runStatusTone("RUNNING")).toBe("warning");
+    expect(runStatusTone("REFUSED")).toBe("critical");
+  });
+
+  it("renders an invalid timestamp as an em dash, never NaN", () => {
+    expect(formatAsOf(null)).toBe("—");
+    expect(formatAsOf("not-a-date")).toBe("—");
+    expect(formatAsOf("2026-11-13T02:30:00Z")).toBe("13 Nov 06:30 GST");
+  });
+
+  it("treats a missing as-of as stale and a fresh one as current", () => {
+    const now = Date.parse("2026-11-13T12:00:00Z");
+    expect(isStale(undefined, now)).toBe(true);
+    expect(isStale("not-a-date", now)).toBe(true);
+    expect(isStale("2026-11-13T11:00:00Z", now)).toBe(false);
+    expect(isStale("2026-11-10T11:00:00Z", now)).toBe(true);
+  });
+
+  it("falls back to a real sentence for an untitled thread", () => {
+    expect(
+      threadLabel({
+        thread_id: "t1",
+        title: "  ",
+        status: "ACTIVE",
+      }),
+    ).toBe("New conversation");
+  });
+
+  it("appends without mutating the input array", () => {
+    const original = [message()];
+    const next = upsertMessage(original, message({ message_id: "m2" }));
+    expect(original).toHaveLength(1);
+    expect(next).toHaveLength(2);
+  });
+});

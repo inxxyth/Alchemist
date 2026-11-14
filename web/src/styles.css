@@ -1766,3 +1766,251 @@ tr:target {
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   ALAN-1 Day 2 — chat and overview
+   --------------------------------------------------------------------------- */
+
+.alan-chat-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.alan-chat-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.alan-threads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+
+.alan-threads-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.alan-thread-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.alan-thread {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  padding: 8px 10px;
+  border: 1px solid var(--alan-rule);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.alan-thread:hover {
+  border-color: var(--alan-sage);
+}
+
+.alan-thread.active {
+  border-color: var(--alan-sage);
+  background: color-mix(in srgb, var(--alan-sage) 12%, transparent);
+}
+
+.alan-thread:focus-visible {
+  outline: 2px solid var(--alan-sage);
+  outline-offset: 2px;
+}
+
+.alan-thread-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alan-thread-meta {
+  font-size: 0.78rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-run-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  margin-block-end: 8px;
+}
+
+.alan-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--alan-ink-2);
+}
+
+.alan-dot-good { background: var(--alan-sage); }
+.alan-dot-warning { background: var(--alan-gold); }
+.alan-dot-critical { background: var(--alan-terracotta); }
+.alan-dot-neutral { background: var(--alan-ink-2); }
+
+.alan-transcript {
+  display: grid;
+  gap: 10px;
+  max-height: 460px;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--alan-rule);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--alan-paper) 96%, var(--alan-ink) 4%);
+}
+
+.alan-message {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--alan-rule);
+}
+
+.alan-message-user {
+  background: color-mix(in srgb, var(--alan-sage) 10%, transparent);
+}
+
+.alan-message-assistant {
+  background: color-mix(in srgb, var(--alan-gold) 8%, transparent);
+}
+
+.alan-message-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-message-content {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.alan-pills {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.alan-pill {
+  display: grid;
+  gap: 1px;
+  padding: 3px 8px;
+  border: 1px solid var(--alan-rule);
+  border-radius: 999px;
+  font-size: 0.78rem;
+}
+
+.alan-pill-label {
+  font-weight: 600;
+}
+
+.alan-pill-detail,
+.alan-pill-reason {
+  color: var(--alan-ink-2);
+  font-size: 0.74rem;
+}
+
+.alan-evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.alan-evidence .alan-pill {
+  border-radius: 10px;
+}
+
+.alan-pill-refusal {
+  border-color: var(--alan-terracotta);
+}
+
+.alan-refusal {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--alan-terracotta);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--alan-terracotta) 10%, transparent);
+}
+
+.alan-refusal strong {
+  font-size: 0.85rem;
+}
+
+.alan-cancelled {
+  margin: 0;
+  color: var(--alan-ink-2);
+  font-style: italic;
+}
+
+.alan-composer-error {
+  margin: 4px 0 0;
+  color: var(--alan-terracotta);
+  font-size: 0.85rem;
+}
+
+.alan-overview-head {
+  display: grid;
+  gap: 2px;
+  margin-block-end: 12px;
+}
+
+.alan-greeting {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.15rem;
+}
+
+.alan-legend {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.alan-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 768px) {
+  .alan-chat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alan-thread {
+    transition: none;
+  }
+}
