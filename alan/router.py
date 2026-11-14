@@ -1,0 +1,300 @@
+"""Alan chat API (Day 2).
+
+Mounted with one ``app.include_router(...)`` call.  The router is a thin HTTP
+boundary: identity comes from the authenticated session/middleware state, the
+persistence lives in :mod:`alan.chat_service`, and the run is executed by the
+existing :class:`agent.runtime.AgentRuntime`.
+
+The plugin and the standalone chat surface use the same endpoints.  There is
+no write endpoint, no approval execution and no send: the only side effects are
+a thread row, a message row, an audited agent run and an audit event.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+from typing import Any, Callable, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+import audit_log
+
+from . import chat_service
+from .concierge import READ_PERMISSIONS
+from .constants import EVENT_CHAT
+
+#: The stream polls persisted rows; a terminal run ends it immediately.
+SSE_POLL_S = 0.5
+SSE_MAX_S = 120.0
+
+
+class ThreadCreate(BaseModel):
+    title: Optional[str] = Field(None, max_length=200)
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
+    )
+
+
+class MessageCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=4000)
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
+    )
+
+
+def _identity(request: Request) -> tuple[str, str, str, frozenset[str]]:
+    school_id = str(getattr(request.state, "school_id", "") or "")
+    person_id = str(getattr(request.state, "person_id", "") or "")
+    role = str(getattr(request.state, "role", "") or "service")
+    permissions = frozenset(getattr(request.state, "permissions", []) or [])
+    if not school_id or not person_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return school_id, person_id, role, permissions
+
+
+def _reject_body_school(request: Request, school_id: str, person_id: str,
+                        requested: Optional[str], action: str) -> None:
+    """Mirror ``main._reject_cross_school`` for a client-supplied tenant.
+
+    The body never selects the tenant; this only turns an attempted override
+    into an explicit, audited 403 instead of silently ignoring it.
+    """
+    if requested is None:
+        return
+    target = str(requested)[:64]
+    if target == school_id:
+        return
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=action,
+        outcome="cross_school_denied",
+        actor=person_id,
+        school_id=school_id,
+        detail={"requested_school_id": target},
+    )
+    raise HTTPException(
+        status_code=403,
+        detail=f"Cross-school request refused: session is scoped to '{school_id}'",
+    )
+
+
+def _run_view(run: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if not run:
+        return None
+    return {
+        "run_id": run.get("run_id"),
+        "status": run.get("status"),
+        "intent": run.get("intent"),
+        "steps_used": run.get("steps_used"),
+        "refusal_code": run.get("refusal_code"),
+        "refusal_reason": run.get("refusal_reason"),
+        "started_at": run.get("started_at"),
+        "ended_at": run.get("ended_at"),
+    }
+
+
+def _sse(event: str, payload: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, default=str)}\n\n"
+
+
+def build_router(services_factory: Callable[[], Any]) -> APIRouter:
+    """Build the chat router around a callable returning ``AgentServices``.
+
+    ``services_factory`` is ``main._agent_services``; injecting it avoids an
+    import cycle and keeps ``alan/`` free of a dependency on the API module.
+    """
+    router = APIRouter(prefix="/api/v1/chat", tags=["alan"])
+
+    @router.post("/threads", status_code=201)
+    def create_thread(body: ThreadCreate, request: Request) -> dict[str, Any]:
+        school_id, person_id, _role, _permissions = _identity(request)
+        _reject_body_school(request, school_id, person_id, body.school_id,
+                            "POST /api/v1/chat/threads")
+        thread = chat_service.create_thread(school_id, person_id, body.title)
+        audit_log.record(
+            EVENT_CHAT, "chat.thread.create", "OK",
+            actor=person_id, school_id=school_id,
+            detail={"thread_id": thread["thread_id"]},
+        )
+        return {"status": "OK", "thread": thread}
+
+    @router.get("/threads")
+    def list_threads(request: Request, limit: int = 50) -> dict[str, Any]:
+        school_id, person_id, _role, _permissions = _identity(request)
+        threads = chat_service.list_threads(school_id, person_id, limit)
+        return {"status": "OK", "school_id": school_id,
+                "count": len(threads), "threads": threads}
+
+    @router.get("/threads/{thread_id}")
+    def get_thread(thread_id: str, request: Request) -> dict[str, Any]:
+        school_id, person_id, _role, _permissions = _identity(request)
+        try:
+            thread = chat_service.require_thread(school_id, person_id, thread_id)
+        except chat_service.ThreadNotFound as exc:
+            raise HTTPException(status_code=404,
+                                detail="Thread not found") from exc
+        messages = chat_service.list_messages(thread_id, school_id)
+        return {"status": "OK", "thread": thread, "messages": messages,
+                "run": chat_service.latest_run(thread_id, school_id)}
+
+    @router.post("/threads/{thread_id}/messages", status_code=202)
+    def post_message(thread_id: str, body: MessageCreate,
+                     request: Request) -> dict[str, Any]:
+        school_id, person_id, role, permissions = _identity(request)
+        _reject_body_school(request, school_id, person_id, body.school_id,
+                            "POST /api/v1/chat/threads/{id}/messages")
+        try:
+            thread = chat_service.require_thread(school_id, person_id, thread_id)
+        except chat_service.ThreadNotFound as exc:
+            raise HTTPException(status_code=404,
+                                detail="Thread not found") from exc
+
+        content = body.content.strip()
+        if not content:
+            raise HTTPException(status_code=422, detail="Message is empty")
+
+        active = chat_service.active_run(thread_id, school_id)
+        if active is not None:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "RUN_IN_PROGRESS",
+                        "run_id": active["run_id"]},
+            )
+
+        message = chat_service.append_message(
+            thread_id, school_id, "user", content)
+        title = None
+        if (thread.get("title") or "").strip() in ("", chat_service.DEFAULT_TITLE):
+            title = chat_service._title_for(content)
+        chat_service.touch_thread(thread_id, school_id, title)
+
+        routed = chat_service.route_message(content)
+        # Day 2 is read-only: intersect the caller's permissions with the
+        # read tools' permissions, so a propose tool cannot be admitted even
+        # if a future planner tried to emit one.
+        run_permissions = permissions & READ_PERMISSIONS
+        try:
+            run_id, run = chat_service.start_run_for_thread(
+                thread_id=thread_id,
+                school_id=school_id,
+                actor=person_id,
+                role=role,
+                permissions=run_permissions,
+                goal=content,
+                routed=routed,
+                services=services_factory(),
+            )
+        except chat_service.ActiveRunExists as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "RUN_IN_PROGRESS", "run_id": exc.run_id},
+            ) from exc
+
+        chat_service.attach_message_run(message["message_id"], thread_id,
+                                        school_id, run_id)
+        audit_log.record(
+            EVENT_CHAT, "chat.message", "OK",
+            actor=person_id, school_id=school_id,
+            detail={"thread_id": thread_id, "run_id": run_id,
+                    "intent": routed.intent, "chars": len(content)},
+        )
+        return {
+            "status": "ACCEPTED",
+            "thread": chat_service.get_thread(school_id, person_id, thread_id),
+            "message": {**message, "run_id": run_id},
+            "run": _run_view(run),
+        }
+
+    @router.get("/threads/{thread_id}/events")
+    def thread_events(thread_id: str, request: Request,
+                      after: Optional[str] = None) -> StreamingResponse:
+        school_id, person_id, _role, _permissions = _identity(request)
+        try:
+            chat_service.require_thread(school_id, person_id, thread_id)
+        except chat_service.ThreadNotFound as exc:
+            raise HTTPException(status_code=404,
+                                detail="Thread not found") from exc
+        if after is not None:
+            try:
+                datetime.fromisoformat(after.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail="after must be an ISO timestamp") from exc
+
+        def generate():
+            sent: set[str] = set()
+            last_status: Optional[str] = None
+            first = True
+            started = time.monotonic()
+            try:
+                while True:
+                    snapshot = chat_service.events_snapshot(
+                        thread_id, school_id, after)
+                    messages = snapshot["messages"]
+                    run = snapshot["run"]
+
+                    if first and after is None:
+                        yield _sse("reset", {
+                            "thread_id": thread_id,
+                            "messages": messages,
+                            "run": run,
+                        })
+                        sent.update(m["message_id"] for m in messages)
+                    else:
+                        for message in messages:
+                            if message["message_id"] in sent:
+                                continue
+                            yield _sse("message", message)
+                            sent.add(message["message_id"])
+
+                    if run is not None and run.get("status") != last_status:
+                        yield _sse("run", run)
+                        last_status = run.get("status")
+
+                    terminal = (
+                        run is None
+                        or str(run.get("status")) in chat_service.TERMINAL_RUN_STATUSES
+                    )
+                    answered = run is None or snapshot["answer_message_id"]
+                    if terminal and answered:
+                        yield _sse("done", {"thread_id": thread_id})
+                        return
+                    if time.monotonic() - started > SSE_MAX_S:
+                        yield _sse("done", {"thread_id": thread_id,
+                                            "reason": "TIMEOUT"})
+                        return
+                    first = False
+                    time.sleep(SSE_POLL_S)
+            except Exception as exc:  # pragma: no cover - transport failure
+                yield _sse("error", {"message": type(exc).__name__})
+
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @router.post("/threads/{thread_id}/cancel")
+    def cancel_run(thread_id: str, request: Request) -> dict[str, Any]:
+        school_id, person_id, _role, _permissions = _identity(request)
+        try:
+            chat_service.require_thread(school_id, person_id, thread_id)
+        except chat_service.ThreadNotFound as exc:
+            raise HTTPException(status_code=404,
+                                detail="Thread not found") from exc
+        result = chat_service.cancel_thread(school_id, person_id, thread_id)
+        return {"status": "OK", **result}
+
+    return router
+
+
+__all__ = ["build_router", "MessageCreate", "ThreadCreate"]

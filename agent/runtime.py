@@ -33,7 +33,8 @@ class AgentRuntime:
                  actor: str, role: str, permissions: frozenset[str],
                  max_steps: int = 8, max_llm_calls: int = 6,
                  deadline_s: float = 45.0,
-                 planner: Any = None) -> None:
+                 planner: Any = None,
+                 cancel_event: Any = None) -> None:
         self.services = services
         self.school_id = school_id
         self.actor = actor
@@ -44,7 +45,15 @@ class AgentRuntime:
         self.deadline_s = max(0.1, float(deadline_s))
         self.deadline_at = time.monotonic() + self.deadline_s
         self._planner_override = planner
+        #: A ``threading.Event`` owned by the caller (the chat spine).  The loop
+        #: checks it between steps so a human cancel stops the run instead of
+        #: being reported as a success after the fact.
+        self.cancel_event = cancel_event
         self.step_no = 0
+
+    def _cancelled(self) -> bool:
+        event = self.cancel_event
+        return bool(event is not None and event.is_set())
 
     # -- persistence helpers ----------------------------------------------
 
@@ -122,13 +131,14 @@ class AgentRuntime:
     # -- the loop ----------------------------------------------------------
 
     def run(self, goal: str, *, idempotency_key: Optional[str] = None,
-            intent: Optional[str] = None) -> dict[str, Any]:
+            intent: Optional[str] = None,
+            run_id: Optional[str] = None) -> dict[str, Any]:
         intent = intent or policy.classify_intent(goal)
         existing = trace.find_by_key(self.school_id, idempotency_key)
         if existing is not None:
             return existing
 
-        run_id = uuid.uuid4().hex[:24]
+        run_id = run_id or uuid.uuid4().hex[:24]
         digest = trace.goal_digest(goal, idempotency_key)
         trace.start_run(
             run_id, self.school_id, self.actor, self.role, goal, digest, intent,
@@ -215,6 +225,11 @@ class AgentRuntime:
             consecutive_failures = 0
 
             while tool_calls < self.max_steps:
+                if self._cancelled():
+                    return trace.cancel(
+                        run_id,
+                        f"Cancelled by the user before step {tool_calls + 1}",
+                    )
                 if time.monotonic() >= self.deadline_at:
                     return trace.budget_exceeded(
                         run_id, "DEADLINE",
@@ -277,6 +292,12 @@ class AgentRuntime:
                 args = call.get("args") or {}
                 if not isinstance(args, dict):
                     args = {}
+
+                if self._cancelled():
+                    return trace.cancel(
+                        run_id,
+                        f"Cancelled by the user before '{tool_name}' executed",
+                    )
 
                 spec = TOOLS.get(tool_name)
                 if spec is None:

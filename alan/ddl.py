@@ -331,6 +331,35 @@ CREATE TABLE IF NOT EXISTS sports_entries (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS sports_entries_uidx
     ON sports_entries (event_id, student_id);
+
+-- ---------------------------------------------------------------------------
+-- ALAN-1 Day 2 — the chat spine's data guarantees.
+-- ---------------------------------------------------------------------------
+
+-- One active run per thread.  The API returns 409, but the database is what
+-- actually forbids a second concurrent run: without this index two requests
+-- racing on the same thread could both start.
+CREATE UNIQUE INDEX IF NOT EXISTS agent_runs_thread_active_uidx
+    ON agent_runs (school_id, thread_id)
+    WHERE thread_id IS NOT NULL AND status IN ('PLANNING','RUNNING');
+
+-- Cancel must be an honest terminal state, not a REFUSED answer.  Widen the
+-- enum-like CHECK; no row is dropped or rewritten.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'agent_runs'::regclass
+          AND conname = 'agent_runs_status_check'
+          AND pg_get_constraintdef(oid) LIKE '%CANCELLED%'
+    ) THEN
+        ALTER TABLE agent_runs DROP CONSTRAINT IF EXISTS agent_runs_status_check;
+        ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check
+            CHECK (status IN ('PLANNING','RUNNING','AWAITING_HUMAN',
+                              'SUCCEEDED','REFUSED','BUDGET_EXCEEDED',
+                              'FAILED','CANCELLED'));
+    END IF;
+END $$;
 """
 
 _schema_ready = False

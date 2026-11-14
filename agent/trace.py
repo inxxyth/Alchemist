@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     intent         VARCHAR(48),
     status         VARCHAR(24)  NOT NULL DEFAULT 'PLANNING'
                    CHECK (status IN ('PLANNING','RUNNING','AWAITING_HUMAN',
-                                     'SUCCEEDED','REFUSED','BUDGET_EXCEEDED','FAILED')),
+                                     'SUCCEEDED','REFUSED','BUDGET_EXCEEDED',
+                                     'FAILED','CANCELLED')),
     plan           JSONB        NOT NULL DEFAULT '[]',
     plan_version   SMALLINT     NOT NULL DEFAULT 1,
     outcome        JSONB,
@@ -217,7 +218,8 @@ def find_by_key(school_id: str,
 def start_run(run_id: str, school_id: str, actor: str, session_role: str,
               goal: str, goal_digest: str, intent: str,
               max_steps: int = 8, max_llm_calls: int = 6,
-              deadline_s: float = 20.0) -> dict[str, Any]:
+              deadline_s: float = 20.0,
+              thread_id: Optional[str] = None) -> dict[str, Any]:
     if os.environ.get("MSOE_AGENT_SCRUB_GOAL", "on").lower() not in {"off", "0", "false"}:
         goal = pii_guard.redact_free_text(goal)[0]
 
@@ -228,12 +230,13 @@ def start_run(run_id: str, school_id: str, actor: str, session_role: str,
             cur.execute(
                 "INSERT INTO agent_runs "
                 "(run_id, school_id, actor, session_role, goal, goal_digest, "
-                " intent, status, max_steps, max_llm_calls, deadline_at) "
+                " intent, status, max_steps, max_llm_calls, deadline_at, "
+                " thread_id) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, 'PLANNING', %s, %s, "
-                "        NOW() + %s * INTERVAL '1 second') "
+                "        NOW() + %s * INTERVAL '1 second', %s) "
                 "ON CONFLICT (run_id) DO NOTHING",
                 (run_id, school_id, actor, session_role, goal, goal_digest,
-                 intent, max_steps, max_llm_calls, deadline_s),
+                 intent, max_steps, max_llm_calls, deadline_s, thread_id),
             )
         conn.commit()
     finally:
@@ -489,6 +492,46 @@ def budget_exceeded(run_id: str, kind: str,
         refusal_code=code,
         refusal_reason=reason,
     )
+
+
+def cancel(run_id: str, reason: str = "Cancelled by the user") -> dict[str, Any]:
+    """Mark an active run CANCELLED.  A terminal run is never rewritten.
+
+    Only ``PLANNING``/``RUNNING`` rows can be cancelled, so a late cancel
+    request cannot overwrite an answer a human has already read.
+    """
+    safe_reason = pii_guard.redact_free_text(reason or "")[0][:1000]
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE agent_runs SET status = 'CANCELLED', outcome = %s::jsonb, "
+                "ended_at = NOW() "
+                "WHERE run_id = %s AND status IN ('PLANNING','RUNNING') "
+                "RETURNING actor, school_id, intent, steps_used, llm_calls",
+                (_json({"cancelled": True, "reason": safe_reason}), run_id),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        _release(conn)
+
+    if row is not None:
+        actor, school_id, intent, steps_used, llm_calls = row
+        audit_log.record(
+            audit_log.EVENT_AGENT,
+            action="agent.run",
+            outcome="CANCELLED",
+            actor=actor,
+            school_id=school_id,
+            detail={"run_id": run_id, "status": "CANCELLED",
+                    "intent": intent, "steps_used": steps_used,
+                    "llm_calls": llm_calls, "reason": safe_reason},
+        )
+    return get_run(run_id) or {}
 
 
 def fail(run_id: str, error_detail: str) -> dict[str, Any]:

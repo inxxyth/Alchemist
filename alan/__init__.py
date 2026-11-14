@@ -1,8 +1,9 @@
 """Alan — the Alchemist school agent runtime and plugin persona.
 
-Day 1 creates the seams only: schema, models, artifact rendering, connector
-and voice protocols, and the native-tool manifest.  There is deliberately no
-orchestrator, no subagent and no write path in this package.
+Day 1 created the seams: schema, models, artifact rendering, connector and
+voice protocols, and the native-tool manifest.  Day 2 adds the chat spine, the
+evidence contract and the deterministic read-only concierge.  There is still no
+subagent, no send and no write path in this package.
 
 Hard rule for every module here: Alan **reads, explains, renders and
 proposes**.  Nothing in ``alan/`` sends email, WhatsApp or a portal submission,
@@ -14,4 +15,4 @@ from __future__ import annotations
 
 __all__ = ["__version__"]
 
-__version__ = "0.1.0-day1"
+__version__ = "0.2.0-day2"

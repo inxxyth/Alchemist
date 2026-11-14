@@ -62,6 +62,7 @@ import substitute_ranking
 from agent import AgentServices, catalogue as agent_tool_catalogue, run_agent
 from agent import trace as agent_trace
 from agent.policy import AgentGuardrailError
+from alan.router import build_router as build_alan_chat_router
 from action_outbox import ActionOutbox
 from approval_preflight import build_readiness
 from integrations.host import (
@@ -5562,6 +5563,11 @@ def _agent_services() -> AgentServices:
         llm=llm,
         graph=GRAPH_BACKEND,
     )
+
+
+# ALAN-1 Day 2 — the chat spine lives in alan/router.py, mounted here with one
+# line so main.py does not grow a second endpoint surface.
+app.include_router(build_alan_chat_router(_agent_services))
 
 
 @app.post("/api/v1/agent/run")
