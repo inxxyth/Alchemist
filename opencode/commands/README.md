@@ -12,7 +12,8 @@ canonical files live here; `make opencode-sync` copies them to
 | `/alan-verify [scope]` | `alan-qa` | Run the verification matrix and return a verdict |
 | `/alan-handoff` | `alan-lead` | Produce the end-of-task handoff report |
 | `/alan-release` | `alan-lead` | Run the final commit / Alan branch readiness gate |
-| `/start-day-2` | `alan-lead` | Start Alan Day 2 — chat spine, evidence contract and Overview API, with the Day 1 baseline gate enforced |
+| `/start-day-2` | `alan-lead` | Historical: start Alan Day 2 — chat spine, evidence contract and Overview API (executed) |
+| `/start-day-3` | `alan-lead` | Start Alan Day 3 — Day 2 answer-block carry-over, rejection reconciler, artifact templates; one agent owns backend + frontend |
 | `/alan-kickoff` | `alan-lead` | Historical: Alan Day 1 kickoff (executed 2026-11-13) |
 | `/alan-day1` | `alan-lead` | Alias for `/alan-kickoff` (compatibility) |
 
