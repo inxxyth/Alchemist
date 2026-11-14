@@ -115,6 +115,12 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_thread
 CREATE INDEX IF NOT EXISTS idx_chat_messages_school
     ON chat_messages (school_id, created_at DESC);
 
+-- Day 2 extension: the answer's typed blocks (metric/table/clause/graph).
+-- Derived from the run trace and stored with the message so a transcript
+-- replay is stable and the UI never has to ask a model what to draw.
+ALTER TABLE chat_messages
+    ADD COLUMN IF NOT EXISTS blocks JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 CREATE TABLE IF NOT EXISTS chat_artifacts (
     artifact_id      VARCHAR(24) PRIMARY KEY,
     school_id        VARCHAR(64) NOT NULL DEFAULT 'default',

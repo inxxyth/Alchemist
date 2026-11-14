@@ -54,11 +54,13 @@ class ChatMessage:
     content: str
     run_id: Optional[str] = None
     evidence: tuple[dict[str, Any], ...] = ()
+    blocks: tuple[dict[str, Any], ...] = ()
     created_at: Optional[datetime] = None
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> "ChatMessage":
         raw_evidence = _row_get(row, "evidence", []) or []
+        raw_blocks = _row_get(row, "blocks", []) or []
         return cls(
             message_id=str(_row_get(row, "message_id", "")),
             thread_id=str(_row_get(row, "thread_id", "")),
@@ -67,6 +69,7 @@ class ChatMessage:
             content=str(_row_get(row, "content", "")),
             run_id=_row_get(row, "run_id"),
             evidence=tuple(raw_evidence) if isinstance(raw_evidence, list) else (),
+            blocks=tuple(raw_blocks) if isinstance(raw_blocks, list) else (),
             created_at=_row_get(row, "created_at"),
         )
 

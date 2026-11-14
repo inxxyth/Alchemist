@@ -29,6 +29,7 @@ from agent import AgentRuntime
 from agent import trace
 from agent.schema import AgentServices
 
+from . import blocks as answer_blocks
 from . import evidence
 from .concierge import ReadOnlyPlanner, Route, route as route_message
 from .constants import EVENT_CHAT, THREAD_TITLE_MAX
@@ -132,6 +133,7 @@ def _thread_row(row: dict[str, Any]) -> dict[str, Any]:
 
 def _message_row(row: dict[str, Any]) -> dict[str, Any]:
     raw = row.get("evidence") or []
+    raw_blocks = row.get("blocks") or []
     return {
         "message_id": row["message_id"],
         "thread_id": row["thread_id"],
@@ -140,6 +142,7 @@ def _message_row(row: dict[str, Any]) -> dict[str, Any]:
         "content": row["content"],
         "run_id": row.get("run_id"),
         "evidence": raw if isinstance(raw, list) else [],
+        "blocks": raw_blocks if isinstance(raw_blocks, list) else [],
         "created_at": _iso(row.get("created_at")),
     }
 
@@ -226,18 +229,22 @@ def list_messages(thread_id: str, school_id: str) -> list[dict[str, Any]]:
 
 def append_message(thread_id: str, school_id: str, role: str, content: str,
                    run_id: Optional[str] = None,
-                   pills: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+                   pills: Optional[list[dict[str, Any]]] = None,
+                   answer_parts: Optional[list[dict[str, Any]]] = None
+                   ) -> dict[str, Any]:
     message_id = uuid.uuid4().hex[:24]
     safe = evidence.clean_text(content, 8000)
     row = _execute(
         """
         INSERT INTO chat_messages
-            (message_id, thread_id, school_id, role, content, run_id, evidence)
-        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+            (message_id, thread_id, school_id, role, content, run_id,
+             evidence, blocks)
+        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
         RETURNING *
         """,
         (message_id, thread_id, school_id, role, safe, run_id,
-         psycopg2.extras.Json(pills or [])),
+         psycopg2.extras.Json(pills or []),
+         psycopg2.extras.Json(answer_parts or [])),
     )
     return _message_row(row or {})
 
@@ -438,9 +445,10 @@ def _persist_answer(run: dict[str, Any], thread_id: str,
         return
     status = str(run.get("status") or "")
     pills = evidence.evidence_for_run(run, school_id)
+    parts = answer_blocks.blocks_for_run(run, school_id)
     content = evidence.clean_text(_answer_text(run), 8000)
     append_message(thread_id, school_id, "assistant", content,
-                   run_id=run_id, pills=pills)
+                   run_id=run_id, pills=pills, answer_parts=parts)
     touch_thread(thread_id, school_id)
     if status == "REFUSED":
         audit_log.record(

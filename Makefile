@@ -81,7 +81,7 @@ test:
 	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
 	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py test_offline_mode.py test_clinic.py test_grading_engine.py
 	python3 -m pytest -q test_attendance_comms.py test_attendance_api.py
-	python3 -m pytest -q test_alan_schema.py test_alan_artifacts.py test_alan_tool_manifest.py test_alan_connectors.py test_alan_composio.py test_alan_voice.py test_alan_evidence.py test_alan_chat.py
+	python3 -m pytest -q test_alan_schema.py test_alan_artifacts.py test_alan_tool_manifest.py test_alan_connectors.py test_alan_composio.py test_alan_voice.py test_alan_evidence.py test_alan_blocks.py test_alan_chat.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
 
 # Attendance outreach: scanner + approval-gated staging + batch execution.

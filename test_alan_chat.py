@@ -215,6 +215,10 @@ def _pills(answer: dict, kind: str) -> list[dict]:
     return [p for p in answer["evidence"] if p.get("kind") == kind]
 
 
+def _blocks(answer: dict, kind: str) -> list[dict]:
+    return [b for b in answer.get("blocks", []) if b.get("kind") == kind]
+
+
 # ---------------------------------------------------------------------------
 # Schema
 # ---------------------------------------------------------------------------
@@ -262,6 +266,10 @@ def test_schema_forbids_a_second_active_run_and_accepts_cancelled(school) -> Non
             cur.execute(
                 "SELECT indexname FROM pg_indexes WHERE tablename = 'agent_runs' "
                 "AND indexname = 'agent_runs_thread_active_uidx'")
+            assert cur.fetchone() is not None
+            cur.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'chat_messages' AND column_name = 'blocks'")
             assert cur.fetchone() is not None
     finally:
         conn.close()
@@ -337,6 +345,13 @@ def test_roster_question_answers_with_evidence_and_starts_nothing(school) -> Non
     assert roster[0]["as_of"]
     assert roster[0]["policy_pack_version"].startswith("sha256:")
 
+    metrics = _blocks(answer, "metric")
+    assert len(metrics) == 1
+    assert metrics[0]["value"] == 3
+    assert metrics[0]["unit"] == "students"
+    assert metrics[0]["label"] == "Grade 7 students"
+    assert metrics[0]["policy_pack_version"].startswith("sha256:")
+
     assert _count("approval_actions", school) == approvals_before
     assert _count_outbox(school) == outbox_before
 
@@ -358,6 +373,12 @@ def test_attendance_question_cites_a_clause_and_the_pack_version(school) -> None
     assert policy[0]["clause_id"]
     assert policy[0]["policy_pack_version"].startswith("sha256:")
     assert _pills(answer, "attendance")
+
+    tables = _blocks(answer, "table")
+    assert len(tables) == 1
+    assert tables[0]["columns"] == ["Stage", "Students"]
+    assert tables[0]["rows"]
+    assert _blocks(answer, "clause")[0]["clause_id"] == policy[0]["clause_id"]
 
 
 def test_policy_lookup_refuses_without_a_named_risk(school) -> None:
@@ -382,6 +403,7 @@ def test_free_language_without_a_route_is_a_typed_refusal(school) -> None:
     answer = _answers(body)[0]
     assert body["run"]["status"] == "REFUSED"
     assert _pills(answer, "refusal")[0]["code"] == "NO_EVIDENCE"
+    assert answer["blocks"] == []
     assert "world cup" not in answer["content"]
 
 
