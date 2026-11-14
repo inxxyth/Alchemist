@@ -236,6 +236,64 @@ def document_clause_codes(reference: str, title: str, clause_numbers: Iterable[s
     return [f"{base}§{num}" for num in clause_numbers]
 
 
+#: Version cache keyed by the resolved pack plus the stat of every document.
+_VERSION_CACHE: dict[tuple[Any, ...], str] = {}
+
+
+def pack_version(school_id: str | None = None) -> str | None:
+    """Version of the **loaded** pack for a school: ``sha256:<hex>`` or ``None``.
+
+    The digest is taken over a canonical manifest of the pack id and every
+    policy document's content hash.  It therefore changes when a clause is
+    edited, added or removed, and it is derived from the bytes on disk at this
+    process — never from a hardcoded release string (PLAN §4.5).  ``None``
+    means the school has no pack, so a citation cannot claim a version.
+    """
+    pack_dir = pack_dir_for_school(school_id)
+    if pack_dir is None:
+        return None
+    try:
+        documents = iter_pack_documents(pack_dir)
+        if not documents:
+            return None
+        resolved = str(pack_dir.resolve())
+        stat_key = tuple(
+            (doc.name, doc.stat().st_mtime_ns, doc.stat().st_size)
+            for doc in documents
+        )
+    except OSError:
+        return None
+
+    try:
+        pack_id = load_pack_config(pack_dir).pack_id
+    except PackConfigError:
+        # A pack without config can still be cited by content; its directory
+        # name is the only honest identifier available.
+        pack_id = pack_dir.name
+
+    cache_key = (resolved, pack_id, stat_key)
+    cached = _VERSION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        manifest = {
+            "pack_id": pack_id,
+            "documents": [
+                {"name": doc.name, "sha256": pack_content_hash(doc)}
+                for doc in documents
+            ],
+        }
+    except OSError:
+        return None
+    digest = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    version = f"sha256:{digest}"
+    _VERSION_CACHE[cache_key] = version
+    return version
+
+
 # ---------------------------------------------------------------------------
 # School → pack resolution
 # ---------------------------------------------------------------------------
@@ -251,6 +309,7 @@ def register_school_pack(school_id: str, pack_dir: str | os.PathLike[str]) -> Pa
 
 def clear_school_pack_registry() -> None:
     _SCHOOL_PACKS.clear()
+    _VERSION_CACHE.clear()
 
 
 def _env_pack_map() -> dict[str, Path]:
