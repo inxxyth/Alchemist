@@ -55,7 +55,12 @@ test("plugin shell renders Overview and Alan with an empty state", async ({ page
   // No invented counts: the four tiles are placeholders.
   await expect(page.getByText("Work today")).toBeVisible();
   await expect(page.getByText("Hours returned")).toBeVisible();
-  await expect(page.getByText("Nothing is staged yet.")).toBeVisible();
+  // The queue is real data: a demo database may have pending approvals, so
+  // the card shows either the zero sentence or the actual count. A placeholder
+  // would satisfy neither.
+  await expect(
+    page.getByText(/Nothing is staged yet\.|\d+ waiting/),
+  ).toBeVisible();
 
   // Every infographic is either an SVG or an explicit empty state.
   const charts = page.getByTestId("alan-infographic");

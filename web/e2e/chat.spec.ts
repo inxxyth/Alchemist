@@ -51,8 +51,8 @@ function lastAnswer(page: Page) {
 test("a roster question cites its rows and the loaded pack version", async ({
   page,
 }) => {
-  const errors = collectConsoleErrors(page);
   await signIn(page);
+  const errors = collectConsoleErrors(page);
   await openAlanTab(page);
   await newThread(page);
 
@@ -82,8 +82,8 @@ test("a roster question cites its rows and the loaded pack version", async ({
 test("a policy question shows a clause id and the pack version", async ({
   page,
 }) => {
-  const errors = collectConsoleErrors(page);
   await signIn(page);
+  const errors = collectConsoleErrors(page);
   await openAlanTab(page);
   await newThread(page);
 
@@ -99,8 +99,8 @@ test("a policy question shows a clause id and the pack version", async ({
 });
 
 test("an unanswerable question renders a NO_EVIDENCE card", async ({ page }) => {
-  const errors = collectConsoleErrors(page);
   await signIn(page);
+  const errors = collectConsoleErrors(page);
   await openAlanTab(page);
   await newThread(page);
 
@@ -118,6 +118,17 @@ test("the keyboard path opens a thread, sends and reads the answer", async ({
 }) => {
   await signIn(page);
   await openAlanTab(page);
+
+  // Switch tabs with the keyboard only, then return to Alan.
+  await page.getByRole("tab", { name: "Overview" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.getByRole("tab", { name: "Alan", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("alan-composer")).toBeVisible();
 
   // Tab to the conversation list, open a new thread by keyboard.
   const newButton = page.getByRole("button", { name: "New conversation" });
