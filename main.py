@@ -248,6 +248,32 @@ def _auth_rejection(
     )
 
 
+def _rate_limit_key(request: Request) -> str:
+    """Scope a fixed window to the presented credential, not the client IP.
+
+    A school sits behind one NAT, and a test run makes every browser session
+    share an address too. Bucketing only by address lets one session exhaust
+    the budget and makes every other session look signed out (the ALAN-1 Day 6
+    Playwright flake: a 429 on ``/api/v1/chat/threads`` rendered as an empty
+    conversation list). A valid API key or session token is a stronger
+    identity; an unauthenticated caller still falls back to the address.
+    """
+    api_key = request.headers.get("x-api-key", "").strip()
+    if api_key:
+        return f"key:{audit_log.key_fingerprint(api_key)}"
+    auth_header = request.headers.get("authorization", "")
+    token = (auth_header[7:].strip()
+             if auth_header.lower().startswith("bearer ") else "")
+    if not token:
+        token = request.cookies.get(SESSION_COOKIE, "")
+    if token:
+        digest = hashlib.sha256(
+            token.encode("utf-8", "replace")).hexdigest()[:16]
+        return f"session:{digest}"
+    host = request.client.host if request.client else "unknown"
+    return f"ip:{host}"
+
+
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
     """Authenticate every /api/v1/* route with an API key or browser session.
@@ -262,7 +288,7 @@ async def require_api_key(request: Request, call_next):
     """
     path = request.url.path
     if request.method != "OPTIONS" and path.startswith("/api/v1/"):
-        key = request.client.host if request.client else "unknown"
+        key = _rate_limit_key(request)
         limit = (AUTH_RATE_LIMIT_PER_MINUTE
                  if path in _AUTH_EXCHANGE_PATHS
                  else API_RATE_LIMIT_PER_MINUTE)

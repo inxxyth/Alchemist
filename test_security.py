@@ -7,6 +7,7 @@ import os
 import time
 import unittest
 import uuid
+from unittest.mock import patch
 
 os.environ.setdefault("MSOE_SYNTHETIC_SHARED_SECRET", "g7-test-secret-0123456789")
 os.environ.setdefault("MSOE_GIBBON_SHARED_SECRET", "g7-test-secret-0123456789")
@@ -46,6 +47,46 @@ class CsrfTest(unittest.TestCase):
         self.assertNotEqual(first, other)
         self.assertTrue(security.verify_csrf(SECRET, "session-one", first))
         self.assertFalse(security.verify_csrf(SECRET, "session-one", other))
+
+
+class RateLimitScopeTest(unittest.TestCase):
+    """The API window is scoped to the credential, not the shared address."""
+
+    def setUp(self):
+        security.rate_limiter.reset()
+        auth_gibbon.reset_replay_cache()
+        self.client = TestClient(main.app)
+
+    def _login(self) -> str:
+        assertion = auth_gibbon.sign_payload({
+            "person_id": "G7-ADMIN",
+            "role": "admin",
+            "school_id": "default",
+            "ts": int(time.time()),
+            "nonce": uuid.uuid4().hex,
+        }, SECRET)
+        response = self.client.post(
+            "/api/v1/auth/launch", json={"assertion": assertion})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["token"]
+
+    def test_two_sessions_do_not_share_one_ip_budget(self):
+        first = self._login()
+        second = self._login()
+        with patch.object(main, "API_RATE_LIMIT_PER_MINUTE", 3):
+            first_headers = {"Authorization": f"Bearer {first}"}
+            for _ in range(3):
+                allowed = self.client.get("/api/v1/me", headers=first_headers)
+                self.assertEqual(allowed.status_code, 200, allowed.text)
+            blocked = self.client.get("/api/v1/me", headers=first_headers)
+            self.assertEqual(blocked.status_code, 429, blocked.text)
+            # Under address keying this request was the one that made the
+            # browser look signed out. A different session has its own window.
+            other = self.client.get(
+                "/api/v1/me",
+                headers={"Authorization": f"Bearer {second}"},
+            )
+            self.assertEqual(other.status_code, 200, other.text)
 
 
 class ApiSecurityTest(unittest.TestCase):
