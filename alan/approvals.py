@@ -204,7 +204,7 @@ def rejection_block(record: Mapping[str, Any]) -> Optional[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Re-stage back-reference (read only)
+# Re-stage bookkeeping (reads only — the insert belongs to ApprovalStore)
 # ---------------------------------------------------------------------------
 
 def restage_children(school_id: str,
@@ -228,17 +228,286 @@ def restage_children(school_id: str,
         conn.close()
 
 
+def active_restage(school_id: str,
+                   source_action_id: str) -> Optional[dict[str, Any]]:
+    """The pending re-stage for this action, if one is already waiting.
+
+    Used for idempotency: a second click returns the same row instead of
+    staging a duplicate.
+    """
+    for child in restage_children(school_id, source_action_id):
+        if str(child.get("status")) == "PENDING_HUMAN_APPROVAL":
+            return child
+    return None
+
+
+def stage_restage(*, school_id: str, source_action_id: str, source: Mapping[str, Any],
+                  note: str, actor: str) -> tuple[dict[str, Any], bool]:
+    """Stage a rejected action again as a new pending row.
+
+    Returns ``(row, created)``. ``created=False`` means a pending re-stage for
+    this source already existed and is returned unchanged — a double click
+    cannot double the queue.
+
+    The idempotency check and the insert share one transaction guarded by a
+    transaction-scoped advisory lock, so two concurrent clicks serialise
+    instead of racing. The id comes from the same ``approval_actions_seq`` the
+    normal staging path uses, so a re-stage can never collide with a staged id.
+
+    This is a queue row and nothing else: no execution, no send, no approval.
+    """
+    payload = {**(source.get("payload") or {})}
+    # Tenant comes from the stored record, never from a request body.
+    payload["school_id"] = school_id
+    payload[RESTAGE_MARKER] = source_action_id
+    payload["restage_note"] = note
+    payload["restaged_by"] = actor
+    payload["restaged_at"] = _now()
+    original_reason = str(source.get("reason") or "Re-staged by a human reviewer.")
+    reason = f"Re-staged from {source_action_id}: {original_reason}"[:2000]
+    category = str(source.get("category") or "WRITE")
+    action = str(source.get("action") or "")
+    lock_key = f"restage:{school_id}:{source_action_id}"
+
+    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                        (lock_key,))
+            cur.execute(
+                """
+                SELECT * FROM approval_actions
+                 WHERE school_id = %s AND payload->>%s = %s
+                   AND status = 'PENDING_HUMAN_APPROVAL'
+                 ORDER BY created_at DESC, action_id DESC
+                 LIMIT 1
+                """,
+                (school_id, RESTAGE_MARKER, source_action_id),
+            )
+            existing = cur.fetchone()
+            if existing is not None:
+                return dict(existing), False
+            cur.execute("SELECT nextval('approval_actions_seq') AS seq")
+            new_id = f"ACT-{int(cur.fetchone()['seq']):05d}"
+            cur.execute(
+                """
+                INSERT INTO approval_actions
+                    (action_id, school_id, action, category, reason, payload)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                RETURNING *
+                """,
+                (new_id, school_id, action, category, reason,
+                 psycopg2.extras.Json(payload)),
+            )
+            created = dict(cur.fetchone())
+        conn.commit()
+        return created, True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Read-only reconciler
+# ---------------------------------------------------------------------------
+
+#: Findings are reported, never repaired. A human decides.
+MISMATCH_KINDS: tuple[str, ...] = (
+    "REJECTED_WITH_OUTBOX",          # a rejection must never reach the outbox
+    "PENDING_WITH_SUCCEEDED_OUTBOX", # a pending action already wrote something
+    "EXECUTED_WITHOUT_OUTBOX",       # an approved write left no replay-safe row
+    "ORPHAN_OUTBOX",                 # an outbox row with no approval
+    "DUPLICATE_RESTAGE",             # two pending re-stages of one action
+)
+
+
+def _row(cur: psycopg2.extensions.cursor) -> dict[str, Any]:
+    return dict(zip([d[0] for d in cur.description], cur.fetchone()))
+
+
+def reconcile(school_id: str) -> dict[str, Any]:
+    """Report approval/outbox disagreements for one school.
+
+    Strictly read-only: no update, no delete, no retry. A ``FAILED`` outbox row
+    is *not* a mismatch — it is a visible, retryable row, and silently retrying
+    or repairing it here would hide the very failure the outbox exists to show.
+    """
+    findings: list[dict[str, Any]] = []
+    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    try:
+        with conn.cursor() as cur:
+            # A rejected action is a human "no". Nothing may have been written.
+            cur.execute(
+                """
+                SELECT a.action_id, a.action, a.status, o.id AS outbox_id,
+                       o.status AS outbox_status
+                  FROM approval_actions a
+                  JOIN action_outbox o ON o.action_id = a.action_id
+                 WHERE a.school_id = %s AND a.status = 'REJECTED'
+                 ORDER BY a.action_id
+                """,
+                (school_id,),
+            )
+            for action_id, action, status, outbox_id, outbox_status in cur.fetchall():
+                findings.append({
+                    "kind": "REJECTED_WITH_OUTBOX",
+                    "action_id": action_id,
+                    "action": action,
+                    "detail": (f"rejected action has outbox #{outbox_id} "
+                               f"({outbox_status})"),
+                })
+
+            # A pending action must not already have a successful side effect.
+            cur.execute(
+                """
+                SELECT a.action_id, a.action, o.id AS outbox_id
+                  FROM approval_actions a
+                  JOIN action_outbox o ON o.action_id = a.action_id
+                 WHERE a.school_id = %s
+                   AND a.status = 'PENDING_HUMAN_APPROVAL'
+                   AND o.status = 'SUCCEEDED'
+                 ORDER BY a.action_id
+                """,
+                (school_id,),
+            )
+            for action_id, action, outbox_id in cur.fetchall():
+                findings.append({
+                    "kind": "PENDING_WITH_SUCCEEDED_OUTBOX",
+                    "action_id": action_id,
+                    "action": action,
+                    "detail": (f"pending action already has succeeded outbox "
+                               f"#{outbox_id}"),
+                })
+
+            # An executed write must have a replay-safe row unless the side
+            # effect was explicitly simulated (no external target).
+            cur.execute(
+                """
+                SELECT a.action_id, a.action, a.executed_result
+                  FROM approval_actions a
+                 WHERE a.school_id = %s AND a.status = 'EXECUTED'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM action_outbox o
+                        WHERE o.action_id = a.action_id
+                   )
+                 ORDER BY a.action_id
+                """,
+                (school_id,),
+            )
+            for action_id, action, result in cur.fetchall():
+                if isinstance(result, Mapping) and result.get("simulated"):
+                    continue
+                findings.append({
+                    "kind": "EXECUTED_WITHOUT_OUTBOX",
+                    "action_id": action_id,
+                    "action": action,
+                    "detail": "executed action has no outbox row",
+                })
+
+            # An outbox row whose approval does not exist cannot be explained.
+            # ``action_outbox`` has no school column, so the row is attributed
+            # by the ``school_id`` inside its payload. A row whose payload
+            # carries no school cannot be attributed to a tenant and is
+            # therefore never shown to one — reporting it here would leak
+            # another school's action id.
+            cur.execute(
+                """
+                SELECT o.id AS outbox_id, o.action_id, o.status,
+                       o.last_error, o.dead_letter
+                  FROM action_outbox o
+                 WHERE o.payload->>'school_id' = %s
+                   AND NOT EXISTS (
+                       SELECT 1 FROM approval_actions a
+                        WHERE a.action_id = o.action_id
+                   )
+                 ORDER BY o.id
+                """,
+                (school_id,),
+            )
+            for outbox_id, action_id, status, last_error, dead_letter in cur.fetchall():
+                findings.append({
+                    "kind": "ORPHAN_OUTBOX",
+                    "action_id": action_id,
+                    "outbox_id": outbox_id,
+                    "detail": (f"outbox #{outbox_id} ({status}"
+                               f"{', dead letter' if dead_letter else ''}) has no "
+                               "approval row"),
+                })
+
+            # Two live re-stages of the same rejection would double the queue.
+            cur.execute(
+                """
+                SELECT payload->>%s AS source_action_id,
+                       COUNT(*) AS pending_count,
+                       ARRAY_AGG(action_id ORDER BY action_id) AS action_ids
+                  FROM approval_actions
+                 WHERE school_id = %s
+                   AND status = 'PENDING_HUMAN_APPROVAL'
+                   AND payload ? %s
+                 GROUP BY payload->>%s
+                HAVING COUNT(*) > 1
+                 ORDER BY source_action_id
+                """,
+                (RESTAGE_MARKER, school_id, RESTAGE_MARKER, RESTAGE_MARKER),
+            )
+            for source_action_id, pending_count, action_ids in cur.fetchall():
+                findings.append({
+                    "kind": "DUPLICATE_RESTAGE",
+                    "action_id": source_action_id,
+                    "detail": (f"{pending_count} pending re-stages: "
+                               + ", ".join(action_ids or [])),
+                })
+
+        # Visibility, not a finding: a failed row is expected to stay visible
+        # and retryable through POST /api/v1/outbox/{id}/retry.
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT COUNT(*) FROM action_outbox
+                 WHERE status = 'FAILED'
+                   AND action_id IN (
+                       SELECT action_id FROM approval_actions WHERE school_id = %s
+                   )
+                """,
+                (school_id,),
+            )
+            failed_visible = int(cur.fetchone()[0])
+    finally:
+        conn.close()
+
+    by_kind: dict[str, int] = {kind: 0 for kind in MISMATCH_KINDS}
+    for finding in findings:
+        by_kind[finding["kind"]] = by_kind.get(finding["kind"], 0) + 1
+    return {
+        "status": "OK",
+        "school_id": school_id,
+        "as_of": _now(),
+        "read_only": True,
+        "repaired": False,
+        "mismatch_count": len(findings),
+        "by_kind": by_kind,
+        "findings": findings,
+        "failed_outbox_visible": failed_visible,
+    }
+
+
 __all__ = [
     "DEFAULT_REJECTION_NOTE",
     "MAX_NOTE_CHARS",
     "MEMORY_CONFIDENCE",
     "MEMORY_SCOPE",
     "MEMORY_SOURCE",
+    "MISMATCH_KINDS",
     "RESTAGE_MARKER",
+    "active_restage",
     "chip_key",
+    "reconcile",
     "rejection_block",
     "rejection_chip",
     "restage_children",
     "scrub_note",
+    "stage_restage",
     "store_rejection_chip",
 ]

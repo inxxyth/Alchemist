@@ -79,6 +79,18 @@ def _outbox_rows(action_id: str) -> list[dict]:
         ]
 
 
+def _pending_children(source_action_id: str) -> list[str]:
+    with main.get_pg_cursor() as (cur, _conn):
+        cur.execute(
+            "SELECT action_id FROM approval_actions "
+            "WHERE payload->>'restaged_from' = %s "
+            "AND status = 'PENDING_HUMAN_APPROVAL' "
+            "ORDER BY action_id",
+            (source_action_id,),
+        )
+        return [row[0] for row in cur.fetchall()]
+
+
 @pytest.fixture()
 def school(monkeypatch):
     sid = _new_school()
@@ -280,3 +292,182 @@ def test_pending_action_has_no_rejection_block(school, client):
     body = response.json()
     assert body["rejection"] is None
     assert body["rejection_reason"] is None
+
+
+# ---------------------------------------------------------------------------
+# Re-stage: one new pending row, nothing executed
+# ---------------------------------------------------------------------------
+
+def _reject(client, action_id: str, note: str = "Wrong cohort.") -> None:
+    response = client.post(
+        f"/api/v1/approvals/{action_id}/execute",
+        json={"decision": "reject", "reviewer": "principal", "note": note},
+        headers=_headers(),
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_restage_creates_one_pending_row_and_no_outbox_row(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id, "Wrong cohort: retry after the roster fix.")
+
+    response = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={"reviewer": "principal"},
+        headers=_headers(),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["created"] is True
+    assert body["idempotent"] is False
+    assert body["status"] == "STAGED"
+
+    new_id = body["new_action_id"]
+    assert new_id and new_id != action_id
+    children = _pending_children(action_id)
+    assert children == [new_id]
+
+    new_record = main.approval_store.get(new_id)
+    assert new_record["status"] == "PENDING_HUMAN_APPROVAL"
+    assert new_record["action"] == ACTION
+    assert new_record["school_id"] == school
+    assert new_record["payload"]["restaged_from"] == action_id
+    assert new_record["payload"]["restage_note"] == \
+        "Wrong cohort: retry after the roster fix."
+
+    # A re-stage is a queue row and nothing else.
+    assert _outbox_rows(action_id) == []
+    assert _outbox_rows(new_id) == []
+
+    # The rejected action stays readable as history.
+    source = main.approval_store.get(action_id)
+    assert source["status"] == "REJECTED"
+    assert source["rejection_reason"] == "Wrong cohort: retry after the roster fix."
+
+
+def test_second_restage_does_not_duplicate(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id)
+
+    first = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={}, headers=_headers(),
+    ).json()
+    second = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={}, headers=_headers(),
+    ).json()
+
+    assert first["created"] is True
+    assert second["created"] is False
+    assert second["idempotent"] is True
+    assert second["status"] == "ALREADY_PENDING"
+    assert second["new_action_id"] == first["new_action_id"]
+    assert _pending_children(action_id) == [first["new_action_id"]]
+
+
+def test_restage_carries_the_rejection_note_by_default(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id, "Send it in Arabic, not English.")
+    body = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={}, headers=_headers(),
+    ).json()
+    assert body["note"] == "Send it in Arabic, not English."
+    assert body["approval"]["payload"]["restage_note"] == \
+        "Send it in Arabic, not English."
+
+
+def test_restage_accepts_a_new_note(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id, "Wrong cohort.")
+    body = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={"note": "Roster corrected; send now."},
+        headers=_headers(),
+    ).json()
+    assert body["approval"]["payload"]["restage_note"] == \
+        "Roster corrected; send now."
+
+
+def test_restage_refuses_a_non_rejected_action(school, client):
+    action_id = _stage(school)
+    response = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={}, headers=_headers(),
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "RESTAGE_NOT_REJECTED"
+    assert _pending_children(action_id) == []
+
+
+def test_restage_refuses_an_unknown_action(client):
+    response = client.post(
+        "/api/v1/approvals/ACT-99999/restage", json={}, headers=_headers(),
+    )
+    assert response.status_code == 404
+
+
+def test_cross_tenant_restage_is_refused(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id)
+
+    response = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={"school_id": OTHER_SCHOOL},
+        headers=_headers("other-test-key"),
+    )
+    assert response.status_code == 403
+    assert _pending_children(action_id) == []
+
+
+def test_restage_without_the_approvals_permission_is_refused(school, client):
+    """The API refuses independently of whether the UI hid the button."""
+    action_id = _stage(school)
+    _reject(client, action_id)
+
+    original = main.API_KEYS
+    main.API_KEYS = {school: "reader-key"}
+    try:
+        client.headers.update({"X-API-Key": "reader-key"})
+        # A service key carries every permission, so simulate a browser
+        # session whose permission set lacks `approvals`.
+        from starlette.requests import Request as StarletteRequest
+
+        scope = {
+            "type": "http", "method": "POST", "path": "/",
+            "headers": [], "query_string": b"", "state": {
+                "school_id": school, "person_id": "reader",
+                "permissions": ["chat"], "role": "teacher",
+            },
+        }
+        request = StarletteRequest(scope)
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as refused:
+            main.restage_approval(
+                action_id,
+                main.ApprovalRestageRequest(reviewer="reader"),
+                request,
+            )
+        assert refused.value.status_code == 403
+        assert _pending_children(action_id) == []
+    finally:
+        main.API_KEYS = original
+        client.headers.pop("X-API-Key", None)
+
+
+def test_restage_is_well_under_three_seconds(school, client):
+    """The operator's click must reach a pending row in under three seconds."""
+    action_id = _stage(school)
+    _reject(client, action_id, "Retry.")
+
+    response = client.post(
+        f"/api/v1/approvals/{action_id}/restage",
+        json={}, headers=_headers(),
+    )
+    assert response.status_code == 200, response.text
+    elapsed_ms = response.json()["elapsed_ms"]
+    assert elapsed_ms < 3000, f"re-stage took {elapsed_ms} ms"
+    # Recorded in the run output so the gate number is not a guess.
+    print(f"[M1] re-stage to pending row: {elapsed_ms} ms")

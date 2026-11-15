@@ -1180,6 +1180,18 @@ class ApprovalDecision(BaseModel):
     force: bool = Field(False, description="Execute despite preflight blockers")
 
 
+class ApprovalRestageRequest(BaseModel):
+    """The human's re-stage of a rejected action.
+
+    The note is context for the new pending row, not a decision; an empty note
+    falls back to the note persisted at rejection time. No field here can
+    select a tenant, a school or an executor.
+    """
+
+    reviewer: Optional[str] = Field("principal", description="Reviewing role")
+    note: Optional[str] = Field(None, max_length=500)
+
+
 class ApprovalExecuteResponse(BaseModel):
     status: str
     action_id: str
@@ -1781,6 +1793,29 @@ def _approval_basis(record: dict[str, Any]) -> dict[str, Any]:
     return basis
 
 
+@app.get("/api/v1/approvals/reconciliation")
+def approval_reconciliation(request: Request) -> dict[str, Any]:
+    """Report approval/outbox disagreements. Never repairs one.
+
+    Declared before ``/api/v1/approvals/{action_id}`` so the literal path wins
+    over the parameterised one.
+    """
+    guardrail.assert_no_write("approval_reconciliation")
+    caller_school = _caller_school(request)
+    report = alan_approvals.reconcile(caller_school)
+    audit_log.record(
+        audit_log.EVENT_APPROVAL,
+        action="approvals.reconciliation",
+        outcome="OK" if report["mismatch_count"] == 0 else "MISMATCH",
+        actor=str(getattr(request.state, "person_id", "") or "").strip()
+              or caller_school,
+        school_id=caller_school,
+        detail={"mismatch_count": report["mismatch_count"],
+                "by_kind": report["by_kind"], "repaired": False},
+    )
+    return report
+
+
 @app.get("/api/v1/approvals/{action_id}")
 def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
     """Full approval context plus read-only host readiness checks."""
@@ -2321,6 +2356,102 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         executed_result=result,
         message=message,
     )
+
+
+@app.post("/api/v1/approvals/{action_id}/restage")
+def restage_approval(action_id: str, body: ApprovalRestageRequest,
+                     request: Request) -> dict[str, Any]:
+    """Stage a rejected action again, on a human click.
+
+    The only effect is one new ``PENDING_HUMAN_APPROVAL`` row carrying the
+    human's reason as context. Nothing executes, sends, submits or approves.
+    A second click returns the pending row it already created.
+    """
+    started = time.monotonic()
+    record = approval_store.get(action_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
+    caller_school = _reject_cross_school(
+        request, record.get("school_id"),
+        f"POST /api/v1/approvals/{action_id}/restage",
+    )
+    action_school = record.get("school_id") or caller_school or "default"
+
+    # The middleware already gates /api/v1/approvals on the `approvals`
+    # permission for a browser session. This is the explicit refusal the UI
+    # contract promises, and it also covers a future route move.
+    permissions = list(getattr(request.state, "permissions", []) or [])
+    actor = str(getattr(request.state, "person_id", "") or "").strip() or caller_school
+    if "approvals" not in permissions:
+        audit_log.record(
+            audit_log.EVENT_APPROVAL,
+            action="approvals.restage",
+            outcome="DENIED",
+            actor=actor,
+            school_id=action_school,
+            detail={"action_id": action_id, "reason": "missing approvals permission"},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "RESTAGE_FORBIDDEN",
+                    "message": "Re-staging an approval requires the approvals permission."},
+        )
+
+    if str(record.get("status")) != "REJECTED":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "RESTAGE_NOT_REJECTED",
+                    "message": (f"Action '{action_id}' is {record.get('status')}; "
+                                "only a rejected action can be re-staged.")},
+        )
+
+    # The note the human typed now wins; otherwise the rejection reason — and
+    # the memory chip — carries forward. Both are already PII-scrubbed.
+    note = alan_approvals.scrub_note(
+        body.note or record.get("rejection_reason") or "",
+        school_id=action_school, actor=actor)
+    row, created = alan_approvals.stage_restage(
+        school_id=action_school,
+        source_action_id=action_id,
+        source=record,
+        note=note,
+        actor=actor,
+    )
+    elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+    audit_log.record(
+        audit_log.EVENT_APPROVAL,
+        action="approvals.restage",
+        outcome="STAGED" if created else "IDEMPOTENT",
+        actor=actor,
+        school_id=action_school,
+        detail={
+            "source_action_id": action_id,
+            "new_action_id": row.get("action_id"),
+            "action": record.get("action"),
+            "reviewer": body.reviewer,
+            "note": note,
+            "created": created,
+            "elapsed_ms": elapsed_ms,
+            "restage_path": f"/api/v1/approvals/{action_id}/restage",
+        },
+    )
+    return {
+        "status": "STAGED" if created else "ALREADY_PENDING",
+        "created": created,
+        "idempotent": not created,
+        "source_action_id": action_id,
+        "new_action_id": row.get("action_id"),
+        "action": record.get("action"),
+        "school_id": action_school,
+        "note": note,
+        "approval": approval_store.get(str(row.get("action_id"))),
+        "elapsed_ms": elapsed_ms,
+        "message": (
+            f"Action {action_id} re-staged as {row.get('action_id')}; "
+            "nothing was executed." if created else
+            f"Action {action_id} is already re-staged as {row.get('action_id')}."
+        ),
+    }
 
 
 @app.post("/api/v1/approvals/execute-batch")
