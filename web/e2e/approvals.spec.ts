@@ -99,7 +99,11 @@ test("a rejection keeps its note, its chip, and can be re-staged once", async ({
   // 3. One click re-stages it, and says so without claiming a write.
   const before = await pendingIds(request);
   await panel.getByTestId("approval-restage").click();
-  await expect(page.getByText(/re-staged as ACT-/)).toBeVisible();
+  // The status line is scoped to this panel: other rejections already carry
+  // their own "Already re-staged as" labels.
+  const status = page.locator(".rejection-list .inline-message");
+  await expect(status).toContainText("re-staged as ACT-");
+  await expect(status).toContainText("nothing was executed");
 
   const after = await pendingIds(request);
   const added = after.filter((id) => !before.includes(id));
