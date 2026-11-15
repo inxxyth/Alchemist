@@ -247,6 +247,62 @@ test("the family shield and outreach cards agree with the API", async ({
   await expect(outreachCard.getByRole("link")).toHaveCount(0);
 });
 
+test("the grading moderation and portal co-sign cards agree with the API", async ({
+  page,
+  request,
+}) => {
+  const headers = { "X-API-Key": API_KEY };
+  const moderationResponse = await request.get(
+    `${API}/api/v1/chat/grading/moderation`,
+    { headers },
+  );
+  expect(moderationResponse.ok()).toBeTruthy();
+  const moderation = await moderationResponse.json();
+  const cosignResponse = await request.get(
+    `${API}/api/v1/chat/sinker/readiness`,
+    { headers },
+  );
+  expect(cosignResponse.ok()).toBeTruthy();
+  const cosign = await cosignResponse.json();
+
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+
+  const moderationCard = page.getByTestId("alan-grading-moderation");
+  await expect(moderationCard).toBeVisible();
+  const queueRows = moderationCard.getByTestId("alan-moderation-queue-row");
+  await expect(queueRows).toHaveCount(5);
+  const statuses = [
+    "NEEDS_REVIEW",
+    "READY",
+    "PENDING_APPROVAL",
+    "PUBLISHED",
+    "REFUSED",
+  ];
+  for (let index = 0; index < statuses.length; index += 1) {
+    await expect(queueRows.nth(index)).toContainText(
+      String(moderation.queue[statuses[index]]),
+    );
+  }
+  await expect(moderationCard).toContainText(moderation.next_action);
+  await expect(moderationCard).toContainText("two-key");
+
+  const cosignCard = page.getByTestId("alan-portal-cosign");
+  await expect(cosignCard).toBeVisible();
+  await expect(cosignCard.getByTestId("alan-portal-cosign-row")).toHaveCount(
+    cosign.total,
+  );
+  await expect(cosignCard).toContainText(
+    `${cosign.verified} / ${cosign.total} fields verified`,
+  );
+  await expect(cosignCard).toContainText(cosign.portal_target);
+
+  // Read-only: neither card offers a publish, submit, approve or send control.
+  await expect(moderationCard.getByRole("button")).toHaveCount(0);
+  await expect(moderationCard.getByRole("link")).toHaveCount(0);
+  await expect(cosignCard.getByRole("button")).toHaveCount(0);
+  await expect(cosignCard.getByRole("link")).toHaveCount(0);
+});
+
 test("every pre-existing route still renders under the service session", async ({ page }) => {
   for (const route of EXISTING_ROUTES) {
     await page.goto(`${API}${route.path}`);
