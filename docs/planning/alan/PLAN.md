@@ -850,7 +850,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 
 | Day | Work | Gate |
 |---|---|---|
-| 5 | M3 welfare convergence + M5 data-health breaker | Seeded case cites policy, cancels truancy, leaks no diagnosis; 0/28 register blocks one section only |
+| 5 | M3 welfare convergence + M5 data-health breaker | **DONE** — seeded Grade 9 case cites `khda_adek_health_safety_protocols.md:14` and cancels the truancy notice with no diagnosis in the parent draft; 0/17 Grade 9 register blocks Grade 9 only (Grade 8/10 OK); 404 pytest + 14/14 live; 13 Playwright |
 | 6 | Attendance outreach in Alan + M10 family anti-fatigue shield | 18 raw alerts → 1 digest; parent payload scrubbed and curfew-held |
 | 7 | Grading moderation in chat + M8 portal co-sign card | Publish stays two-key; snapshot drift → `REFUSED: PORTAL_SCHEMA_MISMATCH` |
 | 8 | M7 timetable disruption repair + exam-date proposal (draft) + M9 sports clearance | Statutory minutes 100%; squad blocks an uncleared and a non-consented student; exam proposal shows its trade-offs |

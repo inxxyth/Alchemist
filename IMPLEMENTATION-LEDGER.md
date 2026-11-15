@@ -304,7 +304,31 @@ tuple shape; and the parent draft originally mentioned clinic visits, which the
 ledger's no-diagnosis rule does not need a parent letter to disclose, so the
 letter now names only absences and support.
 
-**Open for Day 5:** the welfare and data-health case cards on `/plugin` (Phase A
-UI definition: every card shows evidence + as-of), a read endpoint for the two
-scans, the image rebuild and Playwright check, and the full gate. Day 5 is
-**not** marked done.
+| ALAN-1 D5.3 | Welfare and data-health case cards | DONE | `alan/router.py` (`GET /api/v1/chat/welfare/cases`, `GET /api/v1/chat/data-health`), `web/src/lib/welfare.ts` (new), `WelfareCards.tsx` (new), `Overview.tsx`, `client.ts`, `styles.css`, `web/src/lib/welfare.test.ts` (new, 11), `web/e2e/plugin.spec.ts` | `npm --prefix web test` **120 passed**; `npm run build` **130.69 kB gzip**; Playwright **13 passed** | Both endpoints are `chat`-gated and tenant-scoped. The cards render every case and blocker from the payload: a cited case shows `Clause 14 · KD/ADEK Health and Safety Protocols` with the pack hash and `Truancy notice cancelled`; an uncited case says the notice stands; a blocker keeps `UPSTREAM_REGISTER_INCOMPLETE` with its grade and `0/17 present (0.0%)`; the SIS line distinguishes fresh, stale and unknown. No button or link on either card. |
+
+**Day 5 gate evidence (2026-11-15, image rebuilt, `msoe_api` recreated):**
+
+- Welfare: one seeded Grade 9 case — 2 clinic visits in 14 days, 2 absent days
+  including a Friday/holiday-adjacent date, −22 points against the recorded
+  mean — cites `khda_adek_health_safety_protocols.md:14` and reports
+  `suppressed: 1`. The attendance scan marks that student
+  `SUPPRESSED_WELFARE`; staging refuses it even with `force=True` and creates
+  no approval row.
+- Data health: Grade 8 `12/12 (100%) OK`, Grade 9 `0/17 (0%) INCOMPLETE`,
+  Grade 10 `10/10 (100%) OK`. Blockers: `UPSTREAM_REGISTER_INCOMPLETE` scope
+  Grade 9 and `SIS_SYNC_STALE` (46.81 h > 4 h). One grade blocked, the other
+  grades assessed normally.
+- `make test` exit 0 — 37 + 104 + 38 + **225 = 404 pytest**, live **14/14**;
+  `pytest --collect-only -q` **587**; `npm --prefix web test` **120**;
+  `npm --prefix web run build` PASS (**130.69 kB gzip**, cap 200 kB);
+  Playwright **13 passed** (5 plugin incl. both cards and the brief, 13 routes);
+  `git diff --check` clean.
+- Zero real PII: every seeded student, clinic episode and grade row is
+  synthetic; the parent draft names no student, guardian, complaint or staff
+  member. The demo register rows written for the gate are synthetic demo data.
+
+**Day 5 gate: PASS** — a seeded case cites policy, cancels the truancy notice
+and leaks no diagnosis; a 0/17 Grade 9 register blocks Grade 9 only while
+Grade 8 and Grade 10 remain OK; the breaker and the suppression are
+non-bypassable and create no approval row; the cards are read-only and every
+number traces to a row.
