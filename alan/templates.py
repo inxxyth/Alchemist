@@ -145,6 +145,10 @@ def validate_sample(kind: str, path: str | Path) -> SampleCheck:
     resolved_kind = _normalise_kind(kind)
     target = Path(path)
     name = target.name
+    if target.is_symlink():
+        # A sample is a file the school uploads, never a link to one elsewhere
+        # on the host. Refusing the link keeps the stored hash honest.
+        raise TemplateError(f"{name} is a symbolic link; upload the file itself")
     if not target.is_file():
         raise TemplateError(f"{name} was not found")
 
@@ -246,6 +250,12 @@ class TemplateStore:
         conn = self._connect()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                # Two creates for the same (school, kind) must not compute the
+                # same next version and collide on the unique index.
+                cur.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (f"template:{school_id}:{resolved_kind}",),
+                )
                 cur.execute(
                     """
                     INSERT INTO artifact_templates
@@ -447,11 +457,24 @@ class TemplateStore:
                           created_by: str, thread_id: str | None = None,
                           run_id: str | None = None,
                           expires_at: datetime | None = None) -> dict[str, Any]:
-        """Record a rendered file with the template that produced it."""
+        """Record a rendered file with the template that produced it.
+
+        A ``thread_id`` is only accepted when that thread belongs to the same
+        school: an artifact may never be attached to another tenant's thread.
+        """
         artifact_id = uuid.uuid4().hex[:24]
         conn = self._connect()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                if thread_id:
+                    cur.execute(
+                        "SELECT 1 FROM chat_threads WHERE thread_id = %s "
+                        "AND school_id = %s",
+                        (thread_id, str(school_id)[:64]),
+                    )
+                    if cur.fetchone() is None:
+                        raise TemplateError(
+                            f"thread {thread_id} does not belong to this school")
                 cur.execute(
                     """
                     INSERT INTO chat_artifacts

@@ -381,10 +381,6 @@ MISMATCH_KINDS: tuple[str, ...] = (
 )
 
 
-def _row(cur: psycopg2.extensions.cursor) -> dict[str, Any]:
-    return dict(zip([d[0] for d in cur.description], cur.fetchone()))
-
-
 def reconcile(school_id: str) -> dict[str, Any]:
     """Report approval/outbox disagreements for one school.
 

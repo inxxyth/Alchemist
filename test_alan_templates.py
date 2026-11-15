@@ -406,3 +406,81 @@ def test_the_day3_ddl_applies_twice() -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Reviewer follow-ups: tenant guard, symlink, concurrent create
+# ---------------------------------------------------------------------------
+
+def test_register_artifact_refuses_another_tenants_thread(
+        store: TemplateStore, school: str, tmp_path: Path) -> None:
+    from alan import chat_service
+
+    other = _new_school()
+    result = store.render("PDF", _request("PDF"), tmp_path,
+                          school_id=school, now=FIXED_NOW)
+    foreign_thread = chat_service.create_thread(other, "someone-else")
+    try:
+        with pytest.raises(TemplateError) as refused:
+            store.register_artifact(
+                school_id=school, result=result, created_by="tester",
+                thread_id=foreign_thread["thread_id"])
+        assert "does not belong to this school" in str(refused.value)
+
+        # The same thread id is accepted for its own school.
+        own_thread = chat_service.create_thread(school, "tester")
+        registered = store.register_artifact(
+            school_id=school, result=result, created_by="tester",
+            thread_id=own_thread["thread_id"])
+        assert registered["thread_id"] == own_thread["thread_id"]
+    finally:
+        import psycopg2
+
+        conn = psycopg2.connect(**PG_CONFIG, connect_timeout=5)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM chat_threads WHERE school_id IN (%s, %s)",
+                            (other, school))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def test_a_symlinked_sample_is_refused_by_name(tmp_path: Path) -> None:
+    source = _render_sample(tmp_path, "DOCX")
+    link = tmp_path / "linked.docx"
+    link.symlink_to(source)
+    with pytest.raises(TemplateError) as refused:
+        validate_sample("DOCX", link)
+    assert str(refused.value) == "linked.docx is a symbolic link; upload the file itself"
+
+
+def test_version_allocation_survives_concurrent_creates(store: TemplateStore,
+                                                       school: str) -> None:
+    import threading
+
+    errors: list[BaseException] = []
+    versions: list[int] = []
+    lock = threading.Lock()
+
+    def create(index: int) -> None:
+        try:
+            row = store.create(
+                school_id=school, kind="DOCX", name=f"Concurrent {index}",
+                spec_markdown=f"{SPEC}\n- variant {index}\n",
+                created_by="tester")
+            with lock:
+                versions.append(row["version"])
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            with lock:
+                errors.append(exc)
+
+    threads = [threading.Thread(target=create, args=(index,))
+               for index in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert sorted(versions) == [1, 2, 3, 4, 5, 6]
