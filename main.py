@@ -62,6 +62,7 @@ import substitute_ranking
 from agent import AgentServices, catalogue as agent_tool_catalogue, run_agent
 from agent import trace as agent_trace
 from agent.policy import AgentGuardrailError
+from alan import approvals as alan_approvals
 from alan.router import build_router as build_alan_chat_router
 from action_outbox import ActionOutbox
 from approval_preflight import build_readiness
@@ -527,6 +528,12 @@ def _startup() -> None:
     # Trace tables exist before the first demo request, so the measured
     # request path never pays for DDL.
     agent_trace.ensure_schema()
+    # ALAN-1: converge the Alan schema on every boot. It is idempotent and
+    # additive, and it is what guarantees the Day 2/3 columns (blocks,
+    # rejection_reason, template metadata) exist on a database that was not
+    # created by this image's schema.sql.
+    from alan.ddl import ensure_schema as ensure_alan_schema
+    ensure_alan_schema()
     # Clinic tables are additive and idempotent; the UI can open an episode
     # on the first request after `make demo-fast`.
     clinic_service.ensure_schema()
@@ -582,6 +589,7 @@ CREATE TABLE IF NOT EXISTS approval_actions (
     executed_result JSONB
 );
 ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS school_id VARCHAR(64) NOT NULL DEFAULT 'default';
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 CREATE SEQUENCE IF NOT EXISTS approval_actions_seq START 1;
 CREATE INDEX IF NOT EXISTS idx_approval_actions_status ON approval_actions (status);
 CREATE INDEX IF NOT EXISTS idx_approval_actions_school  ON approval_actions (school_id);
@@ -648,7 +656,8 @@ class ApprovalStore:
                 if school_id:
                     cur.execute(
                         "SELECT action_id, school_id, action, category, reason, payload, "
-                        "status, created_at, resolved_at, resolution, executed_result "
+                        "status, created_at, resolved_at, resolution, executed_result, "
+                        "rejection_reason "
                         "FROM approval_actions WHERE status = 'PENDING_HUMAN_APPROVAL' "
                         "AND school_id = %s "
                         "ORDER BY created_at DESC, action_id DESC",
@@ -657,7 +666,8 @@ class ApprovalStore:
                 else:
                     cur.execute(
                         "SELECT action_id, school_id, action, category, reason, payload, "
-                        "status, created_at, resolved_at, resolution, executed_result "
+                        "status, created_at, resolved_at, resolution, executed_result, "
+                        "rejection_reason "
                         "FROM approval_actions WHERE status = 'PENDING_HUMAN_APPROVAL' "
                         "ORDER BY created_at DESC, action_id DESC"
                     )
@@ -674,7 +684,8 @@ class ApprovalStore:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT action_id, school_id, action, category, reason, payload, "
-                    "status, created_at, resolved_at, resolution, executed_result "
+                    "status, created_at, resolved_at, resolution, executed_result, "
+                    "rejection_reason "
                     "FROM approval_actions WHERE action_id = %s",
                     (action_id,),
                 )
@@ -689,17 +700,28 @@ class ApprovalStore:
         return self.resolve(action_id, resolution, None)
 
     def resolve(self, action_id: str, resolution: str,
-                executed_result: dict[str, Any] | None) -> dict[str, Any]:
+                executed_result: dict[str, Any] | None,
+                *, rejection_reason: str | None = None) -> dict[str, Any]:
+        """Resolve a pending action.
+
+        ``rejection_reason`` is the human's own note and is written **only**
+        for a rejection: an approval never carries one, and the caller has
+        already PII-scrubbed it.  The resolution timestamp is set here so a
+        rejected action and an executed one agree on when they left the queue.
+        """
         status = "EXECUTED" if resolution == "APPROVED" else "REJECTED"
+        reason = rejection_reason if status == "REJECTED" else None
         conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
         try:
             with conn.cursor() as cur:
                 cur.execute(
                     "UPDATE approval_actions SET status = %s, resolution = %s, "
-                    "resolved_at = NOW(), executed_result = %s "
+                    "resolved_at = NOW(), executed_result = %s, "
+                    "rejection_reason = %s "
                     "WHERE action_id = %s AND status = 'PENDING_HUMAN_APPROVAL'",
                     (status, resolution,
                      json.dumps(executed_result, default=str) if executed_result is not None else None,
+                     reason,
                      action_id),
                 )
                 if cur.rowcount == 0:
@@ -1805,6 +1827,9 @@ def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
         "readiness": readiness,
         "write_target": readiness.get("write_target"),
         "recipient": recipient,
+        # M1: read-only "why it was rejected" — the persisted note plus the
+        # workflow memory chip that carries it. Absent unless status=REJECTED.
+        "rejection": alan_approvals.rejection_block(record),
     }
 
 
@@ -2144,7 +2169,14 @@ def execute_approval(action_id: str, body: ApprovalDecision,
     actor = str(getattr(request.state, "person_id", "") or "").strip() or caller_school
 
     if body.decision == "reject":
-        resolved = approval_store.resolve(action_id, "REJECTED", None)
+        # M1: the human's own words are the record. The note is scrubbed
+        # before it touches the column, the memory chip or the audit row, and
+        # it is only ever accepted from this authenticated request — never
+        # from an unauthenticated caller and never from the client role.
+        note = alan_approvals.scrub_note(
+            body.note, school_id=action_school, actor=actor)
+        resolved = approval_store.resolve(
+            action_id, "REJECTED", None, rejection_reason=note)
         clinic_service.on_approval_resolved(action_id, "REJECTED", None)
         grading_engine.on_approval_resolved(action_id, "REJECTED", None)
         if str((record.get("payload") or {}).get("outreach_kind") or "") \
@@ -2153,6 +2185,20 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                 attendance_comms.mark_outreach_rejected(record.get("payload") or {})
             except Exception:
                 pass
+        # A workflow-scope memory chip so a later operator sees why it was
+        # rejected without reading an audit blob. Data only: no student fact,
+        # contact, grade or clinic detail is copied out of the payload.
+        alan_approvals.store_rejection_chip(
+            school_id=action_school,
+            actor=actor,
+            action=str(record["action"]),
+            action_id=action_id,
+            note=note,
+            rejected_at=resolved.get("resolved_at").isoformat()
+                          if isinstance(resolved.get("resolved_at"), datetime)
+                          else None,
+        )
+        restage_path = f"/api/v1/approvals/{action_id}/restage"
         audit_log.record(
             audit_log.EVENT_APPROVAL,
             action=record["action"],
@@ -2161,7 +2207,9 @@ def execute_approval(action_id: str, body: ApprovalDecision,
             school_id=action_school,
             detail={"action_id": action_id, "decision": "reject",
                     "reviewer": body.reviewer, "api_school_id": caller_school,
-                    "note": body.note or "Rejected by human reviewer."},
+                    "note": note, "reason_persisted": True,
+                    "memory_scope": alan_approvals.MEMORY_SCOPE,
+                    "restage_path": restage_path},
         )
         return ApprovalExecuteResponse(
             status="REJECTED",
@@ -2169,7 +2217,7 @@ def execute_approval(action_id: str, body: ApprovalDecision,
             action=record["action"],
             resolution="REJECTED",
             executed_result={"logged": True, "reviewer": body.reviewer,
-                             "note": body.note or "Rejected by human reviewer."},
+                             "note": note, "restage_path": restage_path},
             message=f"Action {action_id} rejected and logged. No write performed.",
         )
 
