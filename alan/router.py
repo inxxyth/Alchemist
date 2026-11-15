@@ -28,6 +28,7 @@ from . import chat_service
 from . import data_health as data_health_service
 from . import family_shield
 from . import grading_moderation
+from . import portal_cosign
 from . import welfare
 from . import worker as brief_worker
 from .concierge import READ_PERMISSIONS
@@ -390,6 +391,19 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         school_id, _person_id = _require_permission(
             request, PERMISSION_CHAT, "GET /api/v1/chat/grading/moderation")
         return grading_moderation.summary(school_id)
+
+    @router.get("/sinker/readiness")
+    def sinker_readiness(request: Request,
+                         portal_target: str = portal_cosign.DEFAULT_PORTAL,
+                         drift: Optional[str] = None) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/sinker/readiness")
+        try:
+            return portal_cosign.readiness(
+                school_id, portal_target=portal_target, drift=drift,
+                actor=person_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return router
 
