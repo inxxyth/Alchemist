@@ -70,6 +70,8 @@ services:
       # Per-client API keys (F.6). Format: "school_id:secret,school_id2:secret2".
       # Demo default for local dev — override via host env in production.
       MSOE_API_KEYS: ${MSOE_API_KEYS:-default:demo-api-key-2026}
+      # ALAN-1 Day 5 (M5): the demo runs the bad-data-day breaker.
+      MSOE_DATA_HEALTH_BREAKER: ${MSOE_DATA_HEALTH_BREAKER:-on}
       GIBBON_MYSQL_HOST: gibbon_db
       GIBBON_MYSQL_PORT: "3306"
       GIBBON_MYSQL_DB: gibbon

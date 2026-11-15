@@ -1811,12 +1811,17 @@ def stage_attendance_outreach(
     batch_label: Optional[str] = None,
     public_holidays: Optional[Iterable[Any]] = None,
     now_utc: Optional[datetime] = None,
+    data_health: bool = False,
 ) -> dict[str, Any]:
     """Stage a batch of attendance notices for human approval.
 
     The function never sends. ``dry_run`` (or the
     ``MSOE_ATTENDANCE_OUTREACH_ENABLED=0`` switch) returns the rendered previews
     without creating approval or ledger rows.
+
+    ``data_health=True`` (or ``MSOE_DATA_HEALTH_BREAKER=on``) adds the M5
+    bad-data-day check: a grade whose register is incomplete, and a school
+    whose SIS sync is stale, are refused by name. ``force`` cannot bypass it.
     """
     ensure_attendance_schema()
     sid = str(school_id or "default")[:64]
@@ -1844,6 +1849,38 @@ def stage_attendance_outreach(
     truncated = len(issues) > MAX_BATCH
     if truncated:
         issues = issues[:MAX_BATCH]
+
+    # ALAN-1 Day 5 (M5): bad-data-day circuit breaker. Off unless requested in
+    # code or enabled by MSOE_DATA_HEALTH_BREAKER=on. It refuses the affected
+    # grades only; other grades in the same batch still process.
+    try:
+        from alan.data_health import NON_BYPASSABLE as _UPSTREAM_CODES
+        from alan.data_health import blocked_grades, enabled as _health_enabled
+        breaker_on = bool(data_health) or _health_enabled(None)
+    except Exception:  # pragma: no cover - the module ships with the repo
+        _UPSTREAM_CODES = frozenset({"UPSTREAM_REGISTER_INCOMPLETE",
+                                     "SIS_SYNC_STALE"})
+        blocked_grades = None
+        breaker_on = bool(data_health)
+    blocked_codes: set[str] = set()
+    if breaker_on and issues and blocked_grades is not None:
+        try:
+            blocked = blocked_grades(
+                sid,
+                sorted({int(i.get("grade_level") or 0) for i in issues}),
+                now_utc=now_utc,
+            )
+        except Exception:
+            blocked = {}
+        if blocked:
+            for issue in issues:
+                code = blocked.get(int(issue.get("grade_level") or 0))
+                if not code:
+                    continue
+                issue["outreach_status"] = "REFUSED_UPSTREAM"
+                issue["reason_code"] = code
+                issue["data_health_blocked"] = True
+                blocked_codes.add(str(code))
     if not issues:
         return {
             "status": "EMPTY", "batch_id": batch_id, "school_id": sid,
@@ -1883,6 +1920,9 @@ def stage_attendance_outreach(
                     ref = issue.get("welfare_case_ref")
                     if ref and ref not in suppressed_refs:
                         suppressed_refs.append(str(ref))
+                elif item["status"] == "REFUSED_UPSTREAM":
+                    # M5: the register or the SIS is not fit to send from.
+                    counts["refused"] += 1
                 elif item["status"] == "RECIPIENT_MISSING":
                     counts["refused"] += 1
                 else:
@@ -1908,6 +1948,7 @@ def stage_attendance_outreach(
             detail={"batch_id": batch_id, "channel": chan,
                     "count": len(items), "counts": counts,
                     "suppressed_cases": suppressed_refs,
+                    "blocked_codes": sorted(blocked_codes),
                     "dry_run": preview_only,
                     "batch_label": batch_label},
         )
@@ -2131,6 +2172,19 @@ def stage_attendance_outreach(
                 "welfare_case_ref": ref,
             })
             continue
+        reason = str(issue.get("reason_code") or "")
+        if (issue.get("outreach_status") == "REFUSED_UPSTREAM"
+                or reason in _UPSTREAM_CODES):
+            # M5: a grade with an incomplete register, or a stale SIS, is
+            # refused by name before the force bypass.
+            counts["refused"] += 1
+            items.append({
+                "student_id": issue["student_id"],
+                "student_name": issue["student_name"],
+                "status": "REFUSED",
+                "reason_code": reason or "UPSTREAM_REGISTER_INCOMPLETE",
+            })
+            continue
         if status in {"COOLDOWN", "STAGE_REGRESSION"} and not force:
             counts["skipped"] += 1
             items.append({
@@ -2322,6 +2376,7 @@ def stage_attendance_outreach(
         detail={"batch_id": batch_id, "channel": chan,
                 "batch_label": batch_label, "counts": counts,
                 "suppressed_cases": suppressed_refs,
+                "blocked_codes": sorted(blocked_codes),
                 "force": bool(force)},
     )
     return {
