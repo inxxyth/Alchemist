@@ -1907,6 +1907,133 @@ tr:target {
   white-space: pre-wrap;
 }
 
+/* Answer blocks ------------------------------------------------------------ */
+
+.alan-blocks {
+  display: grid;
+  gap: 6px;
+  margin-block-end: 4px;
+}
+
+.alan-block {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--alan-rule);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--alan-paper) 92%, var(--alan-ink) 8%);
+  min-inline-size: 0;
+}
+
+.alan-block-meta {
+  color: var(--alan-ink-2);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.alan-block-metric {
+  gap: 0;
+}
+
+.alan-block-metric-label {
+  font-size: 0.82rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-block-metric-value {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.alan-block-unit {
+  font-family: inherit;
+  font-size: 0.85rem;
+  color: var(--alan-ink-2);
+  margin-inline-start: 6px;
+}
+
+/* The card scrolls horizontally; the page never does. */
+.alan-block-table-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.alan-block-table table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.alan-block-table caption {
+  text-align: start;
+  color: var(--alan-ink-2);
+  font-size: 0.78rem;
+  padding-block-end: 4px;
+}
+
+.alan-block-table th,
+.alan-block-table td {
+  text-align: start;
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--alan-rule);
+  white-space: nowrap;
+}
+
+.alan-block-table thead th {
+  font-weight: 600;
+  color: var(--alan-ink-2);
+}
+
+.alan-block-table tbody th {
+  font-weight: 600;
+}
+
+.alan-block-clause-heading {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.alan-block-clause-title {
+  font-size: 0.9rem;
+}
+
+.alan-block-clause {
+  border-inline-start: 3px solid var(--alan-gold);
+}
+
+.alan-block-path {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+.alan-block-hop {
+  padding: 2px 8px;
+  border: 1px solid var(--alan-rule);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: color-mix(in srgb, var(--alan-sage) 10%, transparent);
+}
+
+/* A hop is followed by an arrow except the last: the walk reads in order. */
+.alan-block-hop:not(:last-child)::after {
+  content: "→";
+  margin-inline-start: 6px;
+  color: var(--alan-ink-2);
+}
+
+.alan-message-caption {
+  margin: 0;
+  color: var(--alan-ink-2);
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+}
+
 .alan-pills {
   list-style: none;
   margin: 4px 0 0;
@@ -2009,8 +2136,28 @@ tr:target {
   }
 }
 
+/* 360 px is the embedded panel floor: the blocks lose their padding before
+   anything is allowed to scroll the page sideways. The table keeps its own
+   horizontal scroll. */
+@media (max-width: 480px) {
+  .alan-block {
+    padding: 6px 8px;
+  }
+
+  .alan-block-metric-value {
+    font-size: 1.3rem;
+  }
+
+  .alan-block-table th,
+  .alan-block-table td {
+    padding: 3px 6px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .alan-thread {
+  .alan-thread,
+  .alan-block,
+  .alan-block-hop {
     transition: none;
   }
 }

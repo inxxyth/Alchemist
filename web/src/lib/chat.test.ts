@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  blocksOf,
   chatReducer,
   formatAsOf,
   initialChatState,
@@ -14,6 +15,7 @@ import {
   shortHash,
   threadLabel,
   upsertMessage,
+  type AnswerBlock,
   type ChatMessage,
   type ChatRun,
   type ChatState,
@@ -27,6 +29,7 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
     role: "assistant",
     content: "Grade 7 has 3 active student(s).",
     evidence: [],
+    blocks: [],
     created_at: "2026-11-13T06:30:00+00:00",
     ...overrides,
   };
@@ -261,6 +264,66 @@ describe("evidence formatting", () => {
     expect(shortHash(version)).toBe("sha256:aaaaaaaaaaaa…");
     expect(shortHash("v1")).toBe("v1");
     expect(shortHash(undefined)).toBe("");
+  });
+});
+
+describe("answer blocks", () => {
+  const metric: AnswerBlock = {
+    kind: "metric",
+    label: "Grade 7 students",
+    value: 3,
+    unit: "students",
+    source: "students",
+    as_of: "2026-11-13T02:30:00Z",
+  };
+
+  it("keeps every well-formed block kind", () => {
+    const blocks: AnswerBlock[] = [
+      metric,
+      {
+        kind: "table",
+        title: "Attendance by escalation stage",
+        columns: ["Stage", "Students"],
+        rows: [["DAY_1", 2]],
+      },
+      {
+        kind: "clause",
+        clause_id: "uae_attendance_policy_2025_2026.md:4",
+        clause_number: "4",
+        title: "UAE Attendance Policy",
+        policy_pack_version: "sha256:" + "a".repeat(64),
+      },
+      {
+        kind: "graph",
+        path: "Student→RiskFlag→Standard→Policy",
+        path_count: 2,
+        risk_type: "CHRONIC_ABSENCE",
+      },
+    ];
+    expect(blocksOf(message({ blocks }))).toHaveLength(4);
+  });
+
+  it("drops a malformed block instead of rendering a half-empty card", () => {
+    const blocks = [
+      metric,
+      { kind: "metric", label: "No value" },
+      { kind: "table", columns: ["Stage"] },
+      { kind: "clause", title: "No clause id" },
+      { kind: "graph", path_count: 2 },
+      { kind: "unknown", label: "Mystery" },
+      null,
+      "metric",
+    ] as unknown as AnswerBlock[];
+    const kept = blocksOf(message({ blocks }));
+    expect(kept).toHaveLength(1);
+    expect(kept[0].kind).toBe("metric");
+  });
+
+  it("returns no blocks for a message that has none", () => {
+    expect(blocksOf(message())).toEqual([]);
+    // A refusal carries none: the legacy shape without the field is safe too.
+    const legacy = { ...message(), blocks: undefined } as unknown as ChatMessage;
+    expect(blocksOf(legacy)).toEqual([]);
   });
 });
 

@@ -74,12 +74,16 @@ test("a roster question cites its rows and the loaded pack version", async ({
   await expect(rail).toContainText("pack sha256:");
   if (!(await refusal.isVisible())) {
     await expect(rail).toContainText("students");
+    // A counted answer is a metric block, not a number buried in prose.
+    const metric = answer.getByTestId("alan-block-metric");
+    await expect(metric).toBeVisible();
+    await expect(metric).toContainText("students");
   }
 
   expect(errors.filter((text) => !text.includes("favicon"))).toEqual([]);
 });
 
-test("a policy question shows a clause id and the pack version", async ({
+test("a policy question shows a clause block, a clause id and the pack version", async ({
   page,
 }) => {
   await signIn(page);
@@ -95,10 +99,63 @@ test("a policy question shows a clause id and the pack version", async ({
   await expect(rail).toContainText("Clause");
   await expect(rail).toContainText("pack sha256:");
 
+  // The clause is a typed block with its id and the loaded pack version.
+  const clause = answer.getByTestId("alan-block-clause");
+  await expect(clause).toBeVisible();
+  await expect(clause).toContainText("Clause ");
+  await expect(clause).toContainText("pack sha256:");
+
   expect(errors.filter((text) => !text.includes("favicon"))).toEqual([]);
 });
 
-test("an unanswerable question renders a NO_EVIDENCE card", async ({ page }) => {
+test("an attendance question renders a captioned table block", async ({
+  page,
+}) => {
+  await signIn(page);
+  const errors = collectConsoleErrors(page);
+  await openAlanTab(page);
+  await newThread(page);
+
+  // The deterministic slash route: measured absences, never a guess.
+  await ask(page, "/attendance 7");
+
+  const answer = lastAnswer(page);
+  const table = answer.getByTestId("alan-block-table");
+  await expect(table).toBeVisible();
+  // A table is only usable with its caption, its column headers and a row
+  // header per row.
+  await expect(table.locator("caption")).not.toBeEmpty();
+  await expect(table.locator('th[scope="col"]')).toHaveCount(2);
+  await expect(table.locator('tbody th[scope="row"]').first()).toBeVisible();
+
+  expect(errors.filter((text) => !text.includes("favicon"))).toEqual([]);
+});
+
+test("the answer blocks fit a 360 px embedded panel", async ({ page }) => {
+  await signIn(page);
+  await openAlanTab(page);
+  await newThread(page);
+
+  // 360 px is the embedded-panel floor. Resize after the nav so the check is
+  // about the transcript, not the Workbench chrome.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await ask(page, "/attendance 7");
+
+  const answer = lastAnswer(page);
+  await expect(answer.getByTestId("alan-block-table")).toBeVisible();
+
+  // The table scrolls inside its card; the page itself must not scroll
+  // sideways.
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+});
+
+test("an unanswerable question renders a NO_EVIDENCE card and no blocks", async ({
+  page,
+}) => {
   await signIn(page);
   const errors = collectConsoleErrors(page);
   await openAlanTab(page);
@@ -106,9 +163,16 @@ test("an unanswerable question renders a NO_EVIDENCE card", async ({ page }) => 
 
   await ask(page, "who won the world cup");
 
-  const refusal = lastAnswer(page).getByTestId("alan-refusal");
+  const answer = lastAnswer(page);
+  const refusal = answer.getByTestId("alan-refusal");
   await expect(refusal).toBeVisible();
   await expect(refusal).toContainText("NO_EVIDENCE");
+
+  // A refusal never carries a block: nothing to visualise, nothing to invent.
+  await expect(answer.getByTestId("alan-block-metric")).toHaveCount(0);
+  await expect(answer.getByTestId("alan-block-table")).toHaveCount(0);
+  await expect(answer.getByTestId("alan-block-clause")).toHaveCount(0);
+  await expect(answer.getByTestId("alan-block-graph")).toHaveCount(0);
 
   expect(errors.filter((text) => !text.includes("favicon"))).toEqual([]);
 });

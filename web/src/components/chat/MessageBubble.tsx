@@ -1,6 +1,6 @@
-// One transcript entry: the answer text, its evidence pills, or the typed
-// refusal / cancellation card. A refusal is never rendered as prose that could
-// be mistaken for an answer.
+// One transcript entry: the answer's typed blocks, its grounded sentence, its
+// evidence pills, or the typed refusal / cancellation card. A refusal is never
+// rendered as prose that could be mistaken for an answer.
 
 import type { ChatMessage } from "../../lib/chat";
 import {
@@ -9,6 +9,7 @@ import {
   pillLabel,
   refusalOf,
 } from "../../lib/chat";
+import { AnswerBlocks } from "./AnswerBlocks";
 
 function speaker(role: string): string {
   if (role === "user") return "You";
@@ -49,7 +50,12 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
           {cancelled.reason ?? "Stopped by you."}
         </p>
       ) : (
-        <p className="alan-message-content">{message.content}</p>
+        <>
+          <AnswerBlocks message={message} />
+          {message.content ? (
+            <p className="alan-message-caption">{message.content}</p>
+          ) : null}
+        </>
       )}
 
       {pills.length > 0 ? (

@@ -28,6 +28,24 @@ export interface EvidencePill {
   reason?: string;
 }
 
+export interface AnswerBlock {
+  kind: string;
+  label?: string;
+  value?: number;
+  unit?: string;
+  title?: string;
+  columns?: string[];
+  rows?: (string | number)[][];
+  clause_id?: string;
+  clause_number?: string;
+  path?: string;
+  path_count?: number;
+  risk_type?: string;
+  source?: string;
+  as_of?: string;
+  policy_pack_version?: string;
+}
+
 export interface ChatMessage {
   message_id: string;
   thread_id: string;
@@ -36,6 +54,7 @@ export interface ChatMessage {
   content: string;
   run_id?: string | null;
   evidence: EvidencePill[];
+  blocks: AnswerBlock[];
   created_at?: string | null;
 }
 
@@ -128,6 +147,7 @@ function normaliseMessage(message: ChatMessage): ChatMessage {
   return {
     ...message,
     evidence: Array.isArray(message.evidence) ? message.evidence : [],
+    blocks: Array.isArray(message.blocks) ? message.blocks : [],
   };
 }
 
@@ -296,6 +316,29 @@ export function shortHash(value: string | undefined): string {
   // enough to compare two screenshots, never mistaken for the full digest.
   if (value.startsWith("sha256:")) return `sha256:${value.slice(7, 19)}…`;
   return value;
+}
+
+/**
+ * Keep only well-formed blocks. A malformed block is dropped rather than
+ * rendered as a half-empty card: the transcript still has the text answer.
+ */
+export function blocksOf(message: ChatMessage): AnswerBlock[] {
+  const raw = Array.isArray(message.blocks) ? message.blocks : [];
+  return raw.filter((block): block is AnswerBlock => {
+    if (!block || typeof block !== "object") return false;
+    switch (block.kind) {
+      case "metric":
+        return typeof block.value === "number" && typeof block.label === "string";
+      case "table":
+        return Array.isArray(block.columns) && Array.isArray(block.rows);
+      case "clause":
+        return typeof block.clause_id === "string";
+      case "graph":
+        return typeof block.path === "string";
+      default:
+        return false;
+    }
+  });
 }
 
 export function refusalOf(message: ChatMessage): EvidencePill | null {
