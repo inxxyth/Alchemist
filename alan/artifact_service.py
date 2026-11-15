@@ -103,6 +103,8 @@ class ArtifactResult:
     has_macros: bool
     has_external_links: bool
     footer: str
+    template_id: int | None = None
+    template_version: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -119,6 +121,8 @@ class ArtifactResult:
             "has_macros": self.has_macros,
             "has_external_links": self.has_external_links,
             "footer": self.footer,
+            "template_id": self.template_id,
+            "template_version": self.template_version,
         }
 
 
@@ -148,6 +152,38 @@ def template_spec(kind: str) -> tuple[str, str]:
         raise ArtifactError(f"template spec missing for {kind}: {path}")
     text = path.read_text(encoding="utf-8")
     return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class TemplateSource:
+    """The contract a render actually used.
+
+    ``template_id`` and ``template_version`` are ``None`` when the shipped
+    ``templates/artifacts/*.md`` supplied the spec; a school-owned row fills
+    them in so the artifact can name the exact version in force.
+    """
+
+    spec_text: str
+    spec_hash: str
+    template_id: int | None = None
+    template_version: int | None = None
+
+    @property
+    def is_school_template(self) -> bool:
+        return self.template_id is not None
+
+
+def template_source(kind: str,
+                    template: "TemplateSource | None" = None) -> TemplateSource:
+    """The template for a render: the caller's, else the shipped file."""
+    if template is not None:
+        if not isinstance(template, TemplateSource):
+            raise ArtifactError("template must be a TemplateSource")
+        if not template.spec_hash:
+            raise ArtifactError("template is missing its spec_hash")
+        return template
+    spec_text, digest = template_spec(kind)
+    return TemplateSource(spec_text=spec_text, spec_hash=digest)
 
 
 def _slug(text: str, limit: int = 40) -> str:
@@ -186,8 +222,12 @@ def _evidence_rows(request: ArtifactRequest) -> list[tuple[str, str, str]]:
     ]
 
 
-def _package_flags(path: Path) -> tuple[bool, bool]:
-    """Detect macros and external relationships in an OOXML package."""
+def package_flags(path: Path) -> tuple[bool, bool]:
+    """Detect macros and external relationships in an OOXML package.
+
+    Public because the template loader validates an uploaded sample with the
+    same rule the renderer applies to its own output.
+    """
     has_macros = False
     has_external_links = False
     with zipfile.ZipFile(path) as archive:
@@ -204,7 +244,7 @@ def _package_flags(path: Path) -> tuple[bool, bool]:
 def _result(
     path: Path,
     request: ArtifactRequest,
-    spec_hash: str,
+    template: TemplateSource,
     kind: str,
     *,
     pages: int = 0,
@@ -234,7 +274,7 @@ def _result(
     if path.suffix.lower() == ".pdf":
         has_macros, has_external_links = False, b"/URI" in path.read_bytes()
     else:
-        has_macros, has_external_links = _package_flags(path)
+        has_macros, has_external_links = package_flags(path)
     return ArtifactResult(
         kind=kind,
         filename=path.name,
@@ -242,7 +282,9 @@ def _result(
         mime_type=constants.ARTIFACT_MIME[kind],
         bytes=size,
         sha256=digest,
-        spec_hash=spec_hash,
+        spec_hash=template.spec_hash,
+        template_id=template.template_id,
+        template_version=template.template_version,
         pages=pages,
         slides=slides,
         sheets=sheets,
@@ -258,11 +300,12 @@ def _result(
 
 
 def render_docx(request: ArtifactRequest, out_dir: str | Path,
-                now: datetime | None = None) -> ArtifactResult:
+                now: datetime | None = None,
+                template: TemplateSource | None = None) -> ArtifactResult:
     from docx import Document
     from docx.shared import Cm, Pt
 
-    _, spec_hash = template_spec("DOCX")
+    resolved = template_source("DOCX", template)
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -323,7 +366,7 @@ def render_docx(request: ArtifactRequest, out_dir: str | Path,
     footer.paragraphs[0].text = _footer(request)
 
     document.save(path)
-    return _result(path, request, spec_hash, "DOCX")
+    return _result(path, request, resolved, "DOCX")
 
 
 # ---------------------------------------------------------------------------
@@ -332,12 +375,13 @@ def render_docx(request: ArtifactRequest, out_dir: str | Path,
 
 
 def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
-                now: datetime | None = None) -> ArtifactResult:
+                now: datetime | None = None,
+                template: TemplateSource | None = None) -> ArtifactResult:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    _, spec_hash = template_spec("XLSX")
+    resolved = template_source("XLSX", template)
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -371,7 +415,10 @@ def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
         ("As-of", request.as_of_value()),
         ("Rows", len(rows)),
         ("Evidence hash", request.evidence_hash or NO_EVIDENCE),
-        ("Template", f"XLSX-TEMPLATE.md@{spec_hash[:12]}"),
+        ("Template", "XLSX-TEMPLATE.md@"
+                     f"{resolved.spec_hash[:12]}"
+                     + (f" v{resolved.template_version}"
+                        if resolved.template_version else "")),
         ("Confidentiality", CONFIDENTIALITY),
         ("Approval", "Nothing sent or approved by Alan"),
     ):
@@ -380,7 +427,7 @@ def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
     evidence.column_dimensions["B"].width = 60
 
     workbook.save(path)
-    return _result(path, request, spec_hash, "XLSX", sheets=len(workbook.sheetnames))
+    return _result(path, request, resolved, "XLSX", sheets=len(workbook.sheetnames))
 
 
 # ---------------------------------------------------------------------------
@@ -412,12 +459,13 @@ def _deck_slides(request: ArtifactRequest) -> list[tuple[str, tuple[str, ...]]]:
 
 
 def render_pptx(request: ArtifactRequest, out_dir: str | Path,
-                now: datetime | None = None) -> ArtifactResult:
+                now: datetime | None = None,
+                template: TemplateSource | None = None) -> ArtifactResult:
     from pptx import Presentation
     from pptx.dml.color import RGBColor
     from pptx.util import Emu, Inches, Pt
 
-    _, spec_hash = template_spec("PPTX")
+    resolved = template_source("PPTX", template)
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -464,7 +512,7 @@ def render_pptx(request: ArtifactRequest, out_dir: str | Path,
         footer_paragraph.font.color.rgb = ink
 
     presentation.save(path)
-    return _result(path, request, spec_hash, "PPTX", slides=len(deck))
+    return _result(path, request, resolved, "PPTX", slides=len(deck))
 
 
 # ---------------------------------------------------------------------------
@@ -473,11 +521,12 @@ def render_pptx(request: ArtifactRequest, out_dir: str | Path,
 
 
 def render_pdf(request: ArtifactRequest, out_dir: str | Path,
-               now: datetime | None = None) -> ArtifactResult:
+               now: datetime | None = None,
+               template: TemplateSource | None = None) -> ArtifactResult:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas as pdf_canvas
 
-    _, spec_hash = template_spec("PDF")
+    resolved = template_source("PDF", template)
     now = now or datetime.now(timezone.utc)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -554,7 +603,7 @@ def render_pdf(request: ArtifactRequest, out_dir: str | Path,
 
     pdf.save()
     pages = state["pages"]
-    return _result(path, request, spec_hash, "PDF", pages=pages)
+    return _result(path, request, resolved, "PDF", pages=pages)
 
 
 RENDERERS = {
@@ -566,7 +615,8 @@ RENDERERS = {
 
 
 def render(kind: str, request: ArtifactRequest, out_dir: str | Path,
-           now: datetime | None = None) -> ArtifactResult:
+           now: datetime | None = None,
+           template: TemplateSource | None = None) -> ArtifactResult:
     if not isinstance(kind, str):
         raise ArtifactError(f"artifact kind must be a string, got {type(kind).__name__}")
     renderer = RENDERERS.get(kind.upper())
@@ -574,7 +624,7 @@ def render(kind: str, request: ArtifactRequest, out_dir: str | Path,
         raise ArtifactError(f"unknown artifact kind: {kind!r}")
     if request.kind.upper() != kind.upper():
         raise ArtifactError("request.kind does not match the requested renderer")
-    return renderer(request, out_dir, now)
+    return renderer(request, out_dir, now, template=template)
 
 
 # ---------------------------------------------------------------------------
@@ -646,7 +696,7 @@ def validate(path: str | Path, kind: str | None = None) -> dict[str, Any]:
         report["has_external_links"] = b"/URI" in raw
         report["has_javascript"] = b"/JavaScript" in raw
     else:
-        has_macros, has_external_links = _package_flags(target)
+        has_macros, has_external_links = package_flags(target)
         report["has_macros"] = has_macros
         report["has_external_links"] = has_external_links
     report["bytes"] = target.stat().st_size
@@ -744,6 +794,7 @@ __all__ = [
     "NO_EVIDENCE",
     "RENDERERS",
     "SPIKE_REQUESTS",
+    "package_flags",
     "render",
     "render_docx",
     "render_pdf",

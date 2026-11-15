@@ -366,6 +366,14 @@ BEGIN
                               'FAILED','CANCELLED'));
     END IF;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- ALAN-1 Day 3 — template provenance (M4).
+-- ---------------------------------------------------------------------------
+-- A template row records the hash of the contract it represents, so a render
+-- can name the exact spec that produced it. Additive; the shipped markdown in
+-- templates/artifacts/ stays the fallback when a school has no active row.
+ALTER TABLE artifact_templates ADD COLUMN IF NOT EXISTS spec_hash CHAR(64);
 """
 
 _schema_ready = False

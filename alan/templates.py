@@ -1,0 +1,493 @@
+"""M4 — school-owned artifact templates: load, validate, version, roll back.
+
+A school can replace the shipped ``templates/artifacts/*.md`` contract with its
+own markdown, optionally shipping a sample document whose theme the future
+renderer will follow. This module owns that lifecycle:
+
+* **create** a version (spec markdown is required; a sample is optional and is
+  validated before it is stored);
+* **activate** exactly one version per ``(school, kind)``;
+* **roll back** to the previous version, keeping the newer row readable;
+* **resolve** the contract a render should use — the active school template
+  when one exists, otherwise the shipped markdown;
+* **register** a rendered file with the template id, version and spec hash it
+  was produced under.
+
+What it refuses, and how: an upload is rejected *by name* with the failing
+check (``macro detected in sample.xlsx``, ``external link detected in
+sample.docx``, ``sample.docx is 31457280 bytes, over the 26214400 byte cap``).
+Nothing is ever silently sanitised — a file that fails a check is not stored.
+
+The renderers themselves live in :mod:`alan.artifact_service` and are not
+rewritten here: they keep their fixed layout and record the spec hash and
+template version they ran under. Parsing the markdown into layout is the
+Teacher Studio work (Days 10–13); today the contract is *recorded*, exactly.
+
+Everything is scoped by ``school_id``, which the caller must have resolved from
+the authenticated session. No function in this module sends, approves or
+executes anything.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Optional
+
+import psycopg2
+import psycopg2.extras
+
+from . import artifact_service, constants
+from .artifact_service import ArtifactResult, ArtifactRequest, TemplateSource
+from .ddl import PG_CONFIG
+
+PG_CONNECT_TIMEOUT = 5
+
+#: Extensions a sample may carry, per kind.
+KIND_EXTENSIONS: dict[str, str] = {
+    "DOCX": ".docx",
+    "XLSX": ".xlsx",
+    "PPTX": ".pptx",
+    "PDF": ".pdf",
+}
+
+#: Macro-enabled OOXML formats. Refused by name — a school cannot upload a
+#: document that could run code, and we never strip the macros to "fix" it.
+MACRO_EXTENSIONS: frozenset[str] = frozenset({
+    ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppam",
+    ".sldm",
+})
+
+MAX_SPEC_CHARS = 200_000
+MAX_NAME_CHARS = 128
+
+
+class TemplateError(ValueError):
+    """A template or sample cannot be accepted. The message names the check."""
+
+
+@dataclass(frozen=True)
+class SampleCheck:
+    """What the validator saw in an uploaded sample."""
+
+    filename: str
+    kind: str
+    bytes: int
+    sha256: str
+    reopened: bool
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: Any) -> Optional[str]:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def _normalise_kind(kind: Any) -> str:
+    if not isinstance(kind, str):
+        raise TemplateError(
+            f"artifact kind must be a string, got {type(kind).__name__}")
+    resolved = kind.strip().upper()
+    if resolved not in constants.ARTIFACT_KINDS:
+        raise TemplateError(
+            f"unknown artifact kind {kind!r}; expected one of "
+            + ", ".join(constants.ARTIFACT_KINDS))
+    return resolved
+
+
+def spec_hash(spec_markdown: str, sample_sha256: str | None = None) -> str:
+    """The digest of the contract: its text plus the sample it was written for.
+
+    The separator keeps the two inputs unambiguous, so a spec that happens to
+    end in the sample's hex cannot collide with a different pair.
+    """
+    material = str(spec_markdown or "")
+    material += "\n--sample--\n"
+    material += str(sample_sha256 or "")
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _row(row: tuple, cur: Any) -> dict[str, Any]:
+    return dict(zip([column[0] for column in cur.description], row))
+
+
+def _template_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    for key in ("created_at", "updated_at"):
+        out[key] = _iso(out.get(key))
+    out["is_active"] = bool(out.get("is_active"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Sample validation
+# ---------------------------------------------------------------------------
+
+def validate_sample(kind: str, path: str | Path) -> SampleCheck:
+    """Validate an uploaded sample, refusing it by name.
+
+    The checks run cheapest-first and each failure names both the file and the
+    rule it broke. A sample that fails is never stored or sanitised.
+    """
+    resolved_kind = _normalise_kind(kind)
+    target = Path(path)
+    name = target.name
+    if not target.is_file():
+        raise TemplateError(f"{name} was not found")
+
+    suffix = target.suffix.lower()
+    expected = KIND_EXTENSIONS[resolved_kind]
+    if suffix in MACRO_EXTENSIONS:
+        raise TemplateError(
+            f"{name} is a macro-enabled format ({suffix}); upload the plain "
+            f"{expected} instead")
+    if suffix != expected:
+        raise TemplateError(
+            f"{name} has extension {suffix or '(none)'!r}; a {resolved_kind} "
+            f"template needs {expected}")
+
+    size = target.stat().st_size
+    if size > constants.ARTIFACT_MAX_BYTES:
+        raise TemplateError(
+            f"{name} is {size} bytes, over the "
+            f"{constants.ARTIFACT_MAX_BYTES} byte cap")
+    if size == 0:
+        raise TemplateError(f"{name} is empty")
+
+    if resolved_kind == "PDF":
+        raw = target.read_bytes()
+        has_macros, has_external_links = False, b"/URI" in raw
+    else:
+        try:
+            has_macros, has_external_links = artifact_service.package_flags(target)
+        except Exception as exc:
+            raise TemplateError(
+                f"{name} is not a readable OOXML package "
+                f"({type(exc).__name__})") from exc
+    if has_macros:
+        raise TemplateError(f"macro detected in {name}")
+    if has_external_links:
+        raise TemplateError(f"external link detected in {name}")
+
+    # Only a file the library can reopen is a usable sample.
+    try:
+        reopened = artifact_service.validate(target, resolved_kind)
+    except artifact_service.ArtifactError as exc:
+        raise TemplateError(f"{name} could not be reopened: {exc}") from exc
+    except Exception as exc:
+        raise TemplateError(
+            f"{name} could not be reopened ({type(exc).__name__})") from exc
+
+    return SampleCheck(
+        filename=name,
+        kind=resolved_kind,
+        bytes=int(reopened.get("bytes") or size),
+        sha256=str(reopened.get("sha256")),
+        reopened=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# The store
+# ---------------------------------------------------------------------------
+
+class TemplateStore:
+    """CRUD plus resolution for ``artifact_templates``, tenant-scoped."""
+
+    def __init__(self, config: Mapping[str, Any] | None = None) -> None:
+        self._config = dict(config or PG_CONFIG)
+
+    # -- connection --------------------------------------------------------
+    def _connect(self):
+        return psycopg2.connect(**self._config,
+                                connect_timeout=PG_CONNECT_TIMEOUT)
+
+    # -- writes ------------------------------------------------------------
+    def create(self, *, school_id: str, kind: str, name: str,
+               spec_markdown: str, sample_path: str | Path | None = None,
+               created_by: str = "system") -> dict[str, Any]:
+        """Store a new inactive version. Version numbers only ever increase."""
+        resolved_kind = _normalise_kind(kind)
+        clean_name = str(name or "").strip()[:MAX_NAME_CHARS]
+        if not clean_name:
+            raise TemplateError("a template needs a name")
+        spec_text = str(spec_markdown or "")
+        if not spec_text.strip():
+            raise TemplateError(
+                f"spec_markdown is required for a {resolved_kind} template")
+        if len(spec_text) > MAX_SPEC_CHARS:
+            raise TemplateError(
+                f"spec_markdown is {len(spec_text)} characters, over the "
+                f"{MAX_SPEC_CHARS} character cap")
+        if not str(school_id or "").strip():
+            raise TemplateError("school_id is required")
+
+        sample_filename = None
+        sample_sha256 = None
+        if sample_path is not None:
+            check = validate_sample(resolved_kind, sample_path)
+            sample_filename = check.filename
+            sample_sha256 = check.sha256
+
+        digest = spec_hash(spec_text, sample_sha256)
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO artifact_templates
+                        (school_id, kind, name, spec_markdown, sample_filename,
+                         sample_sha256, version, is_active, spec_hash, created_by)
+                    SELECT %s, %s, %s, %s, %s, %s,
+                           COALESCE(MAX(version), 0) + 1, FALSE, %s, %s
+                      FROM artifact_templates
+                     WHERE school_id = %s AND kind = %s
+                    RETURNING *
+                    """,
+                    (str(school_id)[:64], resolved_kind, clean_name, spec_text,
+                     sample_filename, sample_sha256, digest,
+                     str(created_by)[:128], str(school_id)[:64], resolved_kind),
+                )
+                created = dict(cur.fetchone())
+            conn.commit()
+            return _template_row(created)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def activate(self, school_id: str, kind: str,
+                 version: int) -> dict[str, Any]:
+        """Make one version the only active template for ``(school, kind)``."""
+        resolved_kind = _normalise_kind(kind)
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM artifact_templates
+                     WHERE school_id = %s AND kind = %s AND version = %s
+                     FOR UPDATE
+                    """,
+                    (str(school_id)[:64], resolved_kind, int(version)),
+                )
+                if cur.fetchone() is None:
+                    raise TemplateError(
+                        f"no {resolved_kind} template version {version} for "
+                        "this school")
+                # Deactivate first: the partial unique index allows only one
+                # active row per (school, kind), so both steps share a
+                # transaction and never leave two active rows visible.
+                cur.execute(
+                    """
+                    UPDATE artifact_templates
+                       SET is_active = FALSE, updated_at = NOW()
+                     WHERE school_id = %s AND kind = %s AND is_active
+                    """,
+                    (str(school_id)[:64], resolved_kind),
+                )
+                cur.execute(
+                    """
+                    UPDATE artifact_templates
+                       SET is_active = TRUE, updated_at = NOW()
+                     WHERE school_id = %s AND kind = %s AND version = %s
+                    RETURNING *
+                    """,
+                    (str(school_id)[:64], resolved_kind, int(version)),
+                )
+                activated = dict(cur.fetchone())
+            conn.commit()
+            return _template_row(activated)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def rollback(self, school_id: str, kind: str) -> dict[str, Any]:
+        """Activate the version immediately before the active one."""
+        resolved_kind = _normalise_kind(kind)
+        active = self.active(school_id, resolved_kind)
+        if active is None:
+            raise TemplateError(
+                f"no active {resolved_kind} template for this school")
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT version FROM artifact_templates
+                     WHERE school_id = %s AND kind = %s AND version < %s
+                     ORDER BY version DESC
+                     LIMIT 1
+                    """,
+                    (str(school_id)[:64], resolved_kind,
+                     int(active["version"])),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            raise TemplateError(
+                f"version {active['version']} is the earliest "
+                f"{resolved_kind} template; nothing to roll back to")
+        return self.activate(school_id, resolved_kind, int(row[0]))
+
+    # -- reads -------------------------------------------------------------
+    def list(self, school_id: str, kind: str | None = None,
+             limit: int = 50) -> list[dict[str, Any]]:
+        resolved_kind = _normalise_kind(kind) if kind else None
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                if resolved_kind:
+                    cur.execute(
+                        """
+                        SELECT * FROM artifact_templates
+                         WHERE school_id = %s AND kind = %s
+                         ORDER BY version DESC
+                         LIMIT %s
+                        """,
+                        (str(school_id)[:64], resolved_kind,
+                         max(1, min(int(limit), 200))),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT * FROM artifact_templates
+                         WHERE school_id = %s
+                         ORDER BY kind, version DESC
+                         LIMIT %s
+                        """,
+                        (str(school_id)[:64], max(1, min(int(limit), 200))),
+                    )
+                return [_template_row(dict(row)) for row in cur.fetchall()]
+        finally:
+            conn.close()
+
+    def get(self, school_id: str, kind: str,
+            version: int) -> Optional[dict[str, Any]]:
+        resolved_kind = _normalise_kind(kind)
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM artifact_templates
+                     WHERE school_id = %s AND kind = %s AND version = %s
+                    """,
+                    (str(school_id)[:64], resolved_kind, int(version)),
+                )
+                row = cur.fetchone()
+                return _template_row(dict(row)) if row else None
+        finally:
+            conn.close()
+
+    def active(self, school_id: str, kind: str) -> Optional[dict[str, Any]]:
+        resolved_kind = _normalise_kind(kind)
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM artifact_templates
+                     WHERE school_id = %s AND kind = %s AND is_active
+                     LIMIT 1
+                    """,
+                    (str(school_id)[:64], resolved_kind),
+                )
+                row = cur.fetchone()
+                return _template_row(dict(row)) if row else None
+        finally:
+            conn.close()
+
+    # -- resolution and rendering -----------------------------------------
+    def resolve(self, school_id: str, kind: str) -> TemplateSource:
+        """The contract to render under: the active row, else the shipped file."""
+        resolved_kind = _normalise_kind(kind)
+        active = self.active(school_id, resolved_kind)
+        if active is None:
+            return artifact_service.template_source(resolved_kind)
+        spec_text = str(active.get("spec_markdown") or "")
+        digest = str(active.get("spec_hash") or "")
+        if not digest:
+            # A row written before M4 has no stored hash; derive it from the
+            # same inputs so the recorded value is never invented.
+            digest = spec_hash(spec_text, active.get("sample_sha256"))
+        return TemplateSource(
+            spec_text=spec_text,
+            spec_hash=digest,
+            template_id=int(active["template_id"]),
+            template_version=int(active["version"]),
+        )
+
+    def render(self, kind: str, request: ArtifactRequest, out_dir: str | Path,
+               *, school_id: str, now: datetime | None = None) -> ArtifactResult:
+        """Render with the school's active template, falling back to shipped."""
+        source = self.resolve(school_id, kind)
+        return artifact_service.render(kind, request, out_dir, now,
+                                       template=source)
+
+    # -- artifact registry -------------------------------------------------
+    def register_artifact(self, *, school_id: str, result: ArtifactResult,
+                          created_by: str, thread_id: str | None = None,
+                          run_id: str | None = None,
+                          expires_at: datetime | None = None) -> dict[str, Any]:
+        """Record a rendered file with the template that produced it."""
+        artifact_id = uuid.uuid4().hex[:24]
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO chat_artifacts
+                        (artifact_id, school_id, thread_id, run_id, kind,
+                         filename, mime_type, bytes, sha256, template_id,
+                         template_version, spec_hash, status, expires_at,
+                         created_by)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                            'READY', %s, %s)
+                    RETURNING *
+                    """,
+                    (artifact_id, str(school_id)[:64], thread_id, run_id,
+                     result.kind, result.filename, result.mime_type,
+                     int(result.bytes), result.sha256, result.template_id,
+                     result.template_version, result.spec_hash,
+                     expires_at, str(created_by)[:128]),
+                )
+                row = dict(cur.fetchone())
+            conn.commit()
+            for key in ("created_at", "expires_at"):
+                row[key] = _iso(row.get(key))
+            return row
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+__all__ = [
+    "KIND_EXTENSIONS",
+    "MACRO_EXTENSIONS",
+    "MAX_SPEC_CHARS",
+    "SampleCheck",
+    "TemplateError",
+    "TemplateStore",
+    "spec_hash",
+    "validate_sample",
+]
