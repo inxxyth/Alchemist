@@ -7,8 +7,10 @@
 breaker and both case cards; gate passed (ALAN-1 Day 5).
 **Day 6 complete** (2026-11-15) — attendance outreach counts + M10 family
 anti-fatigue shield; gate passed (ALAN-1 Day 6).
-**Day 7 next** (grading moderation in chat + portal co-sign card). The 10-day sequence
-is superseded; see `PLAN.md` §12.
+**Day 7 complete** (2026-11-15) — grading moderation in chat + M8 portal
+co-sign card; gate passed (ALAN-1 Day 7).
+**Day 8 next** (M7 timetable disruption repair + M9 sports clearance). The
+10-day sequence is superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -163,6 +165,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 4 is complete. Start Day 5 from `PLAN.md` §12 (M3 welfare convergence +
-M5 data-health breaker). `/alan-kickoff` remains the historical Day 1 entry
-point; it is not re-run.
+Day 7 is complete. Start Day 8 from `PLAN.md` §12 (M7 timetable disruption
+repair + M9 sports clearance). `/alan-kickoff` remains the historical Day 1
+entry point; it is not re-run.

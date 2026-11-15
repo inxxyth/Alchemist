@@ -852,7 +852,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 |---|---|---|
 | 5 | M3 welfare convergence + M5 data-health breaker | **DONE** — seeded Grade 9 case cites `khda_adek_health_safety_protocols.md:14` and cancels the truancy notice with no diagnosis in the parent draft; 0/17 Grade 9 register blocks Grade 9 only (Grade 8/10 OK); 404 pytest + 14/14 live; 13 Playwright |
 | 6 | Attendance outreach in Alan + M10 family anti-fatigue shield | **DONE** — 18 raw alerts → 1 digest (94% fewer); third-party name redacted; routine digest held until 07:00 GST; 412 pytest + 14/14 live; 6 plugin Playwright |
-| 7 | Grading moderation in chat + M8 portal co-sign card | Publish stays two-key; snapshot drift → `REFUSED: PORTAL_SCHEMA_MISMATCH` |
+| 7 | Grading moderation in chat + M8 portal co-sign card | **DONE** — queue counts match rows (one status change moves one count); publish stays two-key and Alan exposes no publish control; reviewed `adek_esis` snapshot **10/10** (the committed profile and fixture have ten fields, not twelve) and drift → `REFUSED: PORTAL_SCHEMA_MISMATCH` with the selector named and audited; 430 pytest + 14/14 live; 139 web; 15 Playwright |
 | 8 | M7 timetable disruption repair + exam-date proposal (draft) + M9 sports clearance | Statutory minutes 100%; squad blocks an uncleared and a non-consented student; exam proposal shows its trade-offs |
 | 9 | SEN binder + inspection evidence pack (DOCX/XLSX/PDF) | Binder opens; every number matches a source row; audit ids in the footer |
 

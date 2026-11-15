@@ -371,3 +371,65 @@ before the trio is claimed green.
 **Day 6 gate: PASS** for its acceptance — 18 raw alerts become 1 digest, the
 parent payload is scrubbed (third-party name redacted) and a routine digest is
 curfew-held until 07:00 GST.
+
+---
+
+## ALAN-1 — Day 7 (2026-11-15)
+
+Grading moderation in Alan and the M8 portal co-sign card. **No DDL change**
+(no new table, no new column). Both reads reuse the existing engine:
+`grading_engine` for the queue and the two-key rule, and
+`integrations/dom_sinker` for the field-by-field prepare/readback matrix.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D7.0 | `approval_detail` NameError on a grading publish | DONE | `main.py`, `test_grading_engine.py` | `pytest test_grading_engine.py -k "approval_detail_reads_a_publish_payload"` **1 passed**; full suite **26 passed** | `payload` and `action_school` were read before assignment, so `GET /api/v1/approvals/{id}` on a `PUBLISH_GRADING_RESULT` raised `NameError` → 500. Both are defined before the grading re-check; the regression test stages a real publish approval and asserts **200**, the payload's `grading_submission_id`, the school and `readiness`. |
+| ALAN-1 D7.1 | Playwright session loss — real cause: shared IP rate limit | DONE | `main.py` (`_rate_limit_key`), `test_security.py` (`RateLimitScopeTest`) | reproduced: trio run 2 **1 failed / 13 passed** with `Request failed. Rate limit exceeded` in the Conversations panel while the sidebar still showed the service session. After the fix: trio **15/15** twice. `pytest test_security.py` **12 passed**. | The failure was **not** session expiry. The middleware bucketed every `/api/v1/*` call by client IP (240/min), so a multi-spec run exhausted one bucket and the thread list rendered an error instead of the "New conversation" button. The window is now keyed by the presented API key / bearer / cookie session, with the address only as the unauthenticated fallback. The unit test proves two sessions have independent budgets; the guard is unchanged. |
+| ALAN-1 D7.2 | Grading moderation read model | DONE | `alan/grading_moderation.py` (new), `alan/router.py` (`GET /api/v1/chat/grading/moderation`), `test_alan_grading_moderation.py` (new, 8), `Makefile` | `pytest test_alan_grading_moderation.py` **8 passed**; live `queue {NEEDS_REVIEW 4, READY 0, PENDING_APPROVAL 0, PUBLISHED 1, REFUSED 0}`, `total 5`, `unresolved_answers 4`, anomaly `ARABIC_CER_HIGH_RISK 1` | Counts by `grading_submissions.status` for exactly the five card states; anomaly codes aggregated from `anomaly_reasons`; the two-key state (`unmoderated`, `moderated_unpublished`, `pending_approval`, `published`) and a next-action sentence. The payload exposes the engine's existing typed refusals `GRADING_NEEDS_REVIEW` and `GRADING_NOT_READY` (imported from `agent.policy`; no new code). Read-only: the suite asserts zero new `approval_actions` and zero new `action_outbox` rows across three calls. Tenant comes from the session; the other school sees five real zeros. |
+| ALAN-1 D7.3 | M8 portal co-sign readiness | DONE | `alan/portal_cosign.py` (new), `alan/router.py` (`GET /api/v1/chat/sinker/readiness`), `test_alan_portal_cosign.py` (new, 9) | `pytest test_alan_portal_cosign.py` **9 passed**; live reviewed snapshot **10 / 10**; `drift=rename-field` → `REFUSED`, `PORTAL_SCHEMA_MISMATCH`, **9/10**, selector `input[name='minutesPresent']`; `drift=stale-value` → selector `input[name='attendanceDate']` | Wraps the existing `preview_form_fields` prepare/readback path. One row per target field with canonical name, expected selector, found flag, **value hash only** (raw synthetic values are asserted absent) and row status. Drift writes one `chat_event` audit row with the code, selectors, verified/total and `submit_clicked: false`. No fill, submit, export pack, cookie or credential; `save_clicked`, `submit_clicked`, `export_pack` and `credentials_included` are all false. Zero approval/outbox rows. |
+| ALAN-1 D7.4 | Day 7 cards | DONE | `web/src/lib/moderation.ts` + `cosign.ts` (new), `ModerationCards.tsx` (new), `Overview.tsx`, `client.ts`, `styles.css`, `web/e2e/plugin.spec.ts` | `npm --prefix web test` **139 passed** (13 files); build **133.40 kB gzip**; Playwright **15 passed** twice | `alan-grading-moderation` shows the five counts, anomaly codes, the two-key sentence, the next action and both refusal codes; `alan-portal-cosign` shows `10 / 10 fields verified` or the named `REFUSED: PORTAL_SCHEMA_MISMATCH · <selector>` plus the field matrix. Both show as-of and evidence. A malformed row is dropped by the formatter. **No button or link** on either card; `alan-overview` and every existing testid are unchanged. |
+| ALAN-1 D7.5 | Day 7 test suites | DONE | `test_alan_grading_moderation.py` (new, 8), `test_alan_portal_cosign.py` (new, 9), `web/src/lib/moderation.test.ts` (new, 5), `web/src/lib/cosign.test.ts` (new, 6), `web/e2e/plugin.spec.ts`, `Makefile` | Both files added to the `make test` alan line | Python covers: counts match seeded rows; one status change moves exactly one count and nothing else; a rubric submission is `NEEDS_REVIEW`; publish without moderation is `GRADING_NOT_READY` with no approval row; publish **with** moderation still returns `PENDING_HUMAN_APPROVAL`; zero approval/outbox rows; tenant isolation; offline determinism. Portal covers the reviewed matrix, the raw-value absence, all three drifts + audit rows, the read-only proof, tenant audit scope, 422s and offline determinism. |
+| ALAN-1 D7.6 | Attendance round-trip wall-clock determinism | DONE | `test_attendance_api.py` | `pytest test_attendance_api.py` **8 passed** | Test-only. The three execute round-trips ran after 20:00 GST and preflight correctly blocked them with `CURFEW_ACTIVE`. A `daytime_curfew` fixture patches only the preflight re-check; staging still records the real decision and `test_curfew_is_recorded_at_staging` still asserts it. No product guardrail changed. |
+
+**Day 7 gate evidence (2026-11-15, image rebuilt, `msoe_api` recreated):**
+
+- **Grading**: live `GET /api/v1/chat/grading/moderation` → `NEEDS_REVIEW 4`,
+  `PUBLISHED 1`, `total 5`, `unresolved_answers 4`, anomaly
+  `ARABIC_CER_HIGH_RISK 1`. Seeded-suite proof: moving one row
+  `NEEDS_REVIEW → READY` moved exactly those two counts and left
+  `PENDING_APPROVAL`, `PUBLISHED` and `REFUSED` unchanged. Publish without
+  moderation raises `GRADING_NOT_READY` and creates no approval row; publish
+  after moderation returns `PENDING_APPROVAL` with a
+  `PENDING_HUMAN_APPROVAL` approval row and the submission is **not**
+  `PUBLISHED`.
+- **Portal**: reviewed `adek_esis.html` → **10 / 10** verified. The ORACLE-BRIEF's
+  **12/12 is not producible** from the committed material: `PORTAL_SELECTOR_MAPS`
+  has ten canonical ADEK eSIS keys and the fixture has ten form fields. The
+  matrix reports the real total; no selector was invented. `rename-field` /
+  `remove-field` → `REFUSED: PORTAL_SCHEMA_MISMATCH` naming
+  `input[name='minutesPresent']`; `stale-value` → naming
+  `input[name='attendanceDate']`, each with an audit row.
+- **Read-only**: both endpoints create **0** `approval_actions` and **0**
+  `action_outbox` rows (asserted in both suites).
+- **Rate-limit fix**: the trio failed once before the fix with
+  `Rate limit exceeded` and passed **15/15** twice after it.
+- `make test` exit 0 — 37 + 105 + 38 + **250 = 430 pytest**, live **14/14**;
+  `pytest --collect-only -q` **614**; `npm --prefix web test` **139**;
+  `npm --prefix web run build` PASS (**133.40 kB gzip**, cap 200 kB);
+  Playwright **15 passed** (6 plugin checks incl. both new cards + 13 routes,
+  6 chat, 2 approvals); `git diff --check` clean.
+- Zero real PII or portal credential: the portal payload is synthetic
+  (`SYN-0001`, `PHY-9`) and the suite asserts those raw values never appear in
+  the response; every student/assessment row in the grading suite is synthetic.
+
+**Day 7 gate: PASS** — real queue counts match rows and one status change moves
+one count; publishing still needs both keys and Alan exposes no publish control;
+the reviewed portal snapshot verifies 10/10 while drift refuses by name with an
+audit row; both reads create no approval or outbox row.
+
+**Delta for the next reviewer:** the Day 7 brief's "12/12" portal acceptance is
+recorded as **10/10**. Adding two selectors or two fixture fields to hit 12
+would be inventing portal targets, which the brief explicitly forbids. If a
+future reviewed portal snapshot genuinely has twelve fields, bump
+`PROFILE_VERSION`, update the fixture, and the same matrix will report the new
+total automatically.
