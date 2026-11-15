@@ -24,6 +24,8 @@ from pydantic import BaseModel, Field
 import audit_log
 
 from . import chat_service
+from . import data_health as data_health_service
+from . import welfare
 from . import worker as brief_worker
 from .concierge import READ_PERMISSIONS
 from .overview import overview as overview_summary
@@ -344,6 +346,22 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         school_id, _person_id = _require_permission(
             request, PERMISSION_CHAT, "GET /api/v1/chat/briefs/latest")
         return brief_worker.latest_brief(school_id)
+
+    # ALAN-1 Day 5 — the two deterministic case cards. Read-only; no write
+    # endpoint, no stage, no send. Both are tenant-scoped from the session.
+    @router.get("/welfare/cases")
+    def welfare_cases(request: Request) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/welfare/cases")
+        return welfare.scan_welfare_cases(school_id)
+
+    @router.get("/data-health")
+    def data_health(request: Request,
+                    grade_level: Optional[int] = None) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/data-health")
+        grades = [grade_level] if grade_level is not None else None
+        return data_health_service.assess(school_id, grade_levels=grades)
 
     return router
 

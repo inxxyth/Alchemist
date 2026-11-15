@@ -1720,6 +1720,67 @@ tr:target {
   color: var(--alan-ink-2);
 }
 
+/* Day 5 case cards: welfare convergence and data health. */
+.alan-case-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-case {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-block-end: 0.6rem;
+  border-block-end: 1px solid var(--alan-rule);
+}
+
+.alan-case:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.alan-case-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.alan-case-title {
+  font-weight: 600;
+}
+
+.alan-case-detail {
+  color: var(--alan-ink);
+}
+
+.alan-case-meta {
+  font-size: 0.8rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-health-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-health-sections li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .alan-figure {
   margin: 0;
   display: flex;

@@ -8,6 +8,7 @@ import type {
   ChatThread,
 } from "../lib/chat";
 import type { MorningBrief } from "../lib/brief";
+import type { DataHealth, WelfareScan } from "../lib/welfare";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -600,5 +601,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ force }),
     }),
+  // Day 5 case cards. Read-only, tenant-scoped, chat permission.
+  welfareCases: () => request<WelfareScan>("/api/v1/chat/welfare/cases"),
+  dataHealth: (gradeLevel?: number) =>
+    request<DataHealth>(
+      `/api/v1/chat/data-health${query({ grade_level: gradeLevel })}`,
+    ),
   streamChat: streamChatEvents,
 };

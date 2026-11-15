@@ -143,6 +143,57 @@ test("the morning brief card is read-only and agrees with the API", async ({
   await expect(card.getByRole("link")).toHaveCount(0);
 });
 
+test("the welfare and data-health cards agree with the API and are read-only", async ({
+  page,
+  request,
+}) => {
+  const headers = { "X-API-Key": API_KEY };
+  const welfareResponse = await request.get(
+    `${API}/api/v1/chat/welfare/cases`,
+    { headers },
+  );
+  expect(welfareResponse.ok()).toBeTruthy();
+  const welfare = await welfareResponse.json();
+
+  const healthResponse = await request.get(`${API}/api/v1/chat/data-health`, {
+    headers,
+  });
+  expect(healthResponse.ok()).toBeTruthy();
+  const health = await healthResponse.json();
+
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+
+  const welfareCard = page.getByTestId("alan-welfare");
+  await expect(welfareCard).toBeVisible();
+  await expect(welfareCard.getByTestId("alan-welfare-case")).toHaveCount(
+    Array.isArray(welfare.cases) ? welfare.cases.length : 0,
+  );
+  if (Array.isArray(welfare.cases) && welfare.cases.length > 0) {
+    const first = welfare.cases[0];
+    if (first.status === "OK") {
+      await expect(welfareCard).toContainText("Truancy notice cancelled");
+      await expect(welfareCard).toContainText(`Clause ${first.policy.clause_number}`);
+    } else {
+      await expect(welfareCard).toContainText("Uncited");
+    }
+  }
+
+  const healthCard = page.getByTestId("alan-data-health");
+  await expect(healthCard).toBeVisible();
+  await expect(healthCard.getByTestId("alan-data-health-blocker")).toHaveCount(
+    Array.isArray(health.blockers) ? health.blockers.length : 0,
+  );
+  if (Array.isArray(health.blockers) && health.blockers.length > 0) {
+    await expect(healthCard).toContainText(health.blockers[0].reason_code);
+  }
+
+  // Read-only: neither card sends, approves, stages or navigates.
+  await expect(welfareCard.getByRole("button")).toHaveCount(0);
+  await expect(welfareCard.getByRole("link")).toHaveCount(0);
+  await expect(healthCard.getByRole("button")).toHaveCount(0);
+  await expect(healthCard.getByRole("link")).toHaveCount(0);
+});
+
 test("every pre-existing route still renders under the service session", async ({ page }) => {
   for (const route of EXISTING_ROUTES) {
     await page.goto(`${API}${route.path}`);
