@@ -441,6 +441,34 @@ def _finalize(run_id: str, status: str, outcome: Optional[dict[str, Any]],
     return get_run(run_id) or {}
 
 
+def attach_outcome(run_id: str, extra: dict[str, Any]) -> dict[str, Any]:
+    """Merge non-status metadata into a finished run's ``outcome``.
+
+    Status, refusal fields and timestamps are untouched: this only records what
+    the caller observed next to the answer.  The Day 4 brief worker stores its
+    payload here so the Overview card and the transcript read one row.
+    """
+    if not isinstance(extra, dict) or not extra:
+        return get_run(run_id) or {}
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE agent_runs SET outcome = "
+                "COALESCE(outcome, '{}'::jsonb) || %s::jsonb WHERE run_id = %s",
+                (json.dumps(extra, default=str), run_id),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"unknown run_id {run_id!r}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        _release(conn)
+    return get_run(run_id) or {}
+
+
 def succeed(run_id: str, answer: str,
             intent: Optional[str] = None) -> dict[str, Any]:
     run = get_run(run_id)

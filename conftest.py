@@ -17,6 +17,11 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parent
 
+# ALAN-1 Day 4: the in-process brief scheduler must not run inside a test
+# process.  The Day 4 suite drives `alan.worker` directly, so a background
+# thread would only add a second, unobserved writer.
+os.environ.setdefault("MSOE_ALAN_WORKER", "off")
+
 collect_ignore: list[str] = []
 if not os.environ.get("MSOE_API_KEYS"):
     collect_ignore.append("test_fixes.py")

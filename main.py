@@ -534,6 +534,17 @@ def _startup() -> None:
     # created by this image's schema.sql.
     from alan.ddl import ensure_schema as ensure_alan_schema
     ensure_alan_schema()
+    # ALAN-1 Day 4 — seed the 06:30 GST brief schedule for every tenant this
+    # API serves (idempotent: one row per school and workflow) and start the
+    # in-process worker.  Seeding or starting must never stop the API boot.
+    try:
+        from alan import worker as alan_brief_worker
+        for configured_school in API_KEYS:
+            alan_brief_worker.ensure_schedule(configured_school)
+        alan_brief_worker.start_scheduler()
+    except Exception as exc:
+        print(f"[startup] morning brief worker not started "
+              f"({type(exc).__name__})", flush=True)
     # Clinic tables are additive and idempotent; the UI can open an episode
     # on the first request after `make demo-fast`.
     clinic_service.ensure_schema()
@@ -557,6 +568,11 @@ def _startup() -> None:
 
 @app.on_event("shutdown")
 def _shutdown() -> None:
+    try:
+        from alan import worker as alan_brief_worker
+        alan_brief_worker.stop_scheduler()
+    except Exception:
+        pass
     if neo4j_driver is not None:
         neo4j_driver.close()
 
