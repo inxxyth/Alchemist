@@ -1,8 +1,10 @@
 # Alan — planning home
 
 **Status:** plan v2 — **25 working days**. Branch `alan-v1`.
-**Day 1 complete** (2026-11-13); evidence in `evidence/alan/day1-gate.json`.
-**Day 2 next.** The 10-day sequence is superseded; see `PLAN.md` §12.
+**Day 4 complete** (2026-11-15); evidence in
+`IMPLEMENTATION-LEDGER.md` (ALAN-1 Day 4).
+**Day 5 next** (welfare convergence + data-health breaker). The 10-day sequence
+is superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -157,6 +159,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 1 is complete. Start Day 2 from `PLAN.md` §12 (chat spine + evidence
-contract + Overview API). `/alan-kickoff` remains the historical Day 1 entry
+Day 4 is complete. Start Day 5 from `PLAN.md` §12 (M3 welfare convergence +
+M5 data-health breaker). `/alan-kickoff` remains the historical Day 1 entry
 point; it is not re-run.

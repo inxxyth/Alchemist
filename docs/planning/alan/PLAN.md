@@ -844,7 +844,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 | 1 | Schema, permissions, artifact spike, plugin shell, connector/voice seams, tool manifest | **DONE** — `evidence/alan/day1-gate.json`; 277 pytest, 14/14 live |
 | 2 | Chat spine (threads, messages, SSE, cancel), evidence contract (citation pills + `policy_pack_version` or `NO_EVIDENCE`), Overview API, **Alan tab wired to it** | A roster question answers in the plugin with citations or refuses; every citation carries a clause id and pack version |
 | 3 | M1 rejection/outbox reconciler; M4 artifact service v1 (template loader, validation) | Reject with a note → memory chip → re-stage in <3 s; four formats reopen |
-| 4 | M2 proactive worker v1: `agent_schedules`, 06:30 GST morning brief, Overview cards | Zero typing; every number maps to a row; works offline |
+| 4 | M2 proactive worker v1: `agent_schedules`, 06:30 GST morning brief, Overview cards | **DONE** — brief exists with zero typing (scheduler's first tick), every number a row count (one row moved `10485 → 10486 → 10485`), missing source named; `make test` 389 pytest + 14/14 live; 12 Playwright |
 
 ### Phase B — Domain depth (Days 5–9)
 

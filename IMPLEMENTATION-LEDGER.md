@@ -220,3 +220,60 @@ renderers that silently discarded the template.
 they are defined, so a `PUBLISH_GRADING_RESULT` detail request raises
 `NameError` → 500; and `requirements.txt` leaves `reportlab`/`pypdf` unpinned
 while the local interpreter moved 3.14 → 3.15 mid-session.
+
+---
+
+## ALAN-1 — Day 4 (2026-11-15)
+
+M2 proactive worker v1: the 06:30 GST morning brief, idempotent schedule
+seeding and the Overview brief card. **No DDL change** — the brief reuses
+`agent_schedules`, `agent_runs` (plus its JSONB `outcome`) and `chat_threads` /
+`chat_messages`.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D4.1 | Morning brief contract and counting | DONE | `alan/brief.py` (new) | `pytest test_alan_brief.py` **19 passed** | Seven sources, each one `SELECT COUNT(*)`: `sen_profiles` (IEP overdue, PASS unsynced), `approval_actions` (pending), `clinic_episodes` (`follow_up_due` overdue — **`clinic_visits` does not exist**), `grading_submissions` (NEEDS_REVIEW/READY/PENDING_APPROVAL), `attendance_outreach` (STAGED), `family_notifications` (not dispatched — the table has no read flag, so the line is labelled "Family items not yet delivered"). One read-only transaction, `SET LOCAL statement_timeout = 5000`, a `SAVEPOINT` per source, `to_regclass` names a missing table. A source with zero rows is **omitted** from `lines` but recorded in `sources` with `row_count: 0`; a missing or broken source is named in `unavailable` and is never a zero. Deterministic template, no model call, no PII column selected. |
+| ALAN-1 D4.2 | Proactive worker and schedule seeding | DONE | `alan/worker.py` (new), `agent/trace.py` (`attach_outcome`), `main.py` (startup seed + start, shutdown stop), `conftest.py` (`MSOE_ALAN_WORKER=off`) | `pytest test_alan_brief.py` 19 passed; container: `agent_schedules` row `morning_brief / 30 6 * * * / Asia/Dubai / enabled`; one `agent_runs` row; one brief message | Run id = `brf` + sha256(`school:workflow:Dubai date`)[:21], so one brief per school-day is structural; `force` refreshes the same run and message in place. One daemon thread, `TICK_S=20`, `TICK_BUDGET_S=15`, per-query `statement_timeout`, failures deferred 15 min. Writes one `agent_runs` row with one ACT step per source (`brief.count`), `trace.succeed`/`trace.refuse`, `attach_outcome({"brief": payload})`, one assistant message in a per-school system thread (`created_by='alan.system'`), `last_run_at`/`next_run_at`, and an audited `chat_event / brief.morning.run`. Imports no approval store, outbox, transport or model module — asserted by an AST test. |
+| ALAN-1 D4.3 | Brief API and Overview card | DONE | `alan/router.py` (`POST /api/v1/chat/briefs/run`, `GET /api/v1/chat/briefs/latest`), `alan/overview.py`, `web/src/lib/brief.ts` (new), `web/src/lib/chat.ts`, `web/src/api/client.ts`, `web/src/components/plugin/Overview.tsx`, `web/src/styles.css` | 4/4 `e2e/plugin.spec.ts`, 12/12 chat+plugin+approvals | Both endpoints require `chat` (audited 403) and take the tenant from the session. The Overview `brief` field is the newest persisted brief or an honest `NOT_YET`; the card renders counted lines, source, as-of, a stale badge, named unreadable sources and a refusal reason, with **no button or link** — `data-testid="alan-brief"` / `alan-brief-line`, `alan-overview` unchanged. |
+| ALAN-1 D4.4 | Day 4 test suites | DONE | `test_alan_brief.py` (new, 19), `web/src/lib/brief.test.ts` (new, 13), `web/e2e/plugin.spec.ts`, `Makefile` | `make test` exit 0 — pytest **389** (37 + 104 + 38 + 210) + live **14/14**; `npm --prefix web test` **109**; Playwright **12 passed** | Covers: every number is a row count; one changed row moves exactly one number; an empty source is omitted; a missing/broken source is named; offline parity; worker idempotent per Dubai day; zero approval/outbox rows; one schedule after two seeds; run audited and recorded; tenant scope and body-tenant ignored; `chat` required; no write-path or model import. |
+
+**Day 4 bugs found and fixed in this work**: a fresh school's brief came back
+`REFUSED / NO_EVIDENCE` because the evidence pills carried `line` but not `id`,
+so `agent.policy._has_citable_evidence` rejected them; each pill now carries
+`id` (the source key), and the all-zero case is an honest `SUCCEEDED` with
+"Every source returned zero rows…".
+
+**Gate evidence (2026-11-15, `alan-v1`, image rebuilt, `msoe_api` recreated):**
+
+- Zero typing: the startup scheduler seeded the schedule and produced the brief
+  on its first tick — `GET /api/v1/chat/briefs/latest` → `OK`,
+  `brief_date 2026-11-15`, lines `approvals 10485`, `grading 4`.
+- Row attribution: inserting one synthetic pending approval moved the approval
+  line `10485 → 10486`; deleting it moved it back to `10485`, with every other
+  line unchanged. `action_outbox` stayed at 716 before and after; exactly one
+  brief run row and one brief message existed after three calls (one
+  idempotent, two forced refreshes).
+- Missing source: named, never zero — covered by
+  `test_a_missing_source_is_named_not_reported_as_zero` and the broken-query
+  test; the card renders `Source not readable: <table>.`
+- Offline: the demo runs `MSOE_LLM_EXTERNAL=off` and produced the brief;
+  `test_the_brief_is_the_same_with_the_model_switched_off` asserts the payload is
+  identical with the model path on, and the AST test forbids any `llm_client`
+  import in `alan/brief.py` and `alan/worker.py`.
+- Idempotency: two worker calls in one Dubai day → same `run_id`, one
+  `agent_runs` row, one `chat_messages` row.
+- `make test` exit 0 — 37 + 104 + 38 + **210** = **389 pytest**, live **14/14**;
+  `pytest --collect-only -q` **572**; `npm --prefix web test` **109**;
+  `npm --prefix web run build` PASS, initial JS **129.12 kB gzip** (cap 200 kB);
+  Playwright **12 passed**; `git diff --check` clean.
+- No real PII in tests, fixtures, logs or screenshots: every seeded student,
+  guardian and clinic row is synthetic (`Synthetic` / `*.example.test`).
+
+**Two pre-existing issues observed again, not fixed** (out of Day 4 scope):
+`approval_detail` in `main.py` references `action_school`/`payload` before they
+are defined, so a `PUBLISH_GRADING_RESULT` detail request raises `NameError` →
+500; and `requirements.txt` leaves `reportlab`/`pypdf` unpinned.
+
+**Note on the demo data**: the demo school carries 10,485 pending approvals from
+earlier test/demo activity. The brief reports that as a real row count; it was
+not cleaned here because deleting rows is a data write outside this task.
