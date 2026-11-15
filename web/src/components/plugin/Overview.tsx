@@ -33,6 +33,7 @@ import { ErrorState, Loading, StatTile } from "../Ui";
 import { BarChart, Donut, Sparkline } from "./Infographic";
 import { DataHealthCard, WelfareCard } from "./WelfareCards";
 import { AttendanceOutreachCard, FamilyShieldCard } from "./OutreachCards";
+import { GradingModerationCard, PortalCosignCard } from "./ModerationCards";
 
 function tileValues(data: ChatOverview): string[] {
   return [
@@ -223,6 +224,8 @@ export function Overview() {
         <DataHealthCard />
         <FamilyShieldCard />
         <AttendanceOutreachCard />
+        <GradingModerationCard />
+        <PortalCosignCard />
       </div>
 
       <article className="card alan-card alan-approvals">

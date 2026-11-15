@@ -10,6 +10,8 @@ import type {
 import type { MorningBrief } from "../lib/brief";
 import type { DataHealth, WelfareScan } from "../lib/welfare";
 import type { FamilyShield, OutreachSummary } from "../lib/shield";
+import type { ModerationSummary } from "../lib/moderation";
+import type { CosignReadiness } from "../lib/cosign";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -613,6 +615,16 @@ export const api = {
   chatAttendanceOutreach: (channel = "email") =>
     request<OutreachSummary>(
       `/api/v1/chat/attendance/outreach${query({ channel })}`,
+    ),
+  // Day 7: grading moderation counts and the read-only portal co-sign matrix.
+  chatGradingModeration: () =>
+    request<ModerationSummary>("/api/v1/chat/grading/moderation"),
+  chatSinkerReadiness: (portalTarget?: string, drift?: string) =>
+    request<CosignReadiness>(
+      `/api/v1/chat/sinker/readiness${query({
+        portal_target: portalTarget,
+        drift,
+      })}`,
     ),
   streamChat: streamChatEvents,
 };

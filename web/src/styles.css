@@ -1808,6 +1808,49 @@ tr:target {
   color: var(--alan-ink-2);
 }
 
+/* Day 7: the portal co-sign matrix. Logical properties so RTL mirrors. */
+.alan-matrix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-matrix-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding-block-end: 0.35rem;
+  border-block-end: 1px solid var(--alan-rule);
+  font-size: 0.85rem;
+  color: var(--alan-ink-2);
+}
+
+.alan-matrix-row:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.alan-matrix-row code {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.alan-matrix-field {
+  font-weight: 600;
+  color: var(--alan-ink);
+}
+
+.alan-matrix-meta {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  color: var(--alan-ink-2);
+}
+
 .alan-figure {
   margin: 0;
   display: flex;
