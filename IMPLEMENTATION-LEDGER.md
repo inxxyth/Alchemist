@@ -277,3 +277,34 @@ are defined, so a `PUBLISH_GRADING_RESULT` detail request raises `NameError` →
 **Note on the demo data**: the demo school carries 10,485 pending approvals from
 earlier test/demo activity. The brief reports that as a real row count; it was
 not cleaned here because deleting rows is a data write outside this task.
+
+---
+
+## ALAN-1 — Day 5 (in progress, 2026-11-15)
+
+M3 cross-silo welfare convergence and M5 bad-data-day circuit breaker. Both are
+backend-complete and committed; the case cards and the end-to-end gate are open.
+**No DDL change** (no new table, no new column).
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D5.1 | M3 cross-silo welfare convergence | DONE | `alan/welfare.py` (new), `attendance_comms.py`, `test_alan_welfare.py` (new, 8), `Makefile` | `pytest test_alan_welfare.py` **8 passed**; `pytest test_attendance_comms.py test_attendance_api.py` **38 passed**; `make test` exit 0 — **404 pytest**, live **14/14** | Thresholds are ANDed: `>=2 clinic_episodes in 14d`, `>=1 unexcused absence`, grade delta `<=-15` points against `grade_submissions.historical_mean`. The case cites `CLINIC_SAFEGUARDING_REVIEW` → `khda_adek_health_safety_protocols` §"Safeguarding and Injury Review" with `clause_id` and `policy_pack_version`. No clause → `NO_EVIDENCE` and **no suppression**. The scan marks the issue `SUPPRESSED_WELFARE`; staging re-applies the rule **before** the `force` bypass, so a human override cannot turn a safeguarding case into a punitive notice, and no approval row is created. The parent draft is static, PII-scrubbed, and names no student, guardian, complaint, nurse or diagnosis. |
+| ALAN-1 D5.2 | M5 bad-data-day circuit breaker | DONE | `alan/data_health.py` (new), `attendance_comms.py`, `test_alan_data_health.py` (new, 7), `Makefile`, `docker-compose.yml` | `pytest test_alan_data_health.py` **7 passed** | Register completeness per grade from `students` vs `attendance_logs` (present today); threshold 80%. A 0/28 Grade 9 register blocks Grade 9 only — Grade 10 still stages — with `UPSTREAM_REGISTER_INCOMPLETE`; a stale SIS sync (`>4h`) blocks the batch with `SIS_SYNC_STALE`; a **missing** timestamp is `UNKNOWN` and blocks nothing. Refusals sit before the force bypass, create no approval row and are named in the stage audit (`blocked_codes`). Opt-in: `data_health=True` or `MSOE_DATA_HEALTH_BREAKER=on`; the demo compose sets `on`, the code default is off so existing staging behaviour is unchanged. |
+
+**Limitation recorded (M5 section scope):** the canonical roster has no
+student → section/homeroom key — `students` has `grade_level` only, and nothing
+links a student to `timetable_slots.class_name`. The breaker therefore scopes a
+register by `(school_id, grade_level, date)`: "Grade 9B" is represented as
+"Grade 9". The per-section claim needs one additive nullable `students.class_name`
+(or a SIS section map) and is deferred rather than invented.
+
+**Two bugs found and fixed in this work:** `pii_guard.strip_pii_for_broadcast`
+returns a dict (`sanitized_text`), not a tuple — the draft builder assumed the
+tuple shape; and the parent draft originally mentioned clinic visits, which the
+ledger's no-diagnosis rule does not need a parent letter to disclose, so the
+letter now names only absences and support.
+
+**Open for Day 5:** the welfare and data-health case cards on `/plugin` (Phase A
+UI definition: every card shows evidence + as-of), a read endpoint for the two
+scans, the image rebuild and Playwright check, and the full gate. Day 5 is
+**not** marked done.

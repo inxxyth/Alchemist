@@ -3,7 +3,8 @@
 **Status:** plan v2 — **25 working days**. Branch `alan-v1`.
 **Day 4 complete** (2026-11-15); evidence in
 `IMPLEMENTATION-LEDGER.md` (ALAN-1 Day 4).
-**Day 5 next** (welfare convergence + data-health breaker). The 10-day sequence
+**Day 5 in progress** — M3 and M5 are backend-complete and committed; the
+case cards and the gate are open (ALAN-1 Day 5). The 10-day sequence
 is superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
