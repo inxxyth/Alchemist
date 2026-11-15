@@ -32,6 +32,7 @@ import { useAsync } from "../../lib/useAsync";
 import { ErrorState, Loading, StatTile } from "../Ui";
 import { BarChart, Donut, Sparkline } from "./Infographic";
 import { DataHealthCard, WelfareCard } from "./WelfareCards";
+import { AttendanceOutreachCard, FamilyShieldCard } from "./OutreachCards";
 
 function tileValues(data: ChatOverview): string[] {
   return [
@@ -220,6 +221,8 @@ export function Overview() {
 
         <WelfareCard />
         <DataHealthCard />
+        <FamilyShieldCard />
+        <AttendanceOutreachCard />
       </div>
 
       <article className="card alan-card alan-approvals">

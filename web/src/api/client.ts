@@ -9,6 +9,7 @@ import type {
 } from "../lib/chat";
 import type { MorningBrief } from "../lib/brief";
 import type { DataHealth, WelfareScan } from "../lib/welfare";
+import type { FamilyShield, OutreachSummary } from "../lib/shield";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -606,6 +607,12 @@ export const api = {
   dataHealth: (gradeLevel?: number) =>
     request<DataHealth>(
       `/api/v1/chat/data-health${query({ grade_level: gradeLevel })}`,
+    ),
+  // Day 6: family anti-fatigue preview and attendance outreach counts.
+  familyDigests: () => request<FamilyShield>("/api/v1/chat/families/digests"),
+  chatAttendanceOutreach: (channel = "email") =>
+    request<OutreachSummary>(
+      `/api/v1/chat/attendance/outreach${query({ channel })}`,
     ),
   streamChat: streamChatEvents,
 };

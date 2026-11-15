@@ -194,6 +194,59 @@ test("the welfare and data-health cards agree with the API and are read-only", a
   await expect(healthCard.getByRole("link")).toHaveCount(0);
 });
 
+test("the family shield and outreach cards agree with the API", async ({
+  page,
+  request,
+}) => {
+  const headers = { "X-API-Key": API_KEY };
+  const shieldResponse = await request.get(`${API}/api/v1/chat/families/digests`, {
+    headers,
+  });
+  expect(shieldResponse.ok()).toBeTruthy();
+  const shield = await shieldResponse.json();
+  const outreachResponse = await request.get(
+    `${API}/api/v1/chat/attendance/outreach`,
+    { headers },
+  );
+  expect(outreachResponse.ok()).toBeTruthy();
+  const outreach = await outreachResponse.json();
+
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+
+  const shieldCard = page.getByTestId("alan-family-shield");
+  await expect(shieldCard).toBeVisible();
+  await expect(shieldCard.getByTestId("alan-family-digest")).toHaveCount(
+    Array.isArray(shield.families) ? shield.families.length : 0,
+  );
+  if (Array.isArray(shield.families) && shield.families.length > 0) {
+    await expect(shieldCard).toContainText(
+      `${shield.counts.raw_alerts} raw alert`,
+    );
+    const first = shield.families[0];
+    await expect(shieldCard).toContainText(
+      first.allowed_now ? "Within the sending window" : "Held by curfew",
+    );
+    if (first.redaction_count > 0) {
+      await expect(shieldCard).toContainText("redaction");
+    }
+  } else {
+    await expect(shieldCard).toContainText("No undelivered family alert");
+  }
+
+  const outreachCard = page.getByTestId("alan-attendance-outreach");
+  await expect(outreachCard).toBeVisible();
+  if (outreach.count > 0) {
+    await expect(outreachCard).toContainText("staging needs a human");
+  } else {
+    await expect(outreachCard).toContainText("No attendance issue");
+  }
+
+  await expect(shieldCard.getByRole("button")).toHaveCount(0);
+  await expect(shieldCard.getByRole("link")).toHaveCount(0);
+  await expect(outreachCard.getByRole("button")).toHaveCount(0);
+  await expect(outreachCard.getByRole("link")).toHaveCount(0);
+});
+
 test("every pre-existing route still renders under the service session", async ({ page }) => {
   for (const route of EXISTING_ROUTES) {
     await page.goto(`${API}${route.path}`);
