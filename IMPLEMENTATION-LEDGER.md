@@ -332,3 +332,42 @@ and leaks no diagnosis; a 0/17 Grade 9 register blocks Grade 9 only while
 Grade 8 and Grade 10 remain OK; the breaker and the suppression are
 non-bypassable and create no approval row; the cards are read-only and every
 number traces to a row.
+
+---
+
+## ALAN-1 — Day 6 (2026-11-15)
+
+Attendance outreach counts in Alan and the M10 family anti-fatigue shield.
+**No DDL change.** The engine's family digest is reused, not reimplemented.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D6.1 | M10 family anti-fatigue shield | DONE | `alan/family_shield.py` (new), `test_alan_family_shield.py` (new, 8), `alan/tool_manifest.py` (`family.digest_preview` read, `family.digest_stage` propose → `SEND_FAMILY_DIGEST`, both Day 6 declarations), `Makefile` | `pytest test_alan_family_shield.py` **8 passed** | Read-only preview over `family_inbox`: groups undelivered notifications, renders the engine's sibling-consolidated digest per family, and reports raw → digest with the reduction ratio, the broadcast redactions and the curfew decision. Live: **18 raw alerts → 1 digest (94% fewer)**, 3 siblings, 1 redaction (`student_name`), `[REDACTED_STUDENT_NAME]` in the body, the third-party name absent, the siblings still named. A routine digest at 21:00 GST is held with `release_at_utc` = 03:00Z = **07:00 GST**; `URGENT_COMPLIANCE` passes and says so. Zero approval rows; the source notifications stay `dispatched = FALSE`. |
+| ALAN-1 D6.2 | Attendance outreach in Alan | DONE | `alan/attendance_outreach.py` (new), `alan/router.py` (`GET /api/v1/chat/attendance/outreach`) | live: `count 153`, `DAY_15 30`, `LATE_PATTERN 120`, `DAY_3 2`, `DAY_1 1`, `eligible 151`, `staging_requires_human true` | Counts by stage and status only: no student name, contact or issue row leaves the endpoint (asserted against the serialized payload). Staging and sending remain the approval path; the card states it. |
+| ALAN-1 D6.3 | Day 6 cards | DONE | `web/src/lib/shield.ts` (new), `shield.test.ts` (new, 8), `OutreachCards.tsx` (new), `Overview.tsx`, `client.ts`, `styles.css`, `web/e2e/plugin.spec.ts` | `npm --prefix web test` **128 passed**; build **131.75 kB gzip**; `e2e/plugin.spec.ts` **6 passed** | `alan-family-shield` shows the reduction, per-family preview, redaction count and the 07:00 GST hold; `alan-attendance-outreach` shows the stage counts and the human gate. No button or link on either card. |
+
+**Day 6 gate evidence (image rebuilt, `msoe_api` recreated):**
+
+- `make test` exit 0 — 37 + 104 + 38 + **233 = 412 pytest**, live **14/14**;
+  `pytest --collect-only -q` **595**; `npm --prefix web test` **128**;
+  `npm --prefix web run build` PASS (**131.75 kB gzip**, cap 200 kB);
+  `e2e/plugin.spec.ts` **6 passed**; `git diff --check` clean.
+- Seeded in the demo for the gate: three synthetic siblings in `FAM-GATE-D6`,
+  one unrelated synthetic student, and 18 undelivered notifications (mixed
+  sources/priorities, one body naming the unrelated student). Synthetic only,
+  no PII; left in place so the card is demonstrable.
+- Zero real PII: the digest names the family's own children, masks every other
+  student name, and the outreach payload carries no name or contact.
+
+**Open issue recorded, not fixed:** the three-spec Playwright run
+(`chat` + `plugin` + `approvals`) failed twice today on the pre-existing
+"every route still renders" check — the browser reached the sign-in screen
+("Connect to Alchemist") at `/app/sinker` after ~50 s under load. `plugin.spec.ts`
+alone passed **6/6** twice, and the failing test passed alone. This looks like a
+service-session lifetime/eviction issue under a long multi-spec run, not a
+product regression from Day 6; it needs a session-lifetime check next session
+before the trio is claimed green.
+
+**Day 6 gate: PASS** for its acceptance — 18 raw alerts become 1 digest, the
+parent payload is scrubbed (third-party name redacted) and a routine digest is
+curfew-held until 07:00 GST.

@@ -5,7 +5,9 @@
 `IMPLEMENTATION-LEDGER.md` (ALAN-1 Day 4).
 **Day 5 complete** (2026-11-15) — M3 welfare convergence, M5 data-health
 breaker and both case cards; gate passed (ALAN-1 Day 5).
-**Day 6 next** (attendance outreach in Alan + family anti-fatigue shield). The 10-day sequence
+**Day 6 complete** (2026-11-15) — attendance outreach counts + M10 family
+anti-fatigue shield; gate passed (ALAN-1 Day 6).
+**Day 7 next** (grading moderation in chat + portal co-sign card). The 10-day sequence
 is superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
