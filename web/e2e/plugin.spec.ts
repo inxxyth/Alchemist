@@ -97,6 +97,52 @@ test("/chat renders the standalone shell without a Workbench tab", async ({ page
   await expect(page.getByRole("tab", { name: "Workbench" })).toHaveCount(0);
 });
 
+test("the morning brief card is read-only and agrees with the API", async ({
+  page,
+  request,
+}) => {
+  // Trigger the on-demand run first: the card must never depend on the
+  // wall-clock hitting 06:30 during the test.
+  const runResponse = await request.post(`${API}/api/v1/chat/briefs/run`, {
+    headers: { "X-API-Key": API_KEY },
+  });
+  expect(runResponse.ok()).toBeTruthy();
+  const run = await runResponse.json();
+  expect(run.school_id).toBe("default");
+
+  const latestResponse = await request.get(
+    `${API}/api/v1/chat/briefs/latest`,
+    { headers: { "X-API-Key": API_KEY } },
+  );
+  expect(latestResponse.ok()).toBeTruthy();
+  const brief = await latestResponse.json();
+
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  const card = page.getByTestId("alan-brief");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("06:30 GST");
+
+  const lines = Array.isArray(brief.lines) ? brief.lines : [];
+  if (brief.status === "NOT_YET") {
+    await expect(card).toContainText("No brief yet");
+  } else {
+    await expect(card).toContainText("As of");
+    // One element per counted line, each showing the exact number the API
+    // counted. A placeholder or an invented count satisfies neither.
+    await expect(card.getByTestId("alan-brief-line")).toHaveCount(lines.length);
+    for (const line of lines) {
+      await expect(card).toContainText(`${line.count} ${line.unit}`);
+    }
+    if (brief.status === "REFUSED") {
+      await expect(card).toContainText("Brief refused");
+    }
+  }
+
+  // Read-only: the brief card cannot send, approve, stage or navigate.
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("link")).toHaveCount(0);
+});
+
 test("every pre-existing route still renders under the service session", async ({ page }) => {
   for (const route of EXISTING_ROUTES) {
     await page.goto(`${API}${route.path}`);
