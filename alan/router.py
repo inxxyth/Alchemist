@@ -27,6 +27,7 @@ from . import attendance_outreach
 from . import chat_service
 from . import data_health as data_health_service
 from . import family_shield
+from . import grading_moderation
 from . import welfare
 from . import worker as brief_worker
 from .concierge import READ_PERMISSIONS
@@ -381,6 +382,14 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             request, PERMISSION_CHAT, "GET /api/v1/chat/data-health")
         grades = [grade_level] if grade_level is not None else None
         return data_health_service.assess(school_id, grade_levels=grades)
+
+    # ALAN-1 Day 7 — grading moderation counts and the portal co-sign matrix.
+    # Both are read-only: no publish, approve, submit or export pack.
+    @router.get("/grading/moderation")
+    def moderation(request: Request) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/grading/moderation")
+        return grading_moderation.summary(school_id)
 
     return router
 
