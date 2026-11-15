@@ -139,22 +139,44 @@ def store_rejection_chip(*, school_id: str, actor: str, action: str,
         conn.close()
 
 
-def rejection_chip(school_id: str, action: str) -> Optional[dict[str, Any]]:
-    """The newest chip for an action type, or ``None`` when nothing was rejected."""
+def rejection_chip(school_id: str, action: str,
+                   action_id: str | None = None) -> Optional[dict[str, Any]]:
+    """The chip for one rejection, or ``None`` when none was written.
+
+    The chip key is per action *type* (``rejection:<action>``), so there is at
+    most one chip per type and the newest rejection wins. When ``action_id`` is
+    given the chip must describe that exact action: an older rejection must
+    never be explained with a newer reviewer's words. Pass ``None`` only to ask
+    "was this action type ever rejected?".
+    """
     conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(
-                """
-                SELECT memory_id, school_id, actor, scope, key, value, source,
-                       confidence, created_at, updated_at
-                  FROM agent_memory
-                 WHERE school_id = %s AND scope = %s AND key = %s
-                 ORDER BY updated_at DESC, memory_id DESC
-                 LIMIT 1
-                """,
-                (school_id, MEMORY_SCOPE, chip_key(action)),
-            )
+            if action_id is None:
+                cur.execute(
+                    """
+                    SELECT memory_id, school_id, actor, scope, key, value, source,
+                           confidence, created_at, updated_at
+                      FROM agent_memory
+                     WHERE school_id = %s AND scope = %s AND key = %s
+                     ORDER BY updated_at DESC, memory_id DESC
+                     LIMIT 1
+                    """,
+                    (school_id, MEMORY_SCOPE, chip_key(action)),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT memory_id, school_id, actor, scope, key, value, source,
+                           confidence, created_at, updated_at
+                      FROM agent_memory
+                     WHERE school_id = %s AND scope = %s AND key = %s
+                       AND value->>'action_id' = %s
+                     ORDER BY updated_at DESC, memory_id DESC
+                     LIMIT 1
+                    """,
+                    (school_id, MEMORY_SCOPE, chip_key(action), action_id),
+                )
             row = cur.fetchone()
             return dict(row) if row else None
     finally:
@@ -172,9 +194,13 @@ def rejection_block(record: Mapping[str, Any]) -> Optional[dict[str, Any]]:
         return None
     school_id = str(record.get("school_id") or "default")
     action = str(record.get("action") or "")
-    chip = rejection_chip(school_id, action)
+    action_id = str(record.get("action_id") or "")
+    # Only the chip that describes *this* action may speak for it.
+    chip = rejection_chip(school_id, action, action_id=action_id)
     row_note = record.get("rejection_reason")
     chip_value = (chip or {}).get("value") or {}
+    # The row is authoritative. A legacy row with no persisted reason is
+    # reported as the fixed default, never as a newer rejection's note.
     note = str(row_note or chip_value.get("note") or DEFAULT_REJECTION_NOTE)
     block: dict[str, Any] = {
         "action_id": record.get("action_id"),

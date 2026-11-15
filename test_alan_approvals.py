@@ -504,3 +504,34 @@ def test_rejected_list_is_tenant_scoped(school, client):
     body = response.json()
     assert body["school_id"] == OTHER_SCHOOL
     assert [row["action_id"] for row in body["rejected_actions"]] == []
+
+
+def test_an_older_rejection_does_not_borrow_a_newer_note(school, client):
+    """The chip is per action type; it may only speak for its own action."""
+    older = _stage(school)
+    _reject(client, older, "First reason: wrong cohort.")
+    newer = _stage(school)
+    _reject(client, newer, "Second reason: wrong language.")
+
+    old_block = client.get(
+        f"/api/v1/approvals/{older}", headers=_headers()).json()["rejection"]
+    assert old_block["note"] == "First reason: wrong cohort."
+    assert old_block["memory"] is None
+
+    new_block = client.get(
+        f"/api/v1/approvals/{newer}", headers=_headers()).json()["rejection"]
+    assert new_block["note"] == "Second reason: wrong language."
+    assert new_block["memory"]["action_id"] == newer
+
+
+def test_rejected_feed_never_repeats_one_note_across_actions(school, client):
+    first = _stage(school)
+    _reject(client, first, "First reason.")
+    second = _stage(school)
+    _reject(client, second, "Second reason.")
+
+    feed = client.get(
+        "/api/v1/approvals/rejected", headers=_headers()).json()
+    by_id = {row["action_id"]: row for row in feed["rejected_actions"]}
+    assert by_id[first]["rejection"]["note"] == "First reason."
+    assert by_id[second]["rejection"]["note"] == "Second reason."
