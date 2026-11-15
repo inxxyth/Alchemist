@@ -659,6 +659,34 @@ def test_cross_school_publish_denied(client):
         "grading_submission_id=%s", (SCHOOL, submission["submission_id"]))
 
 
+def test_approval_detail_reads_a_publish_payload(client):
+    """Regression: the detail read used payload/action_school before assignment.
+
+    That raised ``NameError`` inside the route, so every
+    ``PUBLISH_GRADING_RESULT`` detail request returned 500 instead of the
+    approval context the reviewer needs before deciding.
+    """
+    assessment = _assessment([_mcq(1, correct="A", marks=1)])
+    submission = _submit(assessment, [{"question_no": 1, "response_text": "A"}])
+    grading_engine.grade_submission(SCHOOL, submission["submission_id"],
+                                    actor="teacher")
+    staged = grading_engine.publish_submission(
+        SCHOOL, submission["submission_id"], actor="teacher",
+        approval_store=main.approval_store)
+
+    response = client.get(
+        f"/api/v1/approvals/{staged['approval_id']}", headers=_headers())
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["action"] == "PUBLISH_GRADING_RESULT"
+    assert int(body["payload"]["grading_submission_id"]) == int(
+        submission["submission_id"])
+    assert body["payload"]["school_id"] == SCHOOL
+    assert "readiness" in body
+
+
+
 # ---------------------------------------------------------------------------
 # 7. Analytics, privacy and the agent
 # ---------------------------------------------------------------------------

@@ -1858,6 +1858,11 @@ def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
     _reject_cross_school(request, record.get("school_id"),
                          f"GET /api/v1/approvals/{action_id}")
+    # Defined before the grading re-check below: it reads both. Referencing
+    # them later raised NameError on every PUBLISH_GRADING_RESULT detail.
+    payload = record.get("payload") or {}
+    action_school = (record.get("school_id") or _caller_school(request)
+                     or "default")
     # GRADING-1: a hard, non-forgeable re-check at approval time. The
     # submission must still exist, belong to the approval's school and be
     # PENDING_APPROVAL (or already published for replay).
@@ -1883,7 +1888,6 @@ def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
             )
 
     readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
-    payload = record.get("payload") or {}
     recipient = readiness.get("context", {}).get("recipient")
     if not recipient and (payload.get("to") or payload.get("recipient")):
         recipient = {
