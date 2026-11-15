@@ -19,6 +19,7 @@ os.environ.setdefault("MSOE_DATA_REGION", "uae-north")
 
 import pytest
 from fastapi.testclient import TestClient
+from unittest.mock import patch
 
 import attendance_comms
 import main
@@ -100,6 +101,28 @@ def _headers() -> dict[str, str]:
     return {"X-API-Key": "attendance-test-key"}
 
 
+@pytest.fixture()
+def daytime_curfew():
+    """Open the preflight curfew window for a round-trip test.
+
+    Staging still records the real curfew decision; only the preflight check,
+    which re-reads the wall clock at execution time, is frozen open. Without
+    this the suite passes before 20:00 GST and fails after it. The guard is
+    unchanged and ``test_curfew_is_recorded_at_staging`` still asserts it.
+    """
+    allowed = {
+        "allowed_now": True,
+        "reason": None,
+        "release_at_utc": None,
+        "release_at_gst": None,
+    }
+    with patch(
+        "approval_preflight.curfew_guard.evaluate_curfew_window",
+        return_value=allowed,
+    ):
+        yield
+
+
 def _stage_body(**overrides):
     body = {
         "since": "2026-08-15",
@@ -111,7 +134,7 @@ def _stage_body(**overrides):
     return body
 
 
-def test_scan_stage_and_batch_approve_round_trip(school):
+def test_scan_stage_and_batch_approve_round_trip(school, daytime_curfew):
     student_id = _seed_student(school)
     _seed_absences(school, student_id, [
         date(2026, 9, 4), date(2026, 9, 7), date(2026, 9, 10),
@@ -369,7 +392,7 @@ def test_school_calendar_changes_effective_days(school, monkeypatch):
     assert restored["issues"][0]["effective_days"] == 2.0
 
 
-def test_whatsapp_template_delivery_and_receipts(school, monkeypatch):
+def test_whatsapp_template_delivery_and_receipts(school, monkeypatch, daytime_curfew):
     student_id = _seed_student(school, phone="+971 50 987 6543")
     _seed_absences(school, student_id, [date(2026, 9, 14)])
     monkeypatch.setenv("MSOE_WHATSAPP_TOKEN", "test-token")
@@ -462,7 +485,7 @@ def test_whatsapp_template_delivery_and_receipts(school, monkeypatch):
     assert stale.json()["receipt"]["reason"] == "TERMINAL"
 
 
-def test_same_stage_siblings_are_consolidated_into_one_notice(school):
+def test_same_stage_siblings_are_consolidated_into_one_notice(school, daytime_curfew):
     family_id = f"{school}:family-a"
     first = _seed_student(school, family_id=family_id)
     second = _seed_student(school, family_id=family_id)
