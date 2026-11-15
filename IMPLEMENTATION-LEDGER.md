@@ -179,3 +179,44 @@ fa6f4ab, 02e318d, ac36da9, 7ef2981.
 
 | ALAN-0 | Pre-Day-1 preparation: normative plan, baseline, kickoff command | DONE | `docs/planning/alan/{README,PLAN,CONNECTORS-VOICE,KICKOFF,REVIEW-PROMPT,BASELINE}.md` (new), `opencode/commands/alan-kickoff.md` (new), `opencode/commands/alan-day1.md` (alias), `opencode/commands/README.md`, `opencode/README.md`, `AGENTS.md`, `opencode/opencode.md`, `IMPLEMENTATION-LEDGER.md` | `make demo-fast` → stack healthy (postgres + neo4j + mailhog + api), `/health` offline active; `make test` → **exit 0**: 7 host `OK`, pytest **37 + 104 + 38 = 179 passed**, live API **14/14**; `make test-full` → **exit 0**, + **10** Gibbon writeback + **5** sync; `npm --prefix web test` → **45 passed**; `npm --prefix web run build` → PASS; `pytest --collect-only -q` → **362 collected**; `make opencode-check` → PASS; `git diff --check` → clean. Logs: `/tmp/alan-baseline-make-test.log`, `/tmp/alan-baseline-test-full.log`. | Normative Alan plan moved out of gitignored `scratch/` into `docs/planning/alan/`; local paths rewritten; `KICKOFF.md` Step 1/2 updated because `alan-v1` now exists and the plan is already official. `/alan-kickoff` is the Day 1 entry point; `/alan-day1` is a compatibility alias. Baseline recorded in `BASELINE.md`. Known quirk recorded: `make demo-fast`'s `podman wait` printed `-1` while `/health` and `podman ps` showed healthy. No product code changed. |
 | ALAN-1 | Alan Day 1 — schema, permissions, artifact stack, plugin shell, connector/voice seams, tool manifest | DAY 1 DONE — plan v2 (25 working days) approved | `alan/` (8 modules, new), `schema.sql`, `auth_gibbon.py`, `audit_log.py`, `main.py` (`_PERMISSION_RULES`), `requirements.txt`, `Dockerfile`, `.gitattributes`, `templates/artifacts/*.md` (new), `web/src/pages/{Plugin,Chat}.tsx` (new), `web/src/components/plugin/*` (new), `web/src/lib/plugin.ts` + test (new), `web/src/{App.tsx,components/Layout.tsx,lib/branding.ts,styles.css}`, `web/e2e/plugin.spec.ts` (new), `fixtures/alan/connectors/*` (new), `scripts/alan_{artifact,connector_voice}_spike.py` (new), `test_alan_{schema,artifacts,connectors,composio,voice,tool_manifest}.py` (new), `scripts/alan_connector_connect.py` (new), `Makefile`, `evidence/alan/**` (new) | `make test` exit 0 — 7 host OK + pytest 262 (37+104+38+83) + live 14/14; `make test-full` exit 0 — +10 writeback +5 sync, stack restored; `npm --prefix web test` 70; `npm --prefix web run build` PASS; `pytest --collect-only` 445; `npx playwright test e2e/plugin.spec.ts` 3 passed; schema applied twice (15 tables); no approval/outbox row; `git diff --check` clean | Additive only. `alan/` has no send/approve/outbox import; connectors refuse send with and without an approval id; voice is offline echo, no audio retained, cannot approve. 18 read + 65 propose-free tool entries: 84 tools over 20 services (67 read, 17 propose) with permission/effect/evidence; parity enforced against `agent/tools.py`. Role matrix: teacher/PE never get `timetable.generate`; `front_office` is least privilege; unmapped stays `teacher`. Blocked inputs: Gmail/Calendar sandbox tokens, WhatsApp app secret, LiveKit/Pipecat — fixture fallbacks recorded. Day 2 not started. |
+
+---
+
+## ALAN-1 — Day 2 (2026-11-14)
+
+Chat spine, evidence contract, Overview API and the Alan tab.
+
+- `alan/{chat_service,concierge,evidence,blocks,overview,router}.py`; `main.py`
+  wires `build_alan_chat_router`.
+- Threads/messages/runs persist in PostgreSQL; the SSE stream is derived from
+  those rows, so a reconnect replays the transcript. One active run per thread
+  is a database guarantee (`agent_runs_thread_active_uidx`).
+- Every assistant message carries citation pills (`source`, `as_of`,
+  `query_hash`, `policy_pack_version`) or a typed refusal; a successful run
+  with no citable row is refused rather than answered.
+- `chat_messages.blocks` (JSONB, additive) holds the typed answer blocks;
+  `alan/blocks.py` builds them from `SUCCEEDED` runs only.
+- Verified: `make test` exit 0 — pytest **277** + live **14/14**; `npm --prefix
+  web test` 93; 4 Playwright chat checks.
+
+## ALAN-1 — Day 3 (2026-11-15)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D3.0 | Day 2 carry-over: render typed answer blocks in the chat UI | DONE | `web/src/components/chat/{AnswerBlocks.tsx (new),MessageBubble.tsx}`, `web/src/lib/chat.ts` + test, `web/src/styles.css`, `web/e2e/chat.spec.ts` | `npm --prefix web test` 96 passed; `npm run build` 128.37 kB gzip; `npx playwright test e2e/chat.spec.ts e2e/plugin.spec.ts e2e/approvals.spec.ts` **11 passed** | Metric, table, clause and graph blocks above a muted caption; a refusal renders `NO_EVIDENCE` and no block; table scrolls inside its card; no page-level horizontal scroll at 360 px. `blocksOf()` drops a malformed block instead of drawing a half-empty card. |
+| ALAN-1 D3.1 | M1: persist the rejection note and write the workflow memory chip | DONE | `main.py` (`ApprovalStore.resolve` + reject branch + `_APPROVAL_DDL` + startup `ensure_alan_schema`), `alan/approvals.py` (new), `test_alan_approvals.py` (new) | `pytest test_alan_approvals.py` **31 passed** | The note is scrubbed with `strip_pii_for_broadcast` (phones, Emirates IDs, e-mails, known student names) and written with `resolved_at`. Chip: scope `workflow`, key `rejection:<action>`, source `explicit`, confidence 1.0, value `{action, action_id, note, rejected_at}` — asserted by exact key set to hold no student fact, contact or grade. Approval detail gains a read-only `rejection` block. Alan DDL now applies at startup. |
+| ALAN-1 D3.2 | M1: human re-stage for a rejected action + read-only approval/outbox reconciler | DONE | `main.py` (`POST /api/v1/approvals/{id}/restage`, `GET /api/v1/approvals/reconciliation`), `alan/approvals.py`, `test_alan_approvals.py`, `web/e2e/approvals.spec.ts` (new) | **re-stage measured 29.4–36.1 ms** to a new pending row (budget 3000 ms); 2 Playwright checks | One new `PENDING_HUMAN_APPROVAL` row; idempotency check and insert share one transaction under a transaction-scoped advisory lock, so a double click returns the existing row. Nothing executes, sends or approves. Reconciler reports five mismatch kinds and repairs nothing; orphan outbox rows are attributed by `payload->>'school_id'` so one tenant never sees another's action id. |
+| ALAN-1 D3.3 | M4: artifact template loader, validation, versioning and rollback | DONE | `alan/templates.py` (new), `alan/artifact_service.py` (`TemplateSource`, `package_flags`, `template=`), `alan/ddl.py`, `schema.sql`, `test_alan_templates.py` (new) | `pytest test_alan_templates.py test_alan_artifacts.py test_alan_schema.py` **56 passed** | `TemplateStore.create/list/get/active/activate/rollback/resolve/render/register_artifact`, tenant-scoped. Version numbers only increase; one active row per `(school, kind)`; rollback keeps the newer row readable. An upload is refused **by name**: `macro detected in sample.xlsx`, `external link detected in sample.docx`, `<n> bytes, over the <cap> byte cap`, a macro-enabled extension, a wrong extension, or a file the library cannot reopen — and a refused sample is never stored. Renders record `template_id`, `template_version` and `spec_hash`; a school with no active row falls back to `templates/artifacts/*.md`. `artifact_templates.spec_hash` is the only DDL addition (additive; applied twice). |
+
+**Day 3 bugs found and fixed in this work**: a tenant-isolation leak in the
+reconciler's orphan-outbox query (orphans were global; now attributed by the
+payload's school); a rejection note borrowed from a newer action because the
+memory chip is keyed per action *type* (`rejection_chip` now requires the chip's
+`action_id` to match); a variable shadowing (`source`) in the DOCX/PDF
+renderers that silently discarded the template.
+
+**Two pre-existing issues observed, not fixed** (out of Day 3 scope):
+`approval_detail` in `main.py` references `action_school` and `payload` before
+they are defined, so a `PUBLISH_GRADING_RESULT` detail request raises
+`NameError` → 500; and `requirements.txt` leaves `reportlab`/`pypdf` unpinned
+while the local interpreter moved 3.14 → 3.15 mid-session.
