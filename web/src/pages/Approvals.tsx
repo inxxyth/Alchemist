@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { AuditEntry } from "../api/types";
 import { ApprovalList } from "../components/ApprovalList";
+import { ApprovalRejections } from "../components/ApprovalRejections";
 import { DataTable, ErrorState, JsonBlock, Loading, PageHeader } from "../components/Ui";
 import { useAsync } from "../lib/useAsync";
 
@@ -19,6 +20,17 @@ export function Approvals() {
         }
       />
       <ApprovalList onChanged={() => setNonce((value) => value + 1)} refreshToken={nonce} />
+      <section className="card">
+        <h2>Rejected</h2>
+        <p className="muted">
+          A rejection keeps the reviewer's note. Re-staging stages the same action
+          again as a pending row; it does not send, approve or execute anything.
+        </p>
+        <ApprovalRejections
+          refreshToken={nonce}
+          onChanged={() => setNonce((value) => value + 1)}
+        />
+      </section>
       <section className="card">
         <h2>Audit trail</h2>
         <AuditTable key={nonce} />

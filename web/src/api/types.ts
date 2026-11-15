@@ -135,6 +135,29 @@ export interface ApprovalReadiness {
   write_target?: string | null;
 }
 
+export interface ApprovalRejectionMemory {
+  memory_id?: number | null;
+  scope?: string;
+  key?: string;
+  actor?: string;
+  source?: string;
+  confidence?: number;
+  note?: string;
+  action_id?: string;
+  rejected_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface ApprovalRejection {
+  action_id?: string;
+  action?: string;
+  note: string;
+  rejected_at?: string | null;
+  memory?: ApprovalRejectionMemory | null;
+  restaged_as?: string[];
+}
+
 export interface ApprovalDetail extends PendingAction {
   basis?: Record<string, unknown>;
   readiness: ApprovalReadiness;
@@ -145,6 +168,33 @@ export interface ApprovalDetail extends PendingAction {
     person_ids?: number[];
     source?: string;
   } | null;
+  rejection?: ApprovalRejection | null;
+}
+
+export interface RejectedAction extends PendingAction {
+  rejection_reason?: string | null;
+  rejection?: ApprovalRejection | null;
+}
+
+export interface RejectedActionsResponse {
+  status: string;
+  school_id: string;
+  count: number;
+  rejected_actions: RejectedAction[];
+}
+
+export interface RestageResponse {
+  status: string;
+  created: boolean;
+  idempotent: boolean;
+  source_action_id: string;
+  new_action_id: string;
+  action: string;
+  school_id: string;
+  note: string;
+  approval?: ApprovalDetail | null;
+  elapsed_ms: number;
+  message: string;
 }
 
 export interface ApprovalsResponse {

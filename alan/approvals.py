@@ -204,6 +204,38 @@ def rejection_block(record: Mapping[str, Any]) -> Optional[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Recently rejected actions (read only)
+# ---------------------------------------------------------------------------
+
+def rejected_actions(school_id: str, limit: int = 10) -> list[dict[str, Any]]:
+    """The most recently rejected actions, each with its rejection block.
+
+    The approval inbox lists only pending work, so this is how an operator
+    comes back to a rejection they want to re-stage. Read-only: it selects
+    rows and never changes one.
+    """
+    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT action_id, school_id, action, category, reason, payload,
+                       status, created_at, resolved_at, resolution,
+                       executed_result, rejection_reason
+                  FROM approval_actions
+                 WHERE school_id = %s AND status = 'REJECTED'
+                 ORDER BY resolved_at DESC NULLS LAST, action_id DESC
+                 LIMIT %s
+                """,
+                (school_id, max(1, min(int(limit), 50))),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+    finally:
+        conn.close()
+    return [{**row, "rejection": rejection_block(row)} for row in rows]
+
+
+# ---------------------------------------------------------------------------
 # Re-stage bookkeeping (reads only — the insert belongs to ApprovalStore)
 # ---------------------------------------------------------------------------
 
@@ -504,6 +536,7 @@ __all__ = [
     "active_restage",
     "chip_key",
     "reconcile",
+    "rejected_actions",
     "rejection_block",
     "rejection_chip",
     "restage_children",

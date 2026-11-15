@@ -1793,6 +1793,24 @@ def _approval_basis(record: dict[str, Any]) -> dict[str, Any]:
     return basis
 
 
+@app.get("/api/v1/approvals/rejected")
+def list_rejected_approvals(request: Request, limit: int = 10) -> dict[str, Any]:
+    """Recently rejected actions with the human's reason and memory chip.
+
+    Declared before ``/api/v1/approvals/{action_id}`` so the literal path wins
+    over the parameterised one.
+    """
+    guardrail.assert_no_write("list_rejected_approvals")
+    caller_school = _caller_school(request)
+    items = alan_approvals.rejected_actions(caller_school, limit)
+    return {
+        "status": "OK",
+        "school_id": caller_school,
+        "count": len(items),
+        "rejected_actions": items,
+    }
+
+
 @app.get("/api/v1/approvals/reconciliation")
 def approval_reconciliation(request: Request) -> dict[str, Any]:
     """Report approval/outbox disagreements. Never repairs one.

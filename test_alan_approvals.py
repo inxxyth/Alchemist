@@ -471,3 +471,36 @@ def test_restage_is_well_under_three_seconds(school, client):
     assert elapsed_ms < 3000, f"re-stage took {elapsed_ms} ms"
     # Recorded in the run output so the gate number is not a guess.
     print(f"[M1] re-stage to pending row: {elapsed_ms} ms")
+
+
+# ---------------------------------------------------------------------------
+# Recently rejected actions feed the inbox's re-stage panel
+# ---------------------------------------------------------------------------
+
+def test_rejected_list_carries_the_note_and_chip(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id, "Wrong cohort.")
+
+    response = client.get("/api/v1/approvals/rejected", headers=_headers())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["school_id"] == school
+    entries = [row for row in body["rejected_actions"]
+               if row["action_id"] == action_id]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["rejection_reason"] == "Wrong cohort."
+    assert entry["rejection"]["note"] == "Wrong cohort."
+    assert entry["rejection"]["memory"]["scope"] == "workflow"
+
+
+def test_rejected_list_is_tenant_scoped(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id)
+
+    response = client.get(
+        "/api/v1/approvals/rejected", headers=_headers("other-test-key"))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["school_id"] == OTHER_SCHOOL
+    assert [row["action_id"] for row in body["rejected_actions"]] == []

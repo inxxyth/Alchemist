@@ -238,6 +238,19 @@ export const api = {
     request<import("./types").ApprovalDetail>(
       `/api/v1/approvals/${encodeURIComponent(actionId)}`,
     ),
+  rejectedApprovals: (limit = 10) =>
+    request<import("./types").RejectedActionsResponse>(
+      `/api/v1/approvals/rejected${query({ limit })}`,
+    ),
+  /**
+   * Stage a rejected action again. This creates a pending row and nothing
+   * else; it never executes, sends or approves.
+   */
+  restageApproval: (actionId: string, note = "", reviewer = "principal") =>
+    request<import("./types").RestageResponse>(
+      `/api/v1/approvals/${encodeURIComponent(actionId)}/restage`,
+      { method: "POST", body: JSON.stringify({ note, reviewer }) },
+    ),
   executeApproval: (
     actionId: string,
     decision: "approve" | "reject",

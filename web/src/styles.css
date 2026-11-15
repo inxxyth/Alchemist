@@ -953,6 +953,71 @@ tbody tr:hover {
   }
 }
 
+/* M1 — rejected actions, the reviewer's note and the memory chip */
+.rejection-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.rejection-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.rejection-item {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--alan-terracotta, #b8674b);
+  border-radius: 8px;
+  background: var(--surface-2);
+  min-inline-size: 0;
+}
+
+.rejection-item-head,
+.rejection-item-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.rejection-note {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.memory-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.memory-chip-kind {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.memory-chip-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.memory-chip-meta {
+  white-space: nowrap;
+}
+
 /* Agent run — timeline, invariant gate, refusal banner (M4) */
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
