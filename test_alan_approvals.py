@@ -535,3 +535,130 @@ def test_rejected_feed_never_repeats_one_note_across_actions(school, client):
     by_id = {row["action_id"]: row for row in feed["rejected_actions"]}
     assert by_id[first]["rejection"]["note"] == "First reason."
     assert by_id[second]["rejection"]["note"] == "Second reason."
+
+
+# ---------------------------------------------------------------------------
+# Reconciler: reports, never repairs
+# ---------------------------------------------------------------------------
+
+def test_reconciler_reports_a_rejected_action_with_an_outbox_row(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id)
+
+    # Force the impossible state a bug would produce.
+    row = main.action_outbox_store.start(action_id, "syntheticTarget", {})
+    main.action_outbox_store.succeed(row["id"], {"synthetic": True})
+
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    kinds = [finding["kind"] for finding in report["findings"]]
+    assert "REJECTED_WITH_OUTBOX" in kinds
+    assert report["read_only"] is True
+    assert report["repaired"] is False
+
+    # Read-only means read-only: the outbox row is still there.
+    assert [item["status"] for item in _outbox_rows(action_id)] == ["SUCCEEDED"]
+
+
+def test_reconciler_reports_executed_without_outbox(school, client):
+    action_id = _stage(school)
+    main.approval_store.resolve(action_id, "APPROVED", {"executed": True})
+
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    findings = [f for f in report["findings"]
+                if f["kind"] == "EXECUTED_WITHOUT_OUTBOX"]
+    assert [f["action_id"] for f in findings] == [action_id]
+
+
+def test_reconciler_ignores_a_simulated_execution(school, client):
+    action_id = _stage(school)
+    main.approval_store.resolve(
+        action_id, "APPROVED", {"simulated": True, "logged": True})
+
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    codes = [f["kind"] for f in report["findings"]
+             if f.get("action_id") == action_id]
+    assert "EXECUTED_WITHOUT_OUTBOX" not in codes
+
+
+def test_reconciler_reports_an_orphan_outbox_row(school, client):
+    orphan = main.action_outbox_store.start(
+        "ACT-00000", "syntheticTarget",
+        {"synthetic": True, "school_id": school})
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    orphans = [f for f in report["findings"] if f["kind"] == "ORPHAN_OUTBOX"]
+    assert any(f["outbox_id"] == orphan["id"] for f in orphans)
+
+
+def test_reconciler_never_reports_another_tenants_orphan(school, client):
+    """An unattributable or foreign row must not leak into this school."""
+    foreign = main.action_outbox_store.start(
+        "ACT-00000", "syntheticTarget",
+        {"synthetic": True, "school_id": OTHER_SCHOOL})
+    unattributed = main.action_outbox_store.start(
+        "ACT-00001", "syntheticTarget", {"synthetic": True})
+    try:
+        report = client.get(
+            "/api/v1/approvals/reconciliation", headers=_headers()).json()
+        orphan_ids = {f["outbox_id"] for f in report["findings"]
+                      if f["kind"] == "ORPHAN_OUTBOX"}
+        assert foreign["id"] not in orphan_ids
+        assert unattributed["id"] not in orphan_ids
+    finally:
+        with main.get_pg_cursor() as (cur, _conn):
+            cur.execute("DELETE FROM action_outbox WHERE id IN (%s, %s)",
+                        (foreign["id"], unattributed["id"]))
+
+
+def test_reconciler_reports_duplicate_restages(school, client):
+    action_id = _stage(school)
+    _reject(client, action_id)
+    # Two pending re-stages can only exist if something bypassed the API; the
+    # reconciler must still name it.
+    alan_approvals.stage_restage(
+        school_id=school, source_action_id=action_id,
+        source=main.approval_store.get(action_id), note="first", actor="tester")
+    with main.get_pg_cursor() as (cur, _conn):
+        cur.execute("SELECT nextval('approval_actions_seq')")
+        forced = f"ACT-{int(cur.fetchone()[0]):05d}"
+        cur.execute(
+            """
+            INSERT INTO approval_actions
+                (action_id, school_id, action, category, reason, payload)
+            VALUES (%s, %s, %s, 'WRITE', 'forced duplicate', %s::jsonb)
+            """,
+            (forced, school, ACTION,
+             '{"restaged_from": "%s"}' % action_id),
+        )
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    duplicates = [f for f in report["findings"]
+                  if f["kind"] == "DUPLICATE_RESTAGE"]
+    assert any(f["action_id"] == action_id for f in duplicates)
+
+
+def test_reconciler_reports_a_clean_school_as_clean(school, client):
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    assert report["school_id"] == school
+    assert report["mismatch_count"] == 0
+    assert report["findings"] == []
+    assert set(report["by_kind"]) == set(alan_approvals.MISMATCH_KINDS)
+
+
+def test_reconciler_does_not_retry_a_failed_outbox_row(school, client):
+    """A failed row stays visible and retryable; the reconciler leaves it."""
+    action_id = _stage(school)
+    main.approval_store.resolve(
+        action_id, "APPROVED", {"executed": False, "failed": True})
+    row = main.action_outbox_store.start(action_id, "syntheticTarget", {})
+    main.action_outbox_store.fail(row["id"], "synthetic failure")
+
+    report = client.get(
+        "/api/v1/approvals/reconciliation", headers=_headers()).json()
+    assert report["failed_outbox_visible"] == 1
+    assert "FAILED_OUTBOX" not in report["by_kind"]
+    assert [item["status"] for item in _outbox_rows(action_id)] == ["FAILED"]
