@@ -23,8 +23,10 @@ from pydantic import BaseModel, Field
 
 import audit_log
 
+from . import attendance_outreach
 from . import chat_service
 from . import data_health as data_health_service
+from . import family_shield
 from . import welfare
 from . import worker as brief_worker
 from .concierge import READ_PERMISSIONS
@@ -354,6 +356,23 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         school_id, _person_id = _require_permission(
             request, PERMISSION_CHAT, "GET /api/v1/chat/welfare/cases")
         return welfare.scan_welfare_cases(school_id)
+
+    # ALAN-1 Day 6 — attendance outreach counts and the family anti-fatigue
+    # shield. Both are read-only previews: staging and sending stay behind the
+    # human approval path.
+    @router.get("/attendance/outreach")
+    def attendance_outreach_summary(request: Request,
+                                    channel: str = "email") -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/attendance/outreach")
+        return attendance_outreach.summary(school_id, channel=channel)
+
+    @router.get("/families/digests")
+    def family_digests(request: Request,
+                       family_id: Optional[str] = None) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/families/digests")
+        return family_shield.preview_digests(school_id, family_id=family_id)
 
     @router.get("/data-health")
     def data_health(request: Request,

@@ -234,6 +234,12 @@ TOOLS: tuple[ToolContract, ...] = (
              pending_day="Day 6", stage_action="SEND_PARENT_NOTIFICATION",
              evidence=("source", "as_of", "row_count", "action_id", "policy_pack_version")),
 
+    # --- family digest (M10, Day 6) ----------------------------------------
+    _read("family.digest_preview", "comms", "Deduplicated, scrubbed, curfew-aware family digest preview.", "chat"),
+    _propose("family.digest_stage", "comms", "Stage one sibling-consolidated digest.", "approvals",
+             pending_day="Day 6", stage_action="SEND_FAMILY_DIGEST",
+             evidence=("source", "as_of", "row_count", "action_id", "policy_pack_version")),
+
     # --- timetable ---------------------------------------------------------
     _read("timetable.read", "timetable", "Read a class or teacher grid.", "timetable.self"),
     _read("timetable.self", "timetable", "The caller's own periods only.", "timetable.self"),
