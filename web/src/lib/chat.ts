@@ -5,6 +5,8 @@
 // components only render what this module returns.  The node-env vitest suite
 // pins the reducer so reconnect/replay is testable without a browser.
 
+import type { MorningBrief } from "./brief";
+
 export type ChatRole = "user" | "assistant" | "system" | "tool";
 
 export interface EvidencePill {
@@ -104,7 +106,7 @@ export interface ChatOverview {
     total: number;
     window: string;
   };
-  brief: { status: string; detail: string; as_of?: string | null };
+  brief: MorningBrief;
   alan_can_write: boolean;
 }
 

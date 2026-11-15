@@ -1673,6 +1673,53 @@ tr:target {
   align-items: flex-start;
 }
 
+/* Day 4 morning brief: a read-only list of counted lines. */
+.alan-brief-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.alan-brief-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-brief-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 0.75rem;
+  padding-block-end: 0.45rem;
+  border-block-end: 1px solid var(--alan-rule);
+}
+
+.alan-brief-line:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.alan-brief-line-label {
+  color: var(--alan-ink);
+}
+
+.alan-brief-line-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: end;
+}
+
+.alan-brief-line-source {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  color: var(--alan-ink-2);
+}
+
 .alan-figure {
   margin: 0;
   display: flex;

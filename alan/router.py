@@ -24,9 +24,10 @@ from pydantic import BaseModel, Field
 import audit_log
 
 from . import chat_service
+from . import worker as brief_worker
 from .concierge import READ_PERMISSIONS
 from .overview import overview as overview_summary
-from .constants import EVENT_CHAT
+from .constants import EVENT_CHAT, PERMISSION_CHAT
 
 #: The stream polls persisted rows; a terminal run ends it immediately.
 SSE_POLL_S = 0.5
@@ -44,6 +45,33 @@ class MessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
+    )
+
+
+class BriefRunRequest(BaseModel):
+    force: bool = Field(
+        False,
+        description="Refresh today's brief in place instead of returning it",
+    )
+
+
+def _require_permission(request: Request, permission: str,
+                        action: str) -> tuple[str, str]:
+    """Identity plus one explicit permission.  Denials are audited."""
+    school_id, person_id, _role, permissions = _identity(request)
+    if permission in permissions:
+        return school_id, person_id
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=action,
+        outcome="permission_denied",
+        actor=person_id,
+        school_id=school_id,
+        detail={"required_permission": permission},
+    )
+    raise HTTPException(
+        status_code=403,
+        detail=f"Permission '{permission}' is required",
     )
 
 
@@ -300,7 +328,24 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         school_id, _person_id, _role, _permissions = _identity(request)
         return overview_summary(school_id)
 
+    # ALAN-1 Day 4 — the proactive brief.  Both endpoints are read-only: the
+    # on-demand run produces a brief and its run row, and stages nothing.
+    @router.post("/briefs/run")
+    def run_brief(request: Request,
+                  body: Optional[BriefRunRequest] = None) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_CHAT, "POST /api/v1/chat/briefs/run")
+        result = brief_worker.run_morning_brief(
+            school_id, actor=person_id, force=bool(body and body.force))
+        return {"status": "OK", "school_id": school_id, **result}
+
+    @router.get("/briefs/latest")
+    def latest_brief(request: Request) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/briefs/latest")
+        return brief_worker.latest_brief(school_id)
+
     return router
 
 
-__all__ = ["build_router", "MessageCreate", "ThreadCreate"]
+__all__ = ["build_router", "BriefRunRequest", "MessageCreate", "ThreadCreate"]

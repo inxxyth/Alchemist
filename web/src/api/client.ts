@@ -7,6 +7,7 @@ import type {
   ChatRun,
   ChatThread,
 } from "../lib/chat";
+import type { MorningBrief } from "../lib/brief";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -584,5 +585,20 @@ export const api = {
       method: "POST",
     }),
   chatOverview: () => request<ChatOverview>("/api/v1/chat/overview"),
+  // Alan morning brief (ALAN-1 Day 4). Both calls are read-only: the run
+  // produces a brief and stages nothing.
+  briefLatest: () => request<MorningBrief>("/api/v1/chat/briefs/latest"),
+  briefRun: (force = false) =>
+    request<{
+      status: string;
+      school_id: string;
+      created: boolean;
+      idempotent: boolean;
+      run_id: string;
+      brief: MorningBrief;
+    }>("/api/v1/chat/briefs/run", {
+      method: "POST",
+      body: JSON.stringify({ force }),
+    }),
   streamChat: streamChatEvents,
 };

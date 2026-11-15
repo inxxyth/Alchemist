@@ -10,6 +10,18 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { formatAsOf, shortHash, type ChatOverview } from "../../lib/chat";
 import {
+  BRIEF_TIME_LABEL,
+  briefAsOf,
+  briefEmptyText,
+  briefIsNotYet,
+  briefIsRefused,
+  briefIsStale,
+  briefLines,
+  briefRefusalText,
+  briefUnavailable,
+  briefUnavailableText,
+} from "../../lib/brief";
+import {
   ALAN_GREETING,
   ALAN_GUARDRAIL,
   ALAN_NOTHING_STAGED,
@@ -71,6 +83,11 @@ export function Overview() {
     data.approvals.pending,
   ];
   const pending = data.tiles.needs_you.count ?? 0;
+  const brief = data.brief;
+  const briefLineItems = briefLines(brief);
+  const briefMissing = briefUnavailable(brief);
+  const briefRefused = briefIsRefused(brief);
+  const briefStale = !briefIsNotYet(brief) && briefIsStale(brief, Date.now());
 
   return (
     <section
@@ -147,9 +164,56 @@ export function Overview() {
           </p>
         </article>
 
-        <article className="card alan-card alan-brief">
-          <h2>Morning Brief · 06:30 GST</h2>
-          <p className="muted">{data.brief.detail}</p>
+        <article
+          className="card alan-card alan-brief"
+          data-testid="alan-brief"
+          aria-labelledby="alan-brief-title"
+        >
+          <div className="alan-brief-head">
+            <h2 id="alan-brief-title">Morning brief · {BRIEF_TIME_LABEL}</h2>
+            {briefStale ? (
+              <span className="badge badge-warning">Stale</span>
+            ) : null}
+          </div>
+
+          {briefIsNotYet(brief) ? null : (
+            <p className="muted">
+              As of {formatAsOf(briefAsOf(brief))}
+              {brief.brief_date ? ` · ${brief.brief_date}` : ""}
+            </p>
+          )}
+
+          {briefRefused ? (
+            <p>{briefRefusalText(brief)}</p>
+          ) : briefLineItems.length === 0 ? (
+            <p>{briefEmptyText(brief)}</p>
+          ) : (
+            <ul className="alan-brief-lines" aria-label="Counted lines">
+              {briefLineItems.map((line) => (
+                <li
+                  key={line.key}
+                  className="alan-brief-line"
+                  data-testid="alan-brief-line"
+                >
+                  <span className="alan-brief-line-label">{line.label}</span>
+                  <span className="alan-brief-line-value">
+                    {line.count} {line.unit}
+                  </span>
+                  <span className="alan-brief-line-source">
+                    {line.source}
+                    {line.as_of ? ` · as of ${formatAsOf(line.as_of)}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {briefMissing.map((item) => (
+            <p className="muted" key={item.key}>
+              {briefUnavailableText(item)}
+            </p>
+          ))}
+
           <p className="muted">{ALAN_GUARDRAIL}</p>
         </article>
       </div>

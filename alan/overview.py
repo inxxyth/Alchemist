@@ -14,6 +14,7 @@ from typing import Any
 
 from . import evidence
 from .chat_service import _one, _rows
+from .worker import latest_brief
 
 
 def _count(sql: str, params: tuple[Any, ...]) -> int:
@@ -146,11 +147,8 @@ def overview(school_id: str) -> dict[str, Any]:
         "workflows": workflows,
         "week": week,
         "approvals": approvals,
-        "brief": {
-            "status": "NOT_YET",
-            "detail": "The 06:30 GST morning brief starts on Day 4.",
-            "as_of": None,
-        },
+        # Day 4: the latest persisted brief, or an honest NOT_YET sentence.
+        "brief": latest_brief(school_id),
         "alan_can_write": False,
     }
 
