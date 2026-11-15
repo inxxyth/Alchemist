@@ -854,6 +854,26 @@ def scan_attendance_issues(
             })
             issues.append(_apply_status(issue, status))
 
+    # ALAN-1 Day 5 (M3): a converging welfare case cancels the punitive ladder.
+    # The scan stays read-only; staging applies the same rule again and `force`
+    # cannot bypass it. An uncited case never suppresses anything.
+    if issues:
+        try:
+            from alan.welfare import suppressed_student_ids
+            suppressed = suppressed_student_ids(sid, now_utc=now_utc)
+        except Exception:
+            suppressed = {}
+        if suppressed:
+            for issue in issues:
+                if str(issue.get("stage")) == attendance_policy.STAGE_SEN_SUPPORT_REVIEW:
+                    continue
+                case_ref = suppressed.get(int(issue["student_id"]))
+                if not case_ref:
+                    continue
+                issue["outreach_status"] = "SUPPRESSED_WELFARE"
+                issue["reason_code"] = "WELFARE_CONVERGENCE"
+                issue["welfare_case_ref"] = case_ref
+
     issues.sort(key=lambda item: (-float(item["effective_days"]),
                                   int(item["student_id"])))
     by_stage: dict[str, int] = {}
@@ -1838,7 +1858,8 @@ def stage_attendance_outreach(
     channel_status = messaging.channel_status(chan)
     known_names = pii_guard.load_known_student_names(sid)
     counts = {"staged": 0, "duplicate": 0, "refused": 0, "skipped": 0,
-              "error": 0}
+              "error": 0, "suppressed": 0}
+    suppressed_refs: list[str] = []
     items: list[dict[str, Any]] = []
 
     if preview_only or not channel_status["configured"]:
@@ -1855,6 +1876,13 @@ def stage_attendance_outreach(
                     counts["staged"] += 1
                 elif item["status"] == "DUPLICATE":
                     counts["duplicate"] += 1
+                elif item["status"] == "SUPPRESSED_WELFARE":
+                    # A welfare convergence case cancels the punitive notice.
+                    item["reason_code"] = "WELFARE_CONVERGENCE"
+                    counts["suppressed"] += 1
+                    ref = issue.get("welfare_case_ref")
+                    if ref and ref not in suppressed_refs:
+                        suppressed_refs.append(str(ref))
                 elif item["status"] == "RECIPIENT_MISSING":
                     counts["refused"] += 1
                 else:
@@ -1879,6 +1907,7 @@ def stage_attendance_outreach(
             outcome=outcome["status"], actor=actor, school_id=sid,
             detail={"batch_id": batch_id, "channel": chan,
                     "count": len(items), "counts": counts,
+                    "suppressed_cases": suppressed_refs,
                     "dry_run": preview_only,
                     "batch_label": batch_label},
         )
@@ -2085,6 +2114,23 @@ def stage_attendance_outreach(
                 "approval_id": issue.get("existing_approval_id"),
             })
             continue
+        if (issue.get("outreach_status") == "SUPPRESSED_WELFARE"
+                or issue.get("reason_code") == "WELFARE_CONVERGENCE"):
+            # M3: a converging welfare case is not a truancy case. This check
+            # sits before the force bypass on purpose - a human override cannot
+            # turn a safeguarding case into a punitive notice.
+            counts["suppressed"] += 1
+            ref = issue.get("welfare_case_ref")
+            if ref and ref not in suppressed_refs:
+                suppressed_refs.append(str(ref))
+            items.append({
+                "student_id": issue["student_id"],
+                "student_name": issue["student_name"],
+                "status": "SUPPRESSED",
+                "reason_code": "WELFARE_CONVERGENCE",
+                "welfare_case_ref": ref,
+            })
+            continue
         if status in {"COOLDOWN", "STAGE_REGRESSION"} and not force:
             counts["skipped"] += 1
             items.append({
@@ -2275,6 +2321,7 @@ def stage_attendance_outreach(
         actor=actor, school_id=sid,
         detail={"batch_id": batch_id, "channel": chan,
                 "batch_label": batch_label, "counts": counts,
+                "suppressed_cases": suppressed_refs,
                 "force": bool(force)},
     )
     return {
