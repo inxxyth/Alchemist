@@ -11,7 +11,9 @@ anti-fatigue shield; gate passed (ALAN-1 Day 6).
 co-sign card; gate passed (ALAN-1 Day 7).
 **Day 8 complete** (2026-11-16) — M7 timetable disruption repair + exam-date
 proposal + M9 sports clearance; gate passed (ALAN-1 Day 8).
-**Day 9 next** (SEN binder + inspection evidence pack). The 10-day sequence is
+**Day 9 complete** (2026-11-16) — SEN binder + inspection evidence pack
+(DOCX/XLSX/PDF); gate passed (ALAN-1 Day 9).
+**Day 10 next** (Teacher Studio v1; artifact viewer). The 10-day sequence is
 superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
@@ -167,6 +169,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 8 is complete. Start Day 9 from `PLAN.md` §12 (SEN binder + inspection
-evidence pack). `/alan-kickoff` remains the historical Day 1 entry point; it is
-not re-run.
+Day 9 is complete. Start Day 10 from `PLAN.md` §12 (Teacher Studio v1; artifact
+viewer). `/alan-kickoff` remains the historical Day 1 entry point; it is not
+re-run.

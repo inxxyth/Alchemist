@@ -854,7 +854,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 | 6 | Attendance outreach in Alan + M10 family anti-fatigue shield | **DONE** — 18 raw alerts → 1 digest (94% fewer); third-party name redacted; routine digest held until 07:00 GST; 412 pytest + 14/14 live; 6 plugin Playwright |
 | 7 | Grading moderation in chat + M8 portal co-sign card | **DONE** — queue counts match rows (one status change moves one count); publish stays two-key and Alan exposes no publish control; reviewed `adek_esis` snapshot **10/10** (the committed profile and fixture have ten fields, not twelve) and drift → `REFUSED: PORTAL_SCHEMA_MISMATCH` with the selector named and audited; 430 pytest + 14/14 live; 139 web; 15 Playwright |
 | 8 | M7 timetable disruption repair + exam-date proposal (draft) + M9 sports clearance | **DONE** — repair covers 5/5 statutory at 100% with no double-booking and no statutory specialist in general cover; the exam draft names its rejected dates and 225 displaced statutory minutes; the squad blocks the open clinic case and the missing consent; 447 pytest + 14/14 live; 139 web; 15 Playwright. Day 9 owns the Phase B UI pass |
-| 9 | SEN binder + inspection evidence pack (DOCX/XLSX/PDF) | Binder opens; every number matches a source row; audit ids in the footer |
+| 9 | SEN binder + inspection evidence pack (DOCX/XLSX/PDF) | **DONE** — DOCX/XLSX/PDF render, reopen and register with SHA-256; the footer carries `audit <id>`; counts match the seeded rows and were recomputed from `sis_adapter`; 455 pytest + 14/14 live; 139 web; 15 Playwright. The Phase B UI pass (SEN picker, timetable/exam/sports screens) carries into Day 10 |
 
 ### Phase C — Teacher Studio + artifacts (Days 10–13)
 
