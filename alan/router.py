@@ -29,6 +29,7 @@ from . import data_health as data_health_service
 from . import family_shield
 from . import grading_moderation
 from . import portal_cosign
+from . import sports as sports_service
 from . import timetable as timetable_service
 from . import welfare
 from . import worker as brief_worker
@@ -37,6 +38,7 @@ from .overview import overview as overview_summary
 from .constants import (
     EVENT_CHAT,
     PERMISSION_CHAT,
+    PERMISSION_SPORTS,
     PERMISSION_TIMETABLE_GENERATE,
     PERMISSION_TIMETABLE_SELF,
 )
@@ -495,6 +497,12 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.get("/sports/team-sheet")
+    def sports_team_sheet(request: Request, event_id: int) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_SPORTS, "GET /api/v1/chat/sports/team-sheet")
+        return sports_service.team_sheet(school_id, event_id=event_id)
 
     return router
 
