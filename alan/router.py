@@ -18,7 +18,7 @@ from datetime import date, datetime
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 import audit_log
@@ -29,6 +29,7 @@ from . import data_health as data_health_service
 from . import family_shield
 from . import grading_moderation
 from . import portal_cosign
+from . import sen_binder
 from . import sports as sports_service
 from . import timetable as timetable_service
 from . import welfare
@@ -38,6 +39,7 @@ from .overview import overview as overview_summary
 from .constants import (
     EVENT_CHAT,
     PERMISSION_CHAT,
+    PERMISSION_COMPLIANCE,
     PERMISSION_SPORTS,
     PERMISSION_TIMETABLE_GENERATE,
     PERMISSION_TIMETABLE_SELF,
@@ -97,6 +99,15 @@ class ExamProposalRequest(BaseModel):
     invigilators: list[str] = Field(min_length=1, max_length=100)
     term: str = Field("TERM-1", max_length=32)
     max_per_day: int = Field(1, ge=1, le=6)
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
+    )
+
+
+class SenBinderRequest(BaseModel):
+    grade_level: Optional[int] = Field(None, ge=1, le=12)
+    student_id: Optional[int] = None
+    reference_date: Optional[date] = None
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
@@ -502,6 +513,64 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         school_id, _person_id = _require_permission(
             request, PERMISSION_SPORTS, "GET /api/v1/chat/sports/team-sheet")
         return sports_service.team_sheet(school_id, event_id=event_id)
+
+    # ALAN-1 Day 9 — the SEN binder. The preview is a read; the POST renders
+    # DOCX/XLSX/PDF, reopens each file and registers it. No approval/outbox.
+    @router.get("/sen/binder")
+    def sen_binder_preview(
+        request: Request,
+        grade_level: Optional[int] = None,
+        student_id: Optional[int] = None,
+        reference_date: Optional[date] = None,
+    ) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_COMPLIANCE, "GET /api/v1/chat/sen/binder")
+        try:
+            return sen_binder.build_dataset(
+                school_id, grade_level=grade_level, student_id=student_id,
+                reference_date=reference_date)
+        except sen_binder.SenBinderError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
+
+    @router.post("/sen/binder")
+    def sen_binder_render(body: SenBinderRequest,
+                          request: Request) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_COMPLIANCE, "POST /api/v1/chat/sen/binder")
+        _reject_body_school(request, school_id, person_id, body.school_id,
+                            "POST /api/v1/chat/sen/binder")
+        try:
+            return sen_binder.render_binder(
+                school_id, grade_level=body.grade_level,
+                student_id=body.student_id,
+                reference_date=body.reference_date, actor=person_id)
+        except sen_binder.SenBinderError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
+
+    @router.get("/artifacts/{artifact_id}")
+    def artifact_download(artifact_id: str, request: Request) -> FileResponse:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/artifacts/{id}")
+        row = sen_binder.get_artifact(school_id, artifact_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if str(row.get("status")) != "READY":
+            raise HTTPException(status_code=410, detail="Artifact is not ready")
+        try:
+            path = sen_binder.artifact_path(row)
+        except sen_binder.SenBinderError as exc:
+            raise HTTPException(status_code=404, detail=exc.message) from exc
+        return FileResponse(
+            path,
+            media_type=str(row.get("mime_type") or "application/octet-stream"),
+            filename=str(row.get("filename") or path.name),
+        )
 
     return router
 

@@ -81,6 +81,7 @@ class ArtifactRequest:
     citations: tuple[str, ...] = ()
     slides: tuple[tuple[str, tuple[str, ...]], ...] = ()
     evidence_hash: str = ""
+    audit_ids: tuple[str, ...] = ()
 
     def as_of_value(self) -> str:
         if self.as_of:
@@ -213,6 +214,10 @@ def _footer(request: ArtifactRequest) -> str:
     ]
     if request.evidence_hash:
         parts.insert(4, f"evidence {request.evidence_hash[:12]}")
+    if request.audit_ids:
+        ids = ",".join(str(item) for item in request.audit_ids[:6] if item)
+        if ids:
+            parts.insert(4, f"audit {ids}")
     return " · ".join(parts)
 
 
@@ -415,6 +420,8 @@ def render_xlsx(request: ArtifactRequest, out_dir: str | Path,
         ("As-of", request.as_of_value()),
         ("Rows", len(rows)),
         ("Evidence hash", request.evidence_hash or NO_EVIDENCE),
+        ("Audit ids", ",".join(str(item) for item in request.audit_ids[:6])
+         or NO_EVIDENCE),
         ("Template", "XLSX-TEMPLATE.md@"
                      f"{resolved.spec_hash[:12]}"
                      + (f" v{resolved.template_version}"

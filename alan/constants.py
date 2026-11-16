@@ -20,6 +20,7 @@ ALAN_VERSION = "0.2.0-day2"
 # Additive to ``auth_gibbon.ALL_PERMISSIONS``.  ``timetable.generate`` is a
 # separate permission on purpose: it must not be inherited by a teacher.
 PERMISSION_CHAT = "chat"
+PERMISSION_COMPLIANCE = "compliance"
 PERMISSION_FRONT_OFFICE = "front_office"
 PERMISSION_TIMETABLE_GENERATE = "timetable.generate"
 PERMISSION_TIMETABLE_SELF = "timetable.self"
