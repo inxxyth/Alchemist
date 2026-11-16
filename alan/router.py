@@ -82,7 +82,6 @@ class ExamSpec(BaseModel):
     subject: str = Field(min_length=1, max_length=64)
     grade_level: int = Field(ge=1, le=12)
     candidates: int = Field(1, ge=1, le=5000)
-    duration_minutes: int = Field(90, ge=15, le=300)
 
 
 class RoomSpec(BaseModel):
