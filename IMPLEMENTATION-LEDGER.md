@@ -433,3 +433,56 @@ would be inventing portal targets, which the brief explicitly forbids. If a
 future reviewed portal snapshot genuinely has twelve fields, bump
 `PROFILE_VERSION`, update the fixture, and the same matrix will report the new
 total automatically.
+
+---
+
+## ALAN-1 — Day 8 (2026-11-16)
+
+M7 timetable disruption repair, the exam-date proposal draft and the M9 sports
+clearance gate. **No DDL change** (no new table, no new column). The Day 1
+`timetable_slots` and `sports_*` tables are read; every result is a
+deterministic draft.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D8.1 | M7 timetable disruption repair | DONE | `alan/timetable.py` (new), `alan/router.py` (`POST /api/v1/chat/timetable/repair`, `GET /api/v1/chat/timetable/self`) | `pytest test_alan_timetable.py` **10 passed**; live **5/5 statutory (100%)**, 0 gaps, 5 assignments | Given a day and absent teacher refs, covers the uncovered lessons with no double-booking. Statutory Arabic/Islamic/UAE Social Studies slots are covered first; a statutory specialist is never pulled into general cover; an uncoverable statutory slot stays visible with `NO_QUALIFIED_COVER` and is audited as `STATUTORY_MINUTES_LOST`. Teacher self-view is read-only (`can_generate: false`); a teacher **and** a PE teacher get 403 on repair, leadership passes, and a body `school_id` spoof is refused. |
+| ALAN-1 D8.2 | Exam-date proposal (draft) | DONE | `alan/timetable.py`, `alan/router.py` (`POST /api/v1/chat/timetable/exams/proposal`) | live `OK`, dates `2026-12-08`/`2026-12-09`, 2 trade-offs, `5 statutory lessons / 225 minutes` displaced | Date-level deterministic proposal: weekend skip, daily cap, room capacity, one invigilator per 30 candidates, rejected dates retained per exam (`DAILY_CAP`, `ROOM_CAPACITY`, `INVIGILATOR_SHORTAGE`), statutory-displacement count and make-up trade-off. An impossible weekend window returns `REFUSED` + `EXAM_WINDOW_EXHAUSTED` and writes an audit row. No date, room or slot is written. |
+| ALAN-1 D8.3 | M9 sports clearance gate | DONE | `alan/sports.py` (new), `alan/router.py` (`GET /api/v1/chat/sports/team-sheet`) | `pytest test_alan_sports.py` **7 passed**; seeded squad **1 cleared / 3 blocked** | Two gates per entry: a signed, consumed, unexpired `SPORTS_PARTICIPATION` consent (or `SPORTS_CONSENT` alias) and no return-to-play hold (open/incomplete clinic episode, or a hospital/sent-home-alone/external-referral episode in the last 14 days). Coded blockers only — never the presenting complaint or a diagnosis. A category gender mismatch blocks by name. `sheet_ready` stays false while any entry is blocked. The gate writes nothing: `sports_entries` keeps `NOMINATED`, zero approval/outbox rows; PE teacher 200, teacher 403, cross-tenant event `NO_EVIDENCE`. |
+| ALAN-1 D8.4 | Day 8 test suites | DONE | `test_alan_timetable.py` (new, 10), `test_alan_sports.py` (new, 7), `Makefile` | both added to the `make test` alan line; combined **17 passed** | Timetable: three absences → repaired grid; 5/5 statutory at 100%; no double-booking; statutory specialist not used for general cover; visible + audited statutory gap; self-view read-only; teacher/PE 403; principal 200; tenant spoof 403; exam trade-offs and refusal; input validation; zero approval/outbox. Sports: clinic hold, missing consent, cleared sheet, gender mismatch, empty event `NO_EVIDENCE`, tenant isolation, PE/teacher permissions, no writes. |
+| ALAN-1 D8.5 | Pre-existing welfare test date helper | DONE | `test_alan_welfare.py` | `pytest test_alan_welfare.py` **8 passed** | Test-only. `_last_friday` overshot to Thursday on every day except Friday, so the Day 5 convergence case lost its Friday flag when the clock moved from Fri 13 to Mon 16 Nov. The helper now resolves the actual previous Friday; `alan/welfare.py` and the product rule are unchanged. |
+
+**Day 8 gate evidence (2026-11-16, image rebuilt, `msoe_api` recreated):**
+
+- **Repair**: live `POST /api/v1/chat/timetable/repair` on the seeded synthetic
+  default grid → `OK`, statutory **5/5 = 100%**, `minutes_covered ==
+  minutes_total`, **0 gaps**, 5 cover assignments; the seeded suite also proves
+  no absent teacher is used, no period is double-booked and no statutory
+  specialist takes general cover.
+- **Exam proposal**: live → `OK`, `2026-12-08` and `2026-12-09`, the second
+  exam's rejected dates include `DAILY_CAP`, 2 trade-offs, and the chosen dates
+  displace **5 statutory lessons / 225 minutes** with a make-up trade-off.
+  A Saturday–Sunday window refuses with `EXAM_WINDOW_EXHAUSTED` and an audit
+  row.
+- **Sports**: seeded squad → `BLOCKED`, **1 cleared / 3 blocked**: one open
+  clinic episode, one recent hospital outcome, one missing participation
+  consent. A fully cleared event is `OK`/ready; the girls' category blocks the
+  male entry by `CATEGORY_GENDER_MISMATCH`; `sports_entries` stays
+  `NOMINATED`; zero approval/outbox rows.
+- `make test` exit 0 — 37 + 105 + 38 + **267 = 447 pytest**, live **14/14**;
+  `pytest --collect-only -q` **631**; `npm --prefix web test` **139**;
+  `npm --prefix web run build` PASS (**133.40 kB gzip**, cap 200 kB);
+  Playwright **15 passed**; `git diff --check` clean.
+- Zero real PII: the timetable teachers/classes and every sports student,
+  consent and clinic row are synthetic. The sports payload is an internal
+  roster read; clinic blockers carry coded status only, never a complaint or
+  diagnosis.
+
+**Day 8 gate: PASS** — statutory minutes stay at 100% in the seeded and live
+repair; the squad blocks the uncleared and the non-consented student; the exam
+proposal names its rejected dates and statutory trade-off; every draft creates
+zero approval and outbox rows.
+
+**Deferred by design:** the timetable repair form, exam-proposal view and sports
+team-sheet screen are the Phase B UI pass, due by the end of Day 9 per the
+frontend definition of done (`PLAN.md` §12). Day 8's gate is the backend
+acceptance above; no UI was claimed.
