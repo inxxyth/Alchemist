@@ -152,7 +152,9 @@ def _grade_submission(school_id: str, student_id: int, raw: float,
 
 
 def _last_friday(today: date) -> date:
-    return today - timedelta(days=((today.weekday() - 4) % 7) + 1)
+    # Friday is weekday 4. Monday must resolve to the Friday three days back;
+    # the old ``+ 1`` overshot to Thursday on every day except Friday.
+    return today - timedelta(days=(today.weekday() - 4) % 7)
 
 
 def _cleanup(school_id: str) -> None:
