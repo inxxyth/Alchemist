@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -29,11 +29,17 @@ from . import data_health as data_health_service
 from . import family_shield
 from . import grading_moderation
 from . import portal_cosign
+from . import timetable as timetable_service
 from . import welfare
 from . import worker as brief_worker
 from .concierge import READ_PERMISSIONS
 from .overview import overview as overview_summary
-from .constants import EVENT_CHAT, PERMISSION_CHAT
+from .constants import (
+    EVENT_CHAT,
+    PERMISSION_CHAT,
+    PERMISSION_TIMETABLE_GENERATE,
+    PERMISSION_TIMETABLE_SELF,
+)
 
 #: The stream polls persisted rows; a terminal run ends it immediately.
 SSE_POLL_S = 0.5
@@ -58,6 +64,40 @@ class BriefRunRequest(BaseModel):
     force: bool = Field(
         False,
         description="Refresh today's brief in place instead of returning it",
+    )
+
+
+class RepairRequest(BaseModel):
+    day_of_week: int = Field(ge=0, le=6)
+    absent_teacher_refs: list[str] = Field(min_length=1, max_length=20)
+    term: str = Field("TERM-1", max_length=32)
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
+    )
+
+
+class ExamSpec(BaseModel):
+    subject: str = Field(min_length=1, max_length=64)
+    grade_level: int = Field(ge=1, le=12)
+    candidates: int = Field(1, ge=1, le=5000)
+    duration_minutes: int = Field(90, ge=15, le=300)
+
+
+class RoomSpec(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    capacity: int = Field(0, ge=0, le=5000)
+
+
+class ExamProposalRequest(BaseModel):
+    window_start: date
+    window_end: date
+    exams: list[ExamSpec] = Field(min_length=1, max_length=40)
+    rooms: list[RoomSpec] = Field(min_length=1, max_length=50)
+    invigilators: list[str] = Field(min_length=1, max_length=100)
+    term: str = Field("TERM-1", max_length=32)
+    max_per_day: int = Field(1, ge=1, le=6)
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
     )
 
 
@@ -402,6 +442,57 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             return portal_cosign.readiness(
                 school_id, portal_target=portal_target, drift=drift,
                 actor=person_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # ALAN-1 Day 8 — timetable repair, exam proposal and the sports clearance
+    # gate. These are deterministic drafts: no slot is written, no entry is
+    # updated, no consent is issued and no approval/outbox row is created.
+    @router.get("/timetable/self")
+    def timetable_self(request: Request, term: Optional[str] = None,
+                       day_of_week: Optional[int] = None) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_TIMETABLE_SELF, "GET /api/v1/chat/timetable/self")
+        return timetable_service.read_self(
+            school_id, teacher_ref=person_id, term=term,
+            day_of_week=day_of_week)
+
+    @router.post("/timetable/repair")
+    def timetable_repair(body: RepairRequest,
+                         request: Request) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_TIMETABLE_GENERATE,
+            "POST /api/v1/chat/timetable/repair")
+        _reject_body_school(request, school_id, person_id, body.school_id,
+                            "POST /api/v1/chat/timetable/repair")
+        try:
+            return timetable_service.repair(
+                school_id, day_of_week=body.day_of_week,
+                absent_teacher_refs=body.absent_teacher_refs,
+                term=body.term, actor=person_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.post("/timetable/exams/proposal")
+    def exam_proposal(body: ExamProposalRequest,
+                      request: Request) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_TIMETABLE_GENERATE,
+            "POST /api/v1/chat/timetable/exams/proposal")
+        _reject_body_school(request, school_id, person_id, body.school_id,
+                            "POST /api/v1/chat/timetable/exams/proposal")
+        try:
+            return timetable_service.exam_proposal(
+                school_id,
+                window_start=body.window_start,
+                window_end=body.window_end,
+                exams=[exam.model_dump() for exam in body.exams],
+                rooms=[room.model_dump() for room in body.rooms],
+                invigilators=body.invigilators,
+                term=body.term,
+                max_per_day=body.max_per_day,
+                actor=person_id,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
