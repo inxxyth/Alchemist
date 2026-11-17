@@ -2501,3 +2501,83 @@ tr:target {
     grid-template-columns: 1fr;
   }
 }
+
+/* Day 11 — Settings → Templates. Logical properties keep the form and table
+   mirrored under RTL; a refusal is text + alert, never colour alone. */
+.alan-template {
+  display: grid;
+  gap: 16px;
+}
+
+.alan-template-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.alan-template-kind {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.alan-template-kind select {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.alan-template-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alan-template-form {
+  display: grid;
+  gap: 12px;
+}
+
+.alan-template-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.alan-template-form input[type="text"],
+.alan-template-form input[type="file"],
+.alan-template-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.alan-template-form textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  resize: vertical;
+}
+
+.alan-template-form input:focus-visible,
+.alan-template-form textarea:focus-visible,
+.alan-template-kind select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.alan-template-error {
+  padding: 10px 12px;
+  border: 1px solid var(--critical);
+  border-radius: 8px;
+  color: var(--critical);
+  overflow-wrap: anywhere;
+}

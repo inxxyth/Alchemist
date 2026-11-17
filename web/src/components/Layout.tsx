@@ -27,6 +27,7 @@ const NAV: { to: string; labelKey: MessageKey; end?: boolean }[] = [
   { to: "/approvals", labelKey: "approvals" },
   { to: "/audit", labelKey: "audit" },
   { to: "/graph", labelKey: "graph" },
+  { to: "/templates", labelKey: "templates" },
 ];
 
 export function Layout() {

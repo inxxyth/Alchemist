@@ -40,6 +40,7 @@ const messages = {
     approvals: "Approvals",
     audit: "Audit",
     graph: "Graph",
+    templates: "Templates",
     approvalNote: "Human approval required for every write",
     signedInAs: "Signed in as",
     signOut: "Sign out",
@@ -71,6 +72,7 @@ const messages = {
     approvals: "الموافقات",
     audit: "التدقيق",
     graph: "الرسم المعرفي",
+    templates: "القوالب",
     approvalNote: "يلزم اعتماد بشري لكل عملية كتابة",
     signedInAs: "مسجّل الدخول باسم",
     signOut: "تسجيل الخروج",
@@ -110,4 +112,5 @@ export const navPermission: Record<string, string | null> = {
   "/approvals": "approvals",
   "/audit": "audit",
   "/graph": "graph",
+  "/templates": "templates.manage",
 };

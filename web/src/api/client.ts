@@ -13,6 +13,7 @@ import type { FamilyShield, OutreachSummary } from "../lib/shield";
 import type { ModerationSummary } from "../lib/moderation";
 import type { CosignReadiness } from "../lib/cosign";
 import type { ArtifactListResponse } from "../lib/artifact";
+import type { TemplateListResponse, TemplateRow } from "../lib/template";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -631,6 +632,45 @@ export const api = {
         portal_target: portalTarget,
         drift,
       })}`,
+    ),
+  // Day 11 template management. These are settings mutations, audited by the
+  // API; they never send, approve or execute an external action.
+  templates: (kind?: string) =>
+    request<TemplateListResponse>(
+      `/api/v1/plugin/templates${query({ kind })}`,
+    ),
+  createTemplate: (body: {
+    kind: string;
+    name: string;
+    spec_markdown: string;
+    sample_base64?: string;
+    sample_filename?: string;
+  }) =>
+    request<{ status: string; school_id: string; template: TemplateRow }>(
+      "/api/v1/plugin/templates",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  activateTemplate: (kind: string, version: number) =>
+    request<{ status: string; school_id: string; template: TemplateRow }>(
+      `/api/v1/plugin/templates/${encodeURIComponent(kind)}/${version}/activate`,
+      { method: "POST" },
+    ),
+  rollbackTemplate: (kind: string) =>
+    request<{ status: string; school_id: string; template: TemplateRow }>(
+      `/api/v1/plugin/templates/${encodeURIComponent(kind)}/rollback`,
+      { method: "POST" },
+    ),
+  resetTemplate: (kind: string) =>
+    request<{
+      status: string;
+      school_id: string;
+      kind: string;
+      deactivated: number;
+      active: null;
+      source: string;
+    }>(
+      `/api/v1/plugin/templates/${encodeURIComponent(kind)}/active`,
+      { method: "DELETE" },
     ),
   streamChat: streamChatEvents,
 };

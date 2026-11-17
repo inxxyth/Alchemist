@@ -96,6 +96,7 @@ export const WORKBENCH_LINKS: readonly WorkbenchLink[] = [
   { to: "/approvals", label: "Approvals", detail: "The human gate for every external action." },
   { to: "/audit", label: "Audit", detail: "Decisions, refusals and side effects." },
   { to: "/graph", label: "Graph", detail: "Student → RiskFlag → Standard → Policy." },
+  { to: "/templates", label: "Templates", detail: "School template versions, sample upload and rollback." },
 ];
 
 // ---------------------------------------------------------------------------

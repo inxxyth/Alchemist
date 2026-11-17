@@ -17,6 +17,7 @@ import { Graph } from "./pages/Graph";
 import { Plugin } from "./pages/Plugin";
 import { Sinker } from "./pages/Sinker";
 import { Substitutes } from "./pages/Substitutes";
+import { Templates } from "./pages/Templates";
 
 function Routing() {
   return (
@@ -132,6 +133,14 @@ function Routing() {
             element={
               <RequirePermission permission="approvals">
                 <Approvals />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="templates"
+            element={
+              <RequirePermission permission="templates.manage">
+                <Templates />
               </RequirePermission>
             }
           />
