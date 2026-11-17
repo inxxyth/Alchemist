@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -64,6 +66,9 @@ MACRO_EXTENSIONS: frozenset[str] = frozenset({
 
 MAX_SPEC_CHARS = 200_000
 MAX_NAME_CHARS = 128
+#: PLAN §6.2 caps a sample at 10 MB.  The artifact ceiling is a separate,
+#: larger budget; a sample is never allowed to exceed the smaller of the two.
+MAX_SAMPLE_BYTES = 10 * 1024 * 1024
 
 
 class TemplateError(ValueError):
@@ -107,6 +112,36 @@ def _normalise_kind(kind: Any) -> str:
             f"unknown artifact kind {kind!r}; expected one of "
             + ", ".join(constants.ARTIFACT_KINDS))
     return resolved
+
+
+def _segment(value: Any) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or ""))[:64] or "default"
+
+
+def sample_cap() -> int:
+    """The upload cap: the sample budget, never above the artifact ceiling."""
+    return min(MAX_SAMPLE_BYTES, constants.ARTIFACT_MAX_BYTES)
+
+
+def sample_store_path(school_id: str, kind: str, sample_sha256: str,
+                      filename: str,
+                      root: str | Path | None = None) -> Path:
+    """The content-addressed path a validated sample is stored under.
+
+    The hash is part of the path, so the same bytes resolve to the same file
+    and a version can never overwrite a different sample with the same name.
+    The filename must be a basename: a caller cannot escape the directory.
+    """
+    resolved_kind = _normalise_kind(kind)
+    name = str(filename or "")
+    if not name or Path(name).name != name:
+        raise TemplateError("sample filename is not a basename")
+    digest = re.sub(r"[^a-f0-9]", "", str(sample_sha256 or "").lower())
+    if len(digest) != 64:
+        raise TemplateError(
+            "sample_sha256 must be a 64-character hexadecimal digest")
+    return (Path(root or constants.EVIDENCE_ROOT) / "templates"
+            / _segment(school_id) / resolved_kind / digest[:16] / name)
 
 
 def spec_hash(spec_markdown: str, sample_sha256: str | None = None) -> str:
@@ -165,10 +200,10 @@ def validate_sample(kind: str, path: str | Path) -> SampleCheck:
             f"template needs {expected}")
 
     size = target.stat().st_size
-    if size > constants.ARTIFACT_MAX_BYTES:
+    cap = sample_cap()
+    if size > cap:
         raise TemplateError(
-            f"{name} is {size} bytes, over the "
-            f"{constants.ARTIFACT_MAX_BYTES} byte cap")
+            f"{name} is {size} bytes, over the {cap} byte cap")
     if size == 0:
         raise TemplateError(f"{name} is empty")
 
@@ -212,8 +247,10 @@ def validate_sample(kind: str, path: str | Path) -> SampleCheck:
 class TemplateStore:
     """CRUD plus resolution for ``artifact_templates``, tenant-scoped."""
 
-    def __init__(self, config: Mapping[str, Any] | None = None) -> None:
+    def __init__(self, config: Mapping[str, Any] | None = None,
+                 sample_root: str | Path | None = None) -> None:
         self._config = dict(config or PG_CONFIG)
+        self._sample_root = Path(sample_root or constants.EVIDENCE_ROOT)
 
     # -- connection --------------------------------------------------------
     def _connect(self):
@@ -248,6 +285,22 @@ class TemplateStore:
             sample_sha256 = check.sha256
 
         digest = spec_hash(spec_text, sample_sha256)
+        stored_path: Optional[Path] = None
+        if sample_path is not None and sample_filename and sample_sha256:
+            # Store the accepted sample before the row so a failed copy never
+            # leaves a version that claims a sample it does not have.  The path
+            # is content-addressed, so a retry is idempotent.
+            stored_path = sample_store_path(
+                school_id, resolved_kind, sample_sha256, sample_filename,
+                root=self._sample_root)
+            try:
+                if not stored_path.is_file():
+                    stored_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(sample_path, stored_path)
+            except OSError as exc:
+                raise TemplateError(
+                    f"{sample_filename} could not be stored: {exc}") from exc
+
         conn = self._connect()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -273,6 +326,7 @@ class TemplateStore:
                      str(created_by)[:128], str(school_id)[:64], resolved_kind),
                 )
                 created = dict(cur.fetchone())
+                created["sample_stored"] = stored_path is not None
             conn.commit()
             return _template_row(created)
         except Exception:
@@ -357,6 +411,37 @@ class TemplateStore:
                 f"version {active['version']} is the earliest "
                 f"{resolved_kind} template; nothing to roll back to")
         return self.activate(school_id, resolved_kind, int(row[0]))
+
+    def deactivate(self, school_id: str, kind: str) -> dict[str, Any]:
+        """Return ``(school, kind)`` to the shipped template.
+
+        The version rows stay readable; only the active flag is cleared, so a
+        school can switch back without losing its own contract.
+        """
+        resolved_kind = _normalise_kind(kind)
+        conn = self._connect()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    UPDATE artifact_templates
+                       SET is_active = FALSE, updated_at = NOW()
+                     WHERE school_id = %s AND kind = %s AND is_active
+                    RETURNING *
+                    """,
+                    (str(school_id)[:64], resolved_kind),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise TemplateError(
+                        f"no active {resolved_kind} template for this school")
+            conn.commit()
+            return _template_row(dict(row))
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     # -- reads -------------------------------------------------------------
     def list(self, school_id: str, kind: str | None = None,
@@ -516,10 +601,13 @@ class TemplateStore:
 __all__ = [
     "KIND_EXTENSIONS",
     "MACRO_EXTENSIONS",
+    "MAX_SAMPLE_BYTES",
     "MAX_SPEC_CHARS",
     "SampleCheck",
     "TemplateError",
     "TemplateStore",
+    "sample_cap",
+    "sample_store_path",
     "spec_hash",
     "validate_sample",
 ]

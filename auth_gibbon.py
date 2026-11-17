@@ -43,6 +43,9 @@ ALL_PERMISSIONS = (
     "timetable.generate",
     "timetable.self",
     "sports",
+    # ALAN-1 Day 11: school-owned artifact template management.  Granted to
+    # leadership/admin/service through ALL_PERMISSIONS, never to a teacher.
+    "templates.manage",
 )
 ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": ALL_PERMISSIONS,

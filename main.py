@@ -64,6 +64,7 @@ from agent import trace as agent_trace
 from agent.policy import AgentGuardrailError
 from alan import approvals as alan_approvals
 from alan.router import build_router as build_alan_chat_router
+from alan.template_api import build_router as build_alan_template_router
 from action_outbox import ActionOutbox
 from approval_preflight import build_readiness
 from integrations.host import (
@@ -156,6 +157,9 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     # ALAN-1: the plugin shell and the chat surface need the additive `chat`
     # permission; the front-office desk is a separate least-privilege route and
     # must be matched before the broader `/api/v1/executive/` prefix.
+    # Day 11: template management is narrower than the plugin shell, so its
+    # rule is matched first and requires the separate settings permission.
+    ("/api/v1/plugin/templates", "templates.manage"),
     ("/api/v1/plugin", "chat"),
     ("/api/v1/chat", "chat"),
     ("/api/v1/audit/compliance", "compliance"),
@@ -5811,6 +5815,8 @@ def _agent_services() -> AgentServices:
 # ALAN-1 Day 2 — the chat spine lives in alan/router.py, mounted here with one
 # line so main.py does not grow a second endpoint surface.
 app.include_router(build_alan_chat_router(_agent_services))
+# ALAN-1 Day 11 — school-owned template management, under /api/v1/plugin.
+app.include_router(build_alan_template_router())
 
 
 @app.post("/api/v1/agent/run")

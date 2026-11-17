@@ -62,8 +62,9 @@ def _render_sample(path: Path, kind: str) -> Path:
 
 
 @pytest.fixture()
-def store() -> TemplateStore:
-    return TemplateStore()
+def store(tmp_path: Path) -> TemplateStore:
+    # Keep accepted samples inside the test's temp dir, never the repo.
+    return TemplateStore(sample_root=tmp_path / "samples")
 
 
 @pytest.fixture()

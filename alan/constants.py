@@ -25,6 +25,10 @@ PERMISSION_FRONT_OFFICE = "front_office"
 PERMISSION_TIMETABLE_GENERATE = "timetable.generate"
 PERMISSION_TIMETABLE_SELF = "timetable.self"
 PERMISSION_SPORTS = "sports"
+# Day 11: template management is a school-wide settings action, not a chat
+# action.  It is a separate permission so a teacher cannot change the contract
+# every artifact is rendered under.
+PERMISSION_TEMPLATES = "templates.manage"
 
 ALAN_PERMISSIONS: tuple[str, ...] = (
     PERMISSION_CHAT,
@@ -32,6 +36,7 @@ ALAN_PERMISSIONS: tuple[str, ...] = (
     PERMISSION_TIMETABLE_GENERATE,
     PERMISSION_TIMETABLE_SELF,
     PERMISSION_SPORTS,
+    PERMISSION_TEMPLATES,
 )
 
 # --- roles -----------------------------------------------------------------
