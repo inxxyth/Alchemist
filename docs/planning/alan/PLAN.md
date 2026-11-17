@@ -860,7 +860,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 
 | Day | Work | Gate |
 |---|---|---|
-| 10 | Teacher Studio v1: lesson plan → PPTX (template), rubric DOCX/XLSX, worksheet | 12–14 slide deck follows `PPT-TEMPLATE.md`; rubric opens |
+| 10 | Teacher Studio v1: lesson plan → PPTX (template), rubric DOCX/XLSX, worksheet | **DONE** — 12-slide deck in `PPT-TEMPLATE.md` order with the citations slide and Alan footer; rubric DOCX/XLSX reopen with the input totals; worksheet renders with the supplied questions and a blank answer column; the artifact viewer shows real slide/sheet/page counts, citations and a download that matches the registered SHA; 473 pytest + 14/14 live; 149 web; 17 Playwright |
 | 11 | Template management: sample upload, validation (no macros/links, size cap), version, spec hash | Activate + rollback; an invalid upload is refused by name |
 | 12 | Document packs for every service + **circular campaigns**: cohort resolver, DOCX/PDF circular, dry-run preview, staged batch | Preview lists recipients, languages and skips; one approval; no duplicate, no cross-family send |
 | 13 | M6 Arabic staff mode: RTL, bilingual clause captions, Arabic intents | Full RTL walkthrough; English default; no layout break at 1280×800 |
