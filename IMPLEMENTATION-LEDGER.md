@@ -436,6 +436,60 @@ total automatically.
 
 ---
 
+## ALAN-1 — Day 11 (2026-11-17)
+
+School-owned artifact template management. **No DDL change:** the Day 1
+`artifact_templates` table is reused. Accepted samples are stored
+content-addressed under `evidence/alan/templates/<school>/<kind>/<sha[:16]>/`,
+not in the database. A new `templates.manage` permission separates the
+school-wide settings action from chat; a teacher does not inherit it.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D11.1 | Template management API | DONE | `alan/template_api.py` (new), `alan/constants.py`, `auth_gibbon.py`, `main.py` | `pytest test_alan_templates_api.py` **14 passed**; live create v1/v2, activate v2, rollback v1, reset shipped | `GET/POST /api/v1/plugin/templates`, `GET /templates/{kind}/active`, `POST /templates/{kind}/{version}/activate`, `POST /templates/{kind}/rollback`, `DELETE /templates/{kind}/active`. Every action is `artifact_event` audited with kind/version/spec hash; the markdown body is never in `audit_log`. Body `school_id` spoof → 403. |
+| ALAN-1 D11.2 | Sample upload, validation and storage | DONE | `alan/templates.py` | `pytest test_alan_templates.py test_alan_schema.py` **42 passed**; live `hostile.xlsm` → 422 `TEMPLATE_INVALID` | A macro-enabled extension, a macro package, an external relationship, a wrong extension or an unreadable OOXML package is refused **by name**. The sample cap is **10 MB** (`sample_cap()` = min(10 MB, artifact ceiling)). An accepted sample is copied to its content-addressed path and `sample_sha256` becomes part of `spec_hash`; a refused sample creates no version. JSON base64 is used because the deployment does not ship a multipart parser. |
+| ALAN-1 D11.3 | Settings → Templates UI | DONE | `web/src/components/settings/Templates.tsx` (new), `web/src/pages/Templates.tsx` (new), `web/src/lib/template.ts` (new), `web/src/api/client.ts`, `web/src/App.tsx`, `web/src/components/Layout.tsx`, `web/src/lib/branding.ts`, `web/src/lib/plugin.ts`, `web/src/styles.css`, `web/e2e/templates.spec.ts` (new) | `npm test` **158 passed**; `npm run build` **137.12 kB gzip** (cap 200 kB); Playwright **19 passed** | `/templates` is guarded by `templates.manage`; nav + Workbench link; EN/AR labels. Version table, activate/rollback/reset, create form with optional sample. An invalid sample's sentence is shown verbatim; malformed rows are dropped by the formatter. CSS/SVG only, logical properties. |
+| ALAN-1 D11.4 | Day 11 test suite | DONE | `test_alan_templates_api.py` (new, 14), `test_alan_templates.py` (fixture only), `web/src/lib/template.test.ts` (new, 9), `web/e2e/templates.spec.ts` (new, 2), `Makefile` | both Python suites added to the `make test` alan line; combined **14 + 9 + 2**; collect **671** | Lifecycle; earliest-rollback refusal; four sample refusals by name; stored sample hash; spec hash changes with the sample; teacher 403/admin 200; body spoof 403; zero approval/outbox; audit actions without the spec body; offline determinism; browser create/activate/rollback/reset and the invalid-upload sentence. |
+
+**Day 11 gate evidence (2026-11-17, image rebuilt, `msoe_api` recreated):**
+
+- **Lifecycle**: live `POST /api/v1/plugin/templates` → `201` v1
+  (`spec_hash 929439c2886d…`) and v2 (`75bde8566a81…`); activate v2 → `200`,
+  `is_active true`; `GET /templates/DOCX/active` → `source school`, v2;
+  rollback → `200`, v1; `DELETE /templates/DOCX/active` → `200`,
+  `source shipped`.
+- **Refusal by name**: live `hostile.xlsm` upload → `422 TEMPLATE_INVALID`
+  `hostile.xlsm is a macro-enabled format (.xlsm); upload the plain .docx
+  instead`; no version created.
+- **Read-only**: zero approval rows and zero outbox rows created by the
+  template actions (asserted in the suite).
+- `make test` exit 0 — 37 + 105 + 38 + **307 = 487 pytest**, live **14/14**;
+  `pytest --collect-only -q` **671**; `npm --prefix web test` **158**;
+  `npm --prefix web run build` PASS (**137.12 kB gzip**, cap 200 kB);
+  Playwright **19 passed** (15 existing + 2 Day 10 + 2 Day 11);
+  `git diff --check` clean.
+- Zero real PII: every template name, spec and sample in the suite and the live
+  demo is synthetic; no student, parent or staff record is read or written by
+  template management.
+
+**Day 11 gate: PASS** — versions are created, activated, rolled back and reset
+to shipped; an invalid sample is refused by name; an accepted sample is stored
+under its SHA-256; the settings page proves the same flow in the browser. The
+Phase B UI pass (SEN picker, timetable/exam/sports screens) remains open and was
+**not** absorbed into Day 11.
+
+**Delta for the next reviewer:** the sample is stored content-addressed, so the
+same bytes always resolve to the same file and a retry is idempotent; the
+`artifact_templates` row stores the filename and hash, not the path.
+`templates.manage` is granted through `ALL_PERMISSIONS` to
+admin/principal/headmaster/vice_principal/service, not to a teacher. The API
+uses JSON base64 rather than multipart because no multipart parser is shipped;
+a future upload endpoint can switch to multipart without changing the store.
+`deactivate` clears the active flag and keeps the version rows, so a school can
+return to the shipped template without losing its own contract.
+
+---
+
 ## ALAN-1 — Day 10 (2026-11-17)
 
 Teacher Studio v1 and the artifact viewer. **Additive DDL only:** two
