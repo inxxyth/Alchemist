@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 import audit_log
 
+from . import artifact_registry
 from . import attendance_outreach
 from . import chat_service
 from . import data_health as data_health_service
@@ -31,6 +32,7 @@ from . import grading_moderation
 from . import portal_cosign
 from . import sen_binder
 from . import sports as sports_service
+from . import teacher_studio
 from . import timetable as timetable_service
 from . import welfare
 from . import worker as brief_worker
@@ -108,6 +110,35 @@ class SenBinderRequest(BaseModel):
     grade_level: Optional[int] = Field(None, ge=1, le=12)
     student_id: Optional[int] = None
     reference_date: Optional[date] = None
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
+    )
+
+
+class TeacherStudioRequest(BaseModel):
+    """A structured lesson plan.  Every field is supplied, none is invented."""
+
+    title: str = Field(..., min_length=1, max_length=200)
+    subject: str = Field("", max_length=128)
+    grade: str = Field("", max_length=64)
+    curriculum_track: str = Field("British", max_length=32)
+    owner: str = Field("", max_length=128)
+    objectives: list[str] = Field(default_factory=list)
+    prior_knowledge: list[str] = Field(default_factory=list)
+    concept: list[str] = Field(default_factory=list)
+    example: list[str] = Field(default_factory=list)
+    guided_practice: list[str] = Field(default_factory=list)
+    independent_practice: list[str] = Field(default_factory=list)
+    differentiation: list[str] = Field(default_factory=list)
+    assessment: list[Any] = Field(default_factory=list)
+    worksheet_questions: list[Any] = Field(default_factory=list)
+    homework: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+    rubric: Optional[dict[str, Any]] = None
+    mark_scheme: Optional[dict[str, Any]] = None
+    max_marks: Optional[float] = None
+    total_marks: Optional[float] = None
+    as_of: Optional[str] = Field(None, max_length=64)
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
@@ -553,19 +584,55 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                 detail={"code": exc.code, "message": exc.message},
             ) from exc
 
+    # ALAN-1 Day 10 — Teacher Studio v1. The render is deterministic over the
+    # supplied plan: it writes files and registry rows, and creates no approval,
+    # outbox or send. A refusal is audited and returned with its closed code.
+    @router.post("/teacher-studio/render")
+    def teacher_studio_render(body: TeacherStudioRequest,
+                              request: Request) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_CHAT,
+            "POST /api/v1/chat/teacher-studio/render")
+        _reject_body_school(request, school_id, person_id, body.school_id,
+                            "POST /api/v1/chat/teacher-studio/render")
+        try:
+            return teacher_studio.render_teacher_studio(
+                school_id, body.model_dump(), actor=person_id)
+        except teacher_studio.TeacherStudioError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
+
+    # The artifact viewer lists the caller's files newest first. The counts are
+    # a reopen of each file, not a trust-me value; a stale row is marked
+    # unavailable instead of failing the whole list.
+    @router.get("/artifacts")
+    def artifact_list(request: Request, limit: int = 50) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/artifacts")
+        rows = artifact_registry.list_artifacts(school_id, limit)
+        items = [artifact_registry.describe(row) for row in rows]
+        return {
+            "status": "OK",
+            "school_id": school_id,
+            "count": len(items),
+            "artifacts": items,
+        }
+
     @router.get("/artifacts/{artifact_id}")
     def artifact_download(artifact_id: str, request: Request) -> FileResponse:
         school_id, _person_id = _require_permission(
             request, PERMISSION_CHAT, "GET /api/v1/chat/artifacts/{id}")
-        row = sen_binder.get_artifact(school_id, artifact_id)
+        row = artifact_registry.get_artifact(school_id, artifact_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Artifact not found")
         if str(row.get("status")) != "READY":
             raise HTTPException(status_code=410, detail="Artifact is not ready")
         try:
-            path = sen_binder.artifact_path(row)
-        except sen_binder.SenBinderError as exc:
-            raise HTTPException(status_code=404, detail=exc.message) from exc
+            path = artifact_registry.artifact_path(row)
+        except artifact_registry.ArtifactRegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         return FileResponse(
             path,
             media_type=str(row.get("mime_type") or "application/octet-stream"),

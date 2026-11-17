@@ -136,6 +136,8 @@ CREATE TABLE IF NOT EXISTS chat_artifacts (
     template_id      BIGINT,
     template_version SMALLINT,
     spec_hash        CHAR(64),
+    citations        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    as_of            VARCHAR(32),
     status           VARCHAR(16) NOT NULL DEFAULT 'READY'
                      CHECK (status IN ('READY','FAILED','EXPIRED')),
     expires_at       TIMESTAMPTZ,
@@ -146,6 +148,13 @@ CREATE INDEX IF NOT EXISTS idx_chat_artifacts_school
     ON chat_artifacts (school_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_artifacts_thread
     ON chat_artifacts (thread_id, created_at DESC);
+-- Day 10: the artifact viewer shows the citations and as-of that were in force
+-- at render time. Additive and defaulted so an existing registry row stays
+-- readable; the file itself remains the source of truth for counts and hashes.
+ALTER TABLE chat_artifacts
+    ADD COLUMN IF NOT EXISTS citations JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE chat_artifacts
+    ADD COLUMN IF NOT EXISTS as_of VARCHAR(32);
 
 CREATE TABLE IF NOT EXISTS chat_thread_reads (
     thread_id     VARCHAR(24) NOT NULL

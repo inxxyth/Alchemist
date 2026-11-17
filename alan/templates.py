@@ -31,6 +31,7 @@ executes anything.
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -456,13 +457,20 @@ class TemplateStore:
     def register_artifact(self, *, school_id: str, result: ArtifactResult,
                           created_by: str, thread_id: str | None = None,
                           run_id: str | None = None,
-                          expires_at: datetime | None = None) -> dict[str, Any]:
+                          expires_at: datetime | None = None,
+                          citations: tuple[str, ...] | list[str] = (),
+                          as_of: str | None = None) -> dict[str, Any]:
         """Record a rendered file with the template that produced it.
 
         A ``thread_id`` is only accepted when that thread belongs to the same
         school: an artifact may never be attached to another tenant's thread.
+        ``citations`` and ``as_of`` are the contract that was in force at
+        render time; they are shown by the artifact viewer and never guessed
+        from the file afterwards.
         """
         artifact_id = uuid.uuid4().hex[:24]
+        clean_citations = [str(item)[:500] for item in (citations or ())
+                           if str(item).strip()][:20]
         conn = self._connect()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -480,16 +488,17 @@ class TemplateStore:
                     INSERT INTO chat_artifacts
                         (artifact_id, school_id, thread_id, run_id, kind,
                          filename, mime_type, bytes, sha256, template_id,
-                         template_version, spec_hash, status, expires_at,
-                         created_by)
+                         template_version, spec_hash, citations, as_of, status,
+                         expires_at, created_by)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                            'READY', %s, %s)
+                            %s::jsonb, %s, 'READY', %s, %s)
                     RETURNING *
                     """,
                     (artifact_id, str(school_id)[:64], thread_id, run_id,
                      result.kind, result.filename, result.mime_type,
                      int(result.bytes), result.sha256, result.template_id,
                      result.template_version, result.spec_hash,
+                     json.dumps(clean_citations), as_of,
                      expires_at, str(created_by)[:128]),
                 )
                 row = dict(cur.fetchone())
