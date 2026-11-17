@@ -83,6 +83,7 @@ export interface WorkbenchLink {
 /** Existing routes only. Workbench never embeds a page in an iframe. */
 export const WORKBENCH_LINKS: readonly WorkbenchLink[] = [
   { to: "/", label: "Dashboard", detail: "Connector health, ROI and the approval queue." },
+  { to: "/artifacts", label: "Artifacts", detail: "Rendered files with counts, citations and download." },
   { to: "/agent", label: "Agent", detail: "Read/propose run trace with evidence and refusals." },
   { to: "/attendance", label: "Attendance", detail: "Scan, stage and track outreach." },
   { to: "/clinic", label: "Clinic", detail: "Closed episodes, medication gate and follow-ups." },

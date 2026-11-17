@@ -26,6 +26,7 @@ const messages = {
   en: {
     plugin: "Alan",
     chat: "Chat",
+    artifacts: "Artifacts",
     dashboard: "Dashboard",
     agent: "Agent",
     attendance: "Attendance",
@@ -56,6 +57,7 @@ const messages = {
   ar: {
     plugin: "آلان",
     chat: "المحادثة",
+    artifacts: "الملفات",
     dashboard: "لوحة المعلومات",
     agent: "العميل الذكي",
     attendance: "الحضور",
@@ -94,6 +96,7 @@ export function translate(locale: Locale, key: MessageKey): string {
 export const navPermission: Record<string, string | null> = {
   "/plugin": "chat",
   "/chat": "chat",
+  "/artifacts": "chat",
   "/": "dashboard",
   "/agent": "executive",
   "/attendance": "approvals",

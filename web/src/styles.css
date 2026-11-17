@@ -2404,3 +2404,100 @@ tr:target {
     transition: none;
   }
 }
+
+/* Day 10 — artifact viewer. Logical properties keep the list and detail panel
+   mirrored under RTL; status is text + badge, never colour alone. */
+.alan-artifact {
+  display: grid;
+  gap: 16px;
+}
+
+.alan-artifact-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.alan-artifact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.alan-artifact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.alan-artifact-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.alan-artifact-row:hover,
+.alan-artifact-row:focus-visible {
+  border-color: var(--accent);
+}
+
+.alan-artifact-row.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.alan-artifact-row strong {
+  overflow-wrap: anywhere;
+}
+
+.alan-artifact-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.alan-artifact-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.alan-artifact-meta dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.alan-artifact-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.alan-artifact-citations {
+  margin: 0 0 12px;
+  padding-inline-start: 1.2em;
+}
+
+.alan-artifact-footer {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .alan-artifact-grid {
+    grid-template-columns: 1fr;
+  }
+}

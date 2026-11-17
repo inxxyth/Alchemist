@@ -12,6 +12,7 @@ import type { DataHealth, WelfareScan } from "../lib/welfare";
 import type { FamilyShield, OutreachSummary } from "../lib/shield";
 import type { ModerationSummary } from "../lib/moderation";
 import type { CosignReadiness } from "../lib/cosign";
+import type { ArtifactListResponse } from "../lib/artifact";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -589,6 +590,11 @@ export const api = {
       method: "POST",
     }),
   chatOverview: () => request<ChatOverview>("/api/v1/chat/overview"),
+  // Day 10 artifact viewer: the registry list is read-only and school-scoped.
+  chatArtifacts: (limit = 50) =>
+    request<ArtifactListResponse>(
+      `/api/v1/chat/artifacts${query({ limit })}`,
+    ),
   // Alan morning brief (ALAN-1 Day 4). Both calls are read-only: the run
   // produces a brief and stages nothing.
   briefLatest: () => request<MorningBrief>("/api/v1/chat/briefs/latest"),

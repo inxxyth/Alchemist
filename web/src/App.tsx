@@ -4,6 +4,7 @@ import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthCon
 import { Layout } from "./components/Layout";
 import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
+import { Artifacts } from "./pages/Artifacts";
 import { Attendance } from "./pages/Attendance";
 import { Chat } from "./pages/Chat";
 import { Clinic } from "./pages/Clinic";
@@ -51,6 +52,14 @@ function Routing() {
             element={
               <RequirePermission permission="chat">
                 <Chat />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="artifacts"
+            element={
+              <RequirePermission permission="chat">
+                <Artifacts />
               </RequirePermission>
             }
           />
