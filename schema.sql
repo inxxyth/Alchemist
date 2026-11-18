@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS students (
     nationality        VARCHAR(64)  NOT NULL,
     parent_full_name   VARCHAR(128) NOT NULL,
     parent_email       VARCHAR(128) NOT NULL,
+    -- ALAN-1 Day 12: the SIS-issued student address is the first routing
+    -- choice for a student-facing circular.  Nullable: a school without one
+    -- falls back to parent_email, never to a guessed address.
+    student_email      VARCHAR(128),
     parent_phone       VARCHAR(20)  NOT NULL,
     vaccination_status VARCHAR(16)  NOT NULL,
     vaccination_expiry DATE,
@@ -37,6 +41,7 @@ CREATE TABLE IF NOT EXISTS students (
 -- Migration for tables created before school_id / source_student_id existed.
 ALTER TABLE students ADD COLUMN IF NOT EXISTS school_id VARCHAR(64) NOT NULL DEFAULT 'default';
 ALTER TABLE students ADD COLUMN IF NOT EXISTS source_student_id VARCHAR(64);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS student_email VARCHAR(128);
 -- The old mock hash-synthesised emirates_id occupied a NOT NULL UNIQUE slot.
 -- A missing national ID is NULL — never a fabricated one.
 ALTER TABLE students ALTER COLUMN emirates_id DROP NOT NULL;

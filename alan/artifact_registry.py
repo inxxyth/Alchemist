@@ -37,6 +37,7 @@ PG_CONNECT_TIMEOUT = 5
 _SUBDIR_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("TS-", "teacher-studio"),
     ("SEN-", "binder"),
+    ("CAMP-", "campaigns"),
 )
 _DEFAULT_SUBDIR = "binder"
 

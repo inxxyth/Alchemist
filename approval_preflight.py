@@ -50,7 +50,8 @@ def _curfew_check(action: str, payload: dict[str, Any]) -> dict[str, Any] | None
     guard documents. The check is read-only: it blocks execution, it never
     schedules or sends anything.
     """
-    if action not in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST"}:
+    if action not in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST",
+                      "SEND_CAMPAIGN"}:
         return None
     priority = str(payload.get("priority") or "").strip().upper()
     if not priority:
@@ -191,6 +192,43 @@ def build_readiness(record: dict[str, Any], adapter: Any,
             "notification_ids": list(notification_ids),
             "source_apps": payload.get("source_apps") or [],
             "redaction_count": payload.get("redaction_count"),
+        }
+    elif action == "SEND_CAMPAIGN":
+        recipients = payload.get("recipients") or []
+        checks.append(_check(
+            "CAMPAIGN_RECIPIENTS", bool(recipients), "blocker",
+            (f"{len(recipients)} recipient(s) will be addressed one-to-one."
+             if recipients else "The campaign has no recipients."),
+            "campaigns",
+        ))
+        checks.append(_check(
+            "CAMPAIGN_SUBJECT",
+            bool(str(payload.get("subject") or "").strip()), "blocker",
+            "Campaign subject is present."
+            if str(payload.get("subject") or "").strip()
+            else "Campaign subject is empty.",
+            "campaigns",
+        ))
+        checks.append(_check(
+            "CAMPAIGN_BODY",
+            bool(str(payload.get("body") or "").strip()), "blocker",
+            "Campaign body is present."
+            if str(payload.get("body") or "").strip()
+            else "Campaign body is empty.",
+            "campaigns",
+        ))
+        checks.append(_check(
+            "CAMPAIGN_ONE_TO_ONE", True, "warning",
+            "Email campaign: every recipient is addressed separately; no BCC.",
+            "campaigns",
+        ))
+        context["campaign"] = {
+            "audience": payload.get("audience"),
+            "recipient_count": payload.get("recipient_count"),
+            "language_counts": payload.get("language_counts") or {},
+            "skip_count": payload.get("skip_count"),
+            "campaign_key": payload.get("campaign_key"),
+            "artifact_ids": payload.get("artifact_ids") or [],
         }
     elif (action == "SEND_PARENT_NOTIFICATION"
           and str(payload.get("outreach_kind") or "")
@@ -458,7 +496,8 @@ def build_readiness(record: dict[str, Any], adapter: Any,
 
     # Email is delivered by exactly one provider platform-wide. An approval
     # must not be offered when that provider cannot send.
-    if action in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST"}:
+    if action in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST",
+                  "SEND_CAMPAIGN"}:
         channel = str(payload.get("channel") or "email").strip().lower()
         if channel not in {"whatsapp", "sms", "phone"}:
             transport = mail_transport.status()

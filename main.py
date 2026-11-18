@@ -52,6 +52,7 @@ from llm_client import (
 import attendance_comms
 import audit_log
 import clinic_service
+import curfew_guard
 import grading_engine
 import graph_fallback
 import mail_transport
@@ -63,6 +64,8 @@ from agent import AgentServices, catalogue as agent_tool_catalogue, run_agent
 from agent import trace as agent_trace
 from agent.policy import AgentGuardrailError
 from alan import approvals as alan_approvals
+from alan import campaigns as campaign_service
+from alan.campaign_api import build_router as build_alan_campaign_router
 from alan.router import build_router as build_alan_chat_router
 from alan.template_api import build_router as build_alan_template_router
 from action_outbox import ActionOutbox
@@ -157,8 +160,9 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     # ALAN-1: the plugin shell and the chat surface need the additive `chat`
     # permission; the front-office desk is a separate least-privilege route and
     # must be matched before the broader `/api/v1/executive/` prefix.
-    # Day 11: template management is narrower than the plugin shell, so its
-    # rule is matched first and requires the separate settings permission.
+    # Day 11/12: template management and the campaign composer are narrower
+    # than the plugin shell, so their rules are matched first.
+    ("/api/v1/plugin/campaigns", "campaigns.manage"),
     ("/api/v1/plugin/templates", "templates.manage"),
     ("/api/v1/plugin", "chat"),
     ("/api/v1/chat", "chat"),
@@ -2030,6 +2034,9 @@ _AUDIT_RESULT_KEYS = (
     "outbox_id", "failed", "simulated", "idempotent", "message_id",
     "channel", "provider", "table", "truncated", "dispatched_count",
     "outreach_marked", "target",
+    # ALAN-1 Day 12 — campaign summary. Counts and keys only, never a recipient.
+    "sent", "failed_count", "idempotent_sends", "recipient_count",
+    "campaign_key", "deferred", "release_at_utc",
 )
 
 
@@ -2162,6 +2169,106 @@ def _dispatch_attendance_notice(record: dict[str, Any],
     return outcome
 
 
+def _dispatch_campaign(record: dict[str, Any],
+                       action_id: str) -> dict[str, Any]:
+    """Send one approved circular, one outbox row per recipient.
+
+    Each recipient has its own idempotency key, so a retry re-sends only the
+    rows that did not succeed.  No BCC: every payload carries exactly one
+    address.  The result carries counts and keys, never a recipient address.
+    """
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id")
+                             or (record.get("payload") or {}).get("school_id")
+                             or "default"}
+    recipients = list(payload.get("recipients") or [])
+    campaign_key = str(payload.get("campaign_key") or action_id)
+    priority = str(payload.get("priority") or "ROUTINE")
+    curfew = curfew_guard.evaluate_curfew_window(priority=priority)
+    if not curfew.get("allowed_now"):
+        return {
+            "executed": False,
+            "failed": True,
+            "deferred": True,
+            "simulated": False,
+            "target": "email",
+            "sent": 0,
+            "failed_count": 0,
+            "idempotent_sends": 0,
+            "recipient_count": len(recipients),
+            "campaign_key": campaign_key,
+            "release_at_utc": curfew.get("release_at_utc"),
+            "error": "CURFEW_ACTIVE",
+        }
+    target = mail_transport.target(HOST_ADAPTER, "SEND_PARENT_NOTIFICATION")
+    sent = failed = idempotent = 0
+    outbox_ids: list[int] = []
+    for recipient in recipients:
+        to = str(recipient.get("to") or "").strip()
+        if not to:
+            failed += 1
+            continue
+        # The key is the recipient *record* (family / student / teacher), not
+        # the address: two families that share a mailbox are still two
+        # per-family messages, and the preview count matches the send count.
+        identity = (recipient.get("family_id")
+                    or ",".join(str(item) for item in
+                                (recipient.get("student_ids") or []))
+                    or to)
+        recipient_key = hashlib.sha256(
+            f"{campaign_key}:{recipient.get('routing') or 'email'}:{identity}"
+            .encode("utf-8")).hexdigest()[:16]
+        outbox_key = f"campaign:{campaign_key}:{recipient_key}"
+        recipient_payload = {
+            "school_id": payload["school_id"],
+            "channel": "email",
+            "to": to,
+            "subject": payload.get("subject") or "",
+            "body": payload.get("body") or "",
+            "language": recipient.get("language") or "en",
+            "campaign_key": campaign_key,
+            "family_id": recipient.get("family_id"),
+            "student_ids": recipient.get("student_ids") or [],
+            "priority": priority,
+            "basis": {
+                "source": "campaign circular",
+                "campaign_key": campaign_key,
+                "routing": recipient.get("routing"),
+            },
+        }
+        outbox_row = action_outbox_store.start(
+            action_id, target, recipient_payload,
+            idempotency_key=outbox_key)
+        outbox_ids.append(int(outbox_row["id"]))
+        if outbox_row["status"] == "SUCCEEDED":
+            idempotent += 1
+            continue
+        try:
+            result = mail_transport.deliver(
+                recipient_payload,
+                approval_id=f"{action_id}:{recipient_key}",
+                host_adapter=HOST_ADAPTER)
+        except Exception as exc:
+            action_outbox_store.fail(
+                outbox_row["id"], f"{type(exc).__name__}: {exc}")
+            failed += 1
+            continue
+        action_outbox_store.succeed(outbox_row["id"], result)
+        sent += 1
+    return {
+        "executed": True,
+        "failed": failed > 0,
+        "simulated": False,
+        "target": target,
+        "sent": sent,
+        "failed_count": failed,
+        "idempotent_sends": idempotent,
+        "recipient_count": len(recipients),
+        "campaign_key": campaign_key,
+        "outbox_ids": outbox_ids,
+    }
+
+
 def _dispatch_side_effect(record: dict[str, Any],
                           action_id: str) -> dict[str, Any]:
     """Execute the approved side effect through the configured host adapter.
@@ -2180,6 +2287,8 @@ def _dispatch_side_effect(record: dict[str, Any],
         return _dispatch_grading_local(record, action_id)
     if action == "SEND_FAMILY_DIGEST":
         return _dispatch_family_digest(record, action_id)
+    if action == campaign_service.CAMPAIGN_ACTION:
+        return _dispatch_campaign(record, action_id)
     if action in _CLINIC_LOCAL_TARGETS:
         return _dispatch_clinic_local(record, action_id)
     if action in {"SYNC_SEN_TO_ESIS_PASS", "UPDATE_ATTENDANCE_EXCUSED",
@@ -5817,6 +5926,8 @@ def _agent_services() -> AgentServices:
 app.include_router(build_alan_chat_router(_agent_services))
 # ALAN-1 Day 11 — school-owned template management, under /api/v1/plugin.
 app.include_router(build_alan_template_router())
+# ALAN-1 Day 12 — circular campaigns: dry-run preview and one-approval staging.
+app.include_router(build_alan_campaign_router(lambda: approval_store))
 
 
 @app.post("/api/v1/agent/run")

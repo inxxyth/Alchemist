@@ -21,6 +21,7 @@ _TARGETS = {
     "ASSIGN_SUBSTITUTE": "gibbonStaffCoverage",
     "SEND_PARENT_NOTIFICATION": "gibbonMessenger",
     "SEND_FAMILY_DIGEST": "gibbonMessenger",
+    "SEND_CAMPAIGN": "gibbonMessenger",
 }
 
 

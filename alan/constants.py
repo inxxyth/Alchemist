@@ -29,6 +29,9 @@ PERMISSION_SPORTS = "sports"
 # action.  It is a separate permission so a teacher cannot change the contract
 # every artifact is rendered under.
 PERMISSION_TEMPLATES = "templates.manage"
+# Day 12: circular campaigns stage one approval for a whole cohort.  The
+# composer is a leadership action (PLAN §3.3), not a chat action.
+PERMISSION_CAMPAIGNS = "campaigns.manage"
 
 ALAN_PERMISSIONS: tuple[str, ...] = (
     PERMISSION_CHAT,
@@ -37,6 +40,7 @@ ALAN_PERMISSIONS: tuple[str, ...] = (
     PERMISSION_TIMETABLE_SELF,
     PERMISSION_SPORTS,
     PERMISSION_TEMPLATES,
+    PERMISSION_CAMPAIGNS,
 )
 
 # --- roles -----------------------------------------------------------------
