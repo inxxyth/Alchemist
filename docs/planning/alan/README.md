@@ -18,8 +18,12 @@ rubric DOCX/XLSX, worksheet) + the artifact viewer; gate passed (ALAN-1 Day 10).
 **Day 11 complete** (2026-11-17) — template management (sample upload,
 validation, version, spec hash, activate/rollback/reset) + the settings page;
 gate passed (ALAN-1 Day 11).
-**Day 12 next** (document packs + circular campaigns). The 10-day sequence is
-superseded; see `PLAN.md` §12.
+**Day 12 complete** (2026-11-18) — circular campaigns: cohort resolver,
+DOCX/PDF circular, dry-run preview and one-approval staged batch; gate passed
+(ALAN-1 Day 12). The campaign composer UI is the Phase C UI pass, carried into
+Day 13.
+**Day 13 next** (Arabic staff mode: RTL, bilingual clause captions, Arabic
+intents). The 10-day sequence is superseded; see `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -174,6 +178,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 11 is complete. Start Day 12 from `PLAN.md` §12 (document packs and
-circular campaigns). `/alan-kickoff` remains the historical Day 1 entry point;
-it is not re-run.
+Day 12 is complete. Start Day 13 from `PLAN.md` §12 (Arabic staff mode: RTL,
+bilingual clause captions, Arabic intents). `/alan-kickoff` remains the
+historical Day 1 entry point; it is not re-run.
