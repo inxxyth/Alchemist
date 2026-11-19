@@ -7,6 +7,11 @@
 
 import type { AnswerBlock, ChatMessage } from "../../lib/chat";
 import { blocksOf, formatAsOf, shortHash } from "../../lib/chat";
+import {
+  clauseArabicLabel,
+  clauseCaption,
+  clauseEnglishLabel,
+} from "../../lib/clause";
 import { useLocale } from "../LocaleProvider";
 
 /** The graph walk, in order. A different shape renders as it arrived. */
@@ -82,14 +87,34 @@ function TableBlock({ block }: { block: AnswerBlock }) {
 }
 
 function ClauseBlock({ block }: { block: AnswerBlock }) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const label = block.clause_number ?? block.clause_id ?? "—";
+  const caption = clauseCaption(block);
   return (
     <div className="alan-block alan-block-clause" data-testid="alan-block-clause">
       <span className="alan-block-clause-heading">
         {t("clauseLabel", { clause: label })}
       </span>
-      {block.title ? <span className="alan-block-clause-title">{block.title}</span> : null}
+      <span className="alan-block-clause-title">
+        {caption.english || clauseEnglishLabel(locale)}
+      </span>
+      {caption.arabic ? (
+        <span
+          className="alan-block-clause-ar"
+          dir="rtl"
+          lang="ar"
+          data-testid="alan-clause-arabic"
+        >
+          {caption.arabic}
+        </span>
+      ) : (
+        <span
+          className="alan-block-clause-missing"
+          data-testid="alan-clause-arabic-missing"
+        >
+          {clauseArabicLabel(locale)}
+        </span>
+      )}
       <span className="alan-block-meta">
         {[block.clause_id, block.policy_pack_version
           ? t("packPrefixShort", { pack: shortHash(block.policy_pack_version) })

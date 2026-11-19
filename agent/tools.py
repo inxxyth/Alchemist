@@ -417,8 +417,12 @@ def policy_lookup(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         "clause_number": clause["clause_number"],
         "policy_title": clause["policy_title"],
         "source_file": clause["source_file"],
+        "heading": clause.get("heading"),
         "risk_type": risk_type,
     }]
+    for key in ("title_ar", "heading_ar"):
+        if clause.get(key):
+            evidence[0][key] = clause[key]
     summary = (
         f"{clause['policy_title']} clause {clause['clause_number']} "
         f"({clause['heading']}) governs {risk_type}."
@@ -468,11 +472,15 @@ def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "clause_number": clause_number,
             "policy_title": r.get("policy_title"),
             "source_file": r.get("source_file"),
+            "heading": r.get("clause_heading"),
             "standard_node_id": r.get("standard_node_id"),
             "policy_node_id": r.get("policy_node_id"),
             "path": path,
             "verified_path": " -> ".join(path),
         })
+        for key in ("title_ar", "heading_ar"):
+            if r.get(key):
+                evidence[-1][key] = r[key]
         key = f"{r.get('source_file')}:{clause_number}"
         if key not in clauses:
             clauses[key] = {
@@ -481,7 +489,11 @@ def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                 "clause_number": clause_number,
                 "policy_title": r.get("policy_title"),
                 "source_file": r.get("source_file"),
+                "heading": r.get("clause_heading"),
             }
+            for extra in ("title_ar", "heading_ar"):
+                if r.get(extra):
+                    clauses[key][extra] = r[extra]
             evidence.append(clauses[key])
     summary = (
         f"Verified {len(rows)} four-hop evidence path(s) for {risk_type}: "

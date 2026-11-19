@@ -124,7 +124,8 @@ def pill_from_evidence(item: Mapping[str, Any], *, as_of: str, qhash: str,
         pill = _pill("policy", source=str(item.get("source_file") or "policy_pack"),
                      as_of=as_of, qhash=qhash, row_count=1, version=version)
         pill["clause_id"] = clause_id
-        for key in ("clause_number", "policy_title", "risk_type"):
+        for key in ("clause_number", "policy_title", "risk_type",
+                    "heading", "title_ar", "heading_ar"):
             if item.get(key) not in (None, ""):
                 pill[key] = item[key]
         return pill
@@ -151,7 +152,8 @@ def pill_from_evidence(item: Mapping[str, Any], *, as_of: str, qhash: str,
         if clause_number not in (None, "") and source_file:
             pill["clause_id"] = f"{source_file}:{clause_number}"
             pill["clause_number"] = clause_number
-        for key in ("student_id", "grade_level", "risk_type", "policy_title"):
+        for key in ("student_id", "grade_level", "risk_type", "policy_title",
+                    "title_ar", "heading_ar"):
             if item.get(key) not in (None, ""):
                 pill[key] = item[key]
         return pill

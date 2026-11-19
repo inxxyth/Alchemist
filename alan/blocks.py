@@ -75,6 +75,9 @@ def _blocks_for_step(step: Mapping[str, Any], *, as_of: str,
                 "clause_number": item.get("clause_number"),
                 "title": item.get("policy_title"),
             })
+            for key in ("heading", "title_ar", "heading_ar"):
+                if item.get(key) not in (None, ""):
+                    block[key] = item[key]
             if item.get("risk_type"):
                 block["risk_type"] = item["risk_type"]
             blocks.append(block)

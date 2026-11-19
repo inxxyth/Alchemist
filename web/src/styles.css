@@ -2334,6 +2334,23 @@ tr:target {
   font-size: 0.74rem;
 }
 
+.alan-pill-caption {
+  display: grid;
+  gap: 1px;
+  margin-block-start: 2px;
+  font-size: 0.78rem;
+}
+
+.alan-pill-caption-ar {
+  font-size: 0.82rem;
+}
+
+.alan-pill-caption-missing {
+  color: var(--alan-ink-2);
+  font-size: 0.74rem;
+  font-style: italic;
+}
+
 .alan-evidence-list {
   list-style: none;
   margin: 0;

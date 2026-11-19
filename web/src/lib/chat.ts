@@ -20,6 +20,9 @@ export interface EvidencePill {
   clause_id?: string;
   clause_number?: string;
   policy_title?: string;
+  heading?: string;
+  title_ar?: string;
+  heading_ar?: string;
   graph_path?: string;
   grade_level?: number;
   student_id?: number;
@@ -37,6 +40,7 @@ export interface AnswerBlock {
   value?: number;
   unit?: string;
   title?: string;
+  heading?: string;
   columns?: string[];
   rows?: (string | number)[][];
   clause_id?: string;
@@ -47,6 +51,8 @@ export interface AnswerBlock {
   source?: string;
   as_of?: string;
   policy_pack_version?: string;
+  title_ar?: string;
+  heading_ar?: string;
 }
 
 export interface ChatMessage {

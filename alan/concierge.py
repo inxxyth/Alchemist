@@ -17,6 +17,7 @@ so no approval row can be created from chat.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -40,19 +41,33 @@ READ_PERMISSIONS: frozenset[str] = frozenset({"dashboard", "compliance", "graph"
 #: risk type aliases.  The alias selects *which* risk's governing clause is
 #: resolved; the clause itself always comes from the loaded pack.  An unknown
 #: phrase is a refusal, never a default clause.
+#:
+#: Arabic aliases are deterministic phrase lists, not machine translation: they
+#: select the same risk type as their English equivalent and never change what
+#: an English phrase resolves to.
 RISK_ALIASES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("attendance stage", "staged warning", "staged", "escalation",
-      "warning ladder", "attendance policy"), "ATTENDANCE_STAGE_ESCALATION"),
-    (("chronic attendance", "chronic absence", "truancy", "persistent absence"),
+      "warning ladder", "attendance policy",
+      "إنذار الحضور", "سلم الإنذارات", "التدرج", "سياسة الحضور"),
+     "ATTENDANCE_STAGE_ESCALATION"),
+    (("chronic attendance", "chronic absence", "truancy", "persistent absence",
+      "الغياب المزمن", "الغياب المتكرر", "التسرب"),
      "CHRONIC_ATTENDANCE"),
     (("vaccination", "vaccinate", "immunisation", "immunization",
-      "health record"), "VACCINATION_EXPIRED"),
-    (("fee", "fees", "overdue", "tuition", "bursar", "invoice"), "FEE_OVERDUE"),
-    (("iep review", "iep", "sen", "inclusion", "determination"),
+      "health record",
+      "التحصين", "التطعيم", "اللقاح", "السجل الصحي"), "VACCINATION_EXPIRED"),
+    (("fee", "fees", "overdue", "tuition", "bursar", "invoice",
+      "الرسوم", "الرسوم الدراسية", "المتأخرات", "الفاتورة"), "FEE_OVERDUE"),
+    (("iep review", "iep", "sen", "inclusion", "determination",
+      "الخطة التعليمية الفردية", "الدمج", "ذوي الاحتياجات",
+      "التربية الخاصة"),
      "SEN_IEP_OVERDUE"),
-    (("pass portal", "pass sync", "esis", "pass"), "SEN_PASS_UNSYNCED"),
-    (("medication", "consent"), "CLINIC_MEDICATION_CONSENT"),
-    (("clinic", "nurse", "sick bay"), "CLINIC_DISPOSITION"),
+    (("pass portal", "pass sync", "esis", "pass",
+      "مزامنة pass", "البوابة"), "SEN_PASS_UNSYNCED"),
+    (("medication", "consent",
+      "الدواء", "الموافقة على الدواء", "الوصفة"), "CLINIC_MEDICATION_CONSENT"),
+    (("clinic", "nurse", "sick bay",
+      "العيادة", "الممرضة", "الحالة الصحية"), "CLINIC_DISPOSITION"),
 )
 
 RISK_TYPES: frozenset[str] = frozenset({
@@ -66,6 +81,58 @@ RISK_TYPES: frozenset[str] = frozenset({
 })
 
 SLASH_HINT = "Try /roster, /attendance, /policy or /graph."
+SLASH_HINT_AR = "جرّب /roster أو /attendance أو /policy أو /graph."
+
+#: Arabic script detection.  Used only to choose a localized refusal reason;
+#: it never changes routing or evidence.
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
+
+#: Arabic-Indic and Eastern Arabic-Indic digits → ASCII digits.
+_ARABIC_DIGITS = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789",
+)
+
+#: "الصف التاسع" style ordinals.  Longest alternatives first so
+#: "الثاني عشر" never matches as "الثاني".
+_ARABIC_ORDINAL_RE = re.compile(
+    r"(?:الصف|صف)\s*(الثاني عشر|الحادي عشر|العاشر|التاسع|الثامن|"
+    r"السابع|السادس|الخامس|الرابع|الثالث|الثاني|الأول)"
+)
+
+_ARABIC_ORDINALS = {
+    "الأول": 1, "الثاني": 2, "الثالث": 3, "الرابع": 4,
+    "الخامس": 5, "السادس": 6, "السابع": 7, "الثامن": 8,
+    "التاسع": 9, "العاشر": 10, "الحادي عشر": 11, "الثاني عشر": 12,
+}
+
+_POLICY_WORDS = (
+    "policy", "clause", "regulation", "govern", "rule", "what does",
+)
+_ARABIC_POLICY_WORDS = (
+    "سياسة", "السياسة", "لائحة", "اللائحة", "بند", "البند",
+    "قاعدة", "القاعدة", "تنظيم", "التنظيم",
+)
+_ARABIC_EVIDENCE_PATH = ("مسار الأدلة", "مسار الدليل", "مسار الادلة")
+
+#: Localized refusal reasons.  These are UI/system sentences, not policy facts.
+ARABIC_REFUSALS = {
+    "policy": (
+        "اذكر نوع الخطر أو عبارة معروفة حتى يمكن تحديد البند. "
+        f"{SLASH_HINT_AR}"
+    ),
+    "graph": f"اذكر نوع الخطر لمسار الأدلة. {SLASH_HINT_AR}",
+    "command": f"أمر غير معروف. {SLASH_HINT_AR}",
+    "policy_no_risk": "اذكر نوع الخطر أو عبارة معروفة حتى يمكن تحديد البند.",
+    "no_route": (
+        "لا يوجد مسار أدلة حتمي لهذا السؤال. "
+        "اسأل عن الطلاب أو الحضور أو نوع خطر في السياسة."
+    ),
+}
+
+
+def has_arabic(text: str) -> bool:
+    """True when ``text`` contains Arabic script."""
+    return bool(_ARABIC_RE.search(str(text or "")))
 
 
 @dataclass(frozen=True)
@@ -92,14 +159,33 @@ def _refusal(reason: str, code: str = agent_policy.REFUSAL_NO_EVIDENCE) -> Route
 
 
 def grades_in(text: str) -> list[int]:
-    """Grades 1–12 named in ``text``; empty means 'the whole school'."""
-    parsed = parse_grade_scope(text or "").get("grades") or []
+    """Grades 1–12 named in ``text``; empty means 'the whole school'.
+
+    Arabic "الصف 9", Arabic-Indic digits and "الصف التاسع" resolve exactly like
+    their English equivalent.  The resolver never guesses a grade from an
+    unrelated number.
+    """
+    normalized = str(text or "").translate(_ARABIC_DIGITS)
+    arabic_digits = [
+        int(match.group(1))
+        for match in re.finditer(r"(?:الصف|صف)\s*(\d{1,2})", normalized)
+    ]
+    arabic_ordinals = [
+        _ARABIC_ORDINALS[match.group(1)]
+        for match in _ARABIC_ORDINAL_RE.finditer(normalized)
+    ]
+    named = [grade for grade in arabic_digits + arabic_ordinals
+             if 1 <= grade <= 12]
+    if named:
+        return sorted(dict.fromkeys(named))
+
+    parsed = parse_grade_scope(normalized).get("grades") or []
     grades = [int(g) for g in parsed if 1 <= int(g) <= 12]
     if grades:
         return grades
     # ``/roster 7`` has no "grade" keyword for the parser.
     return [
-        int(token) for token in (text or "").replace(",", " ").split()
+        int(token) for token in normalized.replace(",", " ").split()
         if token.isdigit() and 1 <= int(token) <= 12
     ]
 
@@ -181,6 +267,7 @@ def _slash(text: str) -> Route:
     parts = text.split()
     command = parts[0].lower()
     rest = " ".join(parts[1:]).strip()
+    arabic = has_arabic(rest)
 
     if command == "/roster":
         return _roster(rest)
@@ -190,6 +277,7 @@ def _slash(text: str) -> Route:
         risk = resolve_risk(rest)
         if risk is None:
             return _refusal(
+                ARABIC_REFUSALS["policy"] if arabic else
                 "Name a risk type or a known phrase so the clause can be "
                 f"resolved. {SLASH_HINT}")
         return _policy(risk)
@@ -197,9 +285,12 @@ def _slash(text: str) -> Route:
         risk = resolve_risk(rest)
         if risk is None:
             return _refusal(
+                ARABIC_REFUSALS["graph"] if arabic else
                 f"Name a risk type for the evidence path. {SLASH_HINT}")
         return _graph(risk, rest)
-    return _refusal(f"Unknown command '{parts[0]}'. {SLASH_HINT}")
+    return _refusal(
+        ARABIC_REFUSALS["command"] if has_arabic(text) else
+        f"Unknown command '{parts[0]}'. {SLASH_HINT}")
 
 
 def route(message: str) -> Route:
@@ -212,16 +303,26 @@ def route(message: str) -> Route:
         return _slash(text)
 
     lowered = text.lower()
+    arabic = has_arabic(text)
     risk = resolve_risk(lowered)
+    policy_question = (
+        any(word in lowered for word in _POLICY_WORDS)
+        or any(word in text for word in _ARABIC_POLICY_WORDS)
+    )
+    evidence_path_question = (
+        "evidence path" in lowered
+        or any(phrase in text for phrase in _ARABIC_EVIDENCE_PATH)
+    )
 
     # "What does policy say about staged attendance warnings?" classifies as
     # attendance by keyword; an explicit policy question must win.
-    if risk is not None and any(
-        word in lowered
-        for word in ("policy", "clause", "regulation", "govern", "rule",
-                     "what does")
-    ):
+    if risk is not None and policy_question:
         return _policy(risk)
+
+    # An Arabic evidence-path question selects the same graph tool as the
+    # English phrase, before keyword classification can drift to a service.
+    if risk is not None and evidence_path_question:
+        return _graph(risk, text)
 
     intent = agent_policy.classify_intent(text)
     if intent == "roster":
@@ -232,14 +333,16 @@ def route(message: str) -> Route:
         if risk is not None:
             return _policy(risk)
         return _refusal(
+            ARABIC_REFUSALS["policy_no_risk"] if arabic else
             "Name a risk type or a known phrase so a clause can be resolved.")
     if intent in {"fees", "vaccination", "inclusion", "compliance"}:
         if risk is not None:
             return _policy(risk)
-    if intent == "portal" and "evidence path" in lowered and risk is not None:
+    if intent == "portal" and evidence_path_question and risk is not None:
         return _graph(risk, text)
 
     return _refusal(
+        ARABIC_REFUSALS["no_route"] if arabic else
         "No deterministic evidence route for this question on Day 2. "
         "Ask about the roster, attendance or a policy risk type.")
 
@@ -332,6 +435,7 @@ class ReadOnlyPlanner:
 
 
 __all__ = [
+    "ARABIC_REFUSALS",
     "PlanStep",
     "READ_PERMISSIONS",
     "READ_TOOLS",
@@ -340,7 +444,9 @@ __all__ = [
     "ReadOnlyPlanner",
     "Route",
     "SLASH_HINT",
+    "SLASH_HINT_AR",
     "grades_in",
+    "has_arabic",
     "resolve_risk",
     "route",
 ]

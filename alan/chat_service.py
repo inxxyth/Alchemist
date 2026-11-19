@@ -31,7 +31,7 @@ from agent.schema import AgentServices
 
 from . import blocks as answer_blocks
 from . import evidence
-from .concierge import ReadOnlyPlanner, Route, route as route_message
+from .concierge import ReadOnlyPlanner, Route, has_arabic, route as route_message
 from .constants import EVENT_CHAT, THREAD_TITLE_MAX
 from .ddl import PG_CONFIG
 
@@ -419,16 +419,20 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
 def _answer_text(run: dict[str, Any]) -> str:
     status = str(run.get("status") or "")
     outcome = run.get("outcome") or {}
+    arabic = has_arabic(str(run.get("goal") or ""))
     if status == "SUCCEEDED":
         answer = str(outcome.get("answer") or "").strip()
         if answer:
             return answer
         return "The run completed but produced no answer text."
     if status == "REFUSED":
-        return ("I can't answer that from the school data: "
+        prefix = ("لا أستطيع الإجابة من بيانات المدرسة: " if arabic else
+                  "I can't answer that from the school data: ")
+        return (prefix
                 + str(run.get("refusal_reason") or "no admissible evidence."))
     if status == "CANCELLED":
-        return "Stopped by you before an answer was produced."
+        return ("أوقفته قبل إنتاج إجابة." if arabic else
+                "Stopped by you before an answer was produced.")
     if status == "AWAITING_HUMAN":
         return ("Alan prepared a proposal, but approvals are disabled on Day 2. "
                 "Nothing was staged.")
