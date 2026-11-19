@@ -25,6 +25,8 @@ from agent import policy as agent_policy
 from agent.planner import Decision
 from llm_client import parse_grade_scope
 
+from .arabic import has_arabic
+
 #: The only tools the Day 2 concierge may propose to the runtime.
 READ_TOOLS: frozenset[str] = frozenset({
     "roster.query",
@@ -83,10 +85,6 @@ RISK_TYPES: frozenset[str] = frozenset({
 SLASH_HINT = "Try /roster, /attendance, /policy or /graph."
 SLASH_HINT_AR = "جرّب /roster أو /attendance أو /policy أو /graph."
 
-#: Arabic script detection.  Used only to choose a localized refusal reason;
-#: it never changes routing or evidence.
-_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
-
 #: Arabic-Indic and Eastern Arabic-Indic digits → ASCII digits.
 _ARABIC_DIGITS = str.maketrans(
     "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789",
@@ -130,9 +128,17 @@ ARABIC_REFUSALS = {
 }
 
 
-def has_arabic(text: str) -> bool:
-    """True when ``text`` contains Arabic script."""
-    return bool(_ARABIC_RE.search(str(text or "")))
+def _strip_arabic_prefix(token: str) -> str:
+    """Strip a common Arabic proclitic for alias matching only."""
+    for prefix in ("وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ك", "ل"):
+        if token.startswith(prefix) and len(token) > len(prefix) + 2:
+            return token[len(prefix):]
+    return token
+
+
+def normalize_arabic(text: str) -> str:
+    """Token-wise proclitic normalization (definite article, prepositions)."""
+    return " ".join(_strip_arabic_prefix(token) for token in str(text or "").split())
 
 
 @dataclass(frozen=True)
@@ -194,16 +200,22 @@ def resolve_risk(text: str) -> Optional[str]:
     """Resolve a risk type by explicit code or a phrase alias.
 
     An explicit ``UPPER_SNAKE`` code must exist in :data:`RISK_TYPES`; the
-    resolver never returns a type the pack does not know.
+    resolver never returns a type the pack does not know.  Arabic aliases match
+    after proclitic normalization, so "للتحصين" selects the same risk as
+    "التحصين" without changing any English phrase.
     """
     upper = (text or "").upper()
     for risk in sorted(RISK_TYPES, key=len, reverse=True):
         if risk in upper:
             return risk
     lowered = (text or "").lower()
+    normalized = normalize_arabic(lowered) if has_arabic(lowered) else lowered
     for aliases, risk in RISK_ALIASES:
-        if any(alias in lowered for alias in aliases):
-            return risk
+        for alias in aliases:
+            if alias in lowered:
+                return risk
+            if has_arabic(alias) and normalize_arabic(alias) in normalized:
+                return risk
     return None
 
 

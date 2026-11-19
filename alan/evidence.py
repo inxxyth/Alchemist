@@ -24,6 +24,8 @@ from typing import Any, Mapping, Optional
 import pii_guard
 import policy_pack
 
+from .arabic import arabic_refusal_reason, has_arabic
+
 REFUSAL_KIND = "refusal"
 CANCELLED_KIND = "cancelled"
 PROPOSE_DISABLED = "PROPOSE_DISABLED"
@@ -252,11 +254,11 @@ def evidence_for_run(run: Mapping[str, Any],
         )]
 
     if status == "REFUSED":
-        return [refusal_pill(
-            str(run.get("refusal_code") or NO_EVIDENCE),
-            str(run.get("refusal_reason") or "No admissible evidence."),
-            school_id, as_of,
-        )]
+        code = str(run.get("refusal_code") or NO_EVIDENCE)
+        reason = str(run.get("refusal_reason") or "No admissible evidence.")
+        if has_arabic(run.get("goal")):
+            reason = arabic_refusal_reason(code, reason)
+        return [refusal_pill(code, reason, school_id, as_of)]
 
     if status == "CANCELLED":
         outcome = run.get("outcome") or {}

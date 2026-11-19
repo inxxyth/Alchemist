@@ -32,6 +32,7 @@ from agent.schema import AgentServices
 from . import blocks as answer_blocks
 from . import evidence
 from .concierge import ReadOnlyPlanner, Route, has_arabic, route as route_message
+from .arabic import arabic_refusal_reason
 from .constants import EVENT_CHAT, THREAD_TITLE_MAX
 from .ddl import PG_CONFIG
 
@@ -426,10 +427,12 @@ def _answer_text(run: dict[str, Any]) -> str:
             return answer
         return "The run completed but produced no answer text."
     if status == "REFUSED":
-        prefix = ("لا أستطيع الإجابة من بيانات المدرسة: " if arabic else
-                  "I can't answer that from the school data: ")
-        return (prefix
-                + str(run.get("refusal_reason") or "no admissible evidence."))
+        code = str(run.get("refusal_code") or evidence.NO_EVIDENCE)
+        reason = str(run.get("refusal_reason") or "no admissible evidence.")
+        if arabic:
+            reason = arabic_refusal_reason(code, reason)
+            return f"لا أستطيع الإجابة من بيانات المدرسة: {reason}"
+        return ("I can't answer that from the school data: " + reason)
     if status == "CANCELLED":
         return ("أوقفته قبل إنتاج إجابة." if arabic else
                 "Stopped by you before an answer was produced.")
