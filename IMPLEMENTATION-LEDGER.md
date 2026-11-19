@@ -436,6 +436,71 @@ total automatically.
 
 ---
 
+## ALAN-1 — Day 13 (2026-11-18)
+
+M6 Arabic staff mode: RTL shell, bilingual clause captions and Arabic intents.
+**No DDL change** (no new table, no new column) and no new dependency, web font,
+container or UI library. English remains the default; Arabic is selected by the
+existing toggle. The campaign composer UI and the Phase B UI pass remain open
+and are **not** claimed here.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D13.1 | RTL shell and bilingual copy | DONE | `web/src/lib/branding.ts`, `web/src/components/LocaleProvider.tsx` (new), `web/src/App.tsx`, `web/src/components/Layout.tsx`, `web/src/components/plugin/*` (PluginShell, Overview, Infographic, MicButton, ArtifactViewer, Welfare/Outreach/Moderation cards), `web/src/components/chat/*` (ThreadList, MessageBubble, Composer, EvidenceRail, AnswerBlocks), `web/src/components/settings/Templates.tsx`, `web/src/lib/{chat,brief,welfare,shield,moderation,cosign,artifact,template,plugin}.ts`, `web/src/pages/{Artifacts,Templates}.tsx`, `web/src/styles.css` | `npx tsc --noEmit` clean; `npm --prefix web test` **169 passed**; build **147.37 kB gzip** (cap 200 kB) | One `LocaleProvider` owns `document.documentElement.lang`/`dir`; a fresh load is English/LTR and the sidebar toggle selects Arabic. All user-facing copy on the plugin, chat, evidence rail, artifact viewer and templates page comes from `branding.ts` (EN + AR); the 13 Workbench page bodies stay out of scope beyond their nav labels. Pure helpers take an optional `locale` (default `"en"`), preserving every existing English string. Arabic font fallbacks (`Noto Naskh Arabic`, `Geeza Pro`) are in the system stack; no web-font download. Layout uses logical properties; code/hashes are bidi-isolated; sparkline/bar geometry mirrors under RTL. |
+| ALAN-1 D13.2 | Arabic intents and bilingual clause captions | DONE | `alan/concierge.py`, `alan/arabic.py` (new), `alan/chat_service.py`, `alan/evidence.py`, `alan/blocks.py`, `agent/policy.py`, `agent/tools.py`, `web/src/lib/clause.ts` (new), `web/src/lib/chat.ts`, `web/src/components/chat/{AnswerBlocks,EvidenceRail}.tsx`, `web/src/styles.css` | `pytest test_alan_arabic.py` **14 passed**; targeted `pytest` **77 passed**; `tsc` clean | Deterministic Arabic aliases route roster, attendance, policy/risk, evidence path, clinic and grading to the same tools as their English equivalents; English routing is unchanged. Arabic-Indic digits and `الصف التاسع`/`الحادي عشر` parse to grades; proclitic normalization resolves `للتحصين` to `التحصين`. Offline `MSOE_LLM_EXTERNAL=off` uses the same fast path. A refusal keeps `NO_EVIDENCE` and the same evidence fields; only the reason is Arabic. Clause captions render English plus `title_ar`/`heading_ar` **only when the loaded pack supplies them**; the shipped pack has none, so the UI shows the explicit “Arabic title not in pack” marker and never machine-translates or invents a heading. `source`, `as_of`, `query_hash`, `row_count`, `clause_id` and `policy_pack_version` are unchanged on every pill. |
+| ALAN-1 D13.3 | Day 13 test suites | DONE | `test_alan_arabic.py` (new, 14), `web/src/lib/localization.test.ts` (new, 11), `web/e2e/rtl-arabic.spec.ts` (new, 4), `Makefile` | added to the `make test` alan line; `pytest --collect-only -q` **700**; Playwright ALAN set **23 passed** | Backend: Arabic/English route parity, localized typed refusal, offline determinism, pack-has-no-Arabic-title, pill/block pass-through only when present, end-to-end grounded roster/attendance answers with the full evidence contract, zero approval/outbox rows. Web: EN/AR key parity, no missing Arabic value, core labels in Arabic script, interpolation, missing-Arabic marker (never translated), localized pill/artifact/template copy, RTL sparkline/bar geometry. Playwright: fresh load English/LTR; Arabic plugin mirroring, Arabic tabs, mirrored evidence rail, bilingual clause marker, no horizontal scroll at 1280×800; ungrounded Arabic typed refusal with an Arabic label; artifact viewer and templates in Arabic at 1280 and 360 px. |
+| ALAN-1 D13.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 13 complete … Day 14 next”; PLAN §12 Day 13 **DONE** | Records the gate below and keeps the campaign composer / Phase B UI pass explicitly open. |
+
+**Day 13 gate evidence (2026-11-18/19, image rebuilt, `msoe_api` recreated):**
+
+- **English default**: a fresh load renders `html[lang="en"][dir="ltr"]` and the
+  English tabs; the existing 19 ALAN Playwright specs remain green.
+- **RTL walkthrough at 1280×800**: selecting Arabic sets `html[lang="ar"]
+  [dir="rtl"]`; the plugin, chat, evidence rail, artifact viewer and templates
+  page mirror; the evidence rail sits to the left of the thread column; the
+  document reports no horizontal overflow. The 360 px collapse also reports no
+  horizontal overflow.
+- **Bilingual clause captions**: a live Arabic policy question renders the
+  English clause caption and the explicit marker
+  `العنوان العربي غير موجود في الحزمة` / “Arabic title not in pack” in the clause
+  block and the evidence rail. The loaded `policy_vault` has no
+  `title_ar`/`heading_ar`; the pass-through is exercised with a synthetic
+  clause in `test_alan_arabic.py` and never invents Arabic.
+- **Arabic intents**: `كم عدد الطلاب في الصف ٩؟` routes to `roster.query`,
+  `ما هو الحضور في الصف 9؟` to `attendance.classify` + `policy.lookup`, and
+  `ما هي سياسة الغياب المزمن؟` to `policy.lookup`; the grounded answers keep
+  `source`, `as_of`, `query_hash`, `row_count`, `clause_id` and
+  `policy_pack_version`. `ما هو الطقس اليوم؟` returns `NO_EVIDENCE` with an
+  Arabic reason and no metric block. Every chat answer created **zero**
+  approval and **zero** outbox rows.
+- **Offline**: the suite runs with `MSOE_LLM_EXTERNAL=off`; the concierge is the
+  deterministic path (no model call).
+- `make test` exit 0 — 37 + 105 + 38 + **336 = 516 pytest**, live **14/14**;
+  `pytest --collect-only -q` **700**; `npm --prefix web test` **169**;
+  `npm --prefix web run build` PASS (**147.37 kB gzip**, cap 200 kB);
+  ALAN Playwright **23 passed** (19 existing + 4 Day 13); `git diff --check`
+  clean.
+- Zero real PII: every student, parent contact, clause and demo row used by the
+  suite is synthetic (`@example.test`, `+971 50 000 0000` fixtures already in
+  the repository). No Arabic translation of a student fact, count or clause
+  text exists in the diff.
+
+**Day 13 gate: PASS** — English is the default; Arabic selection mirrors the
+plugin/chat/evidence/artifact/templates surfaces with no horizontal scroll at
+1280×800 or 360 px; clause captions come only from the loaded pack and a missing
+Arabic title is an explicit marker, never a translation; Arabic intents route
+deterministically offline with the unchanged evidence contract and a typed,
+localized refusal.
+
+**Delta for the next reviewer:** Python changes are baked into the API image, so
+`podman build -t msoe-api:latest .` and `podman rm -f msoe_api && make demo-fast`
+are required before a Playwright run. The campaign composer UI and the Phase B
+UI pass (SEN picker, timetable/exam/sports screens) remain open and are not part
+of this gate. The 13 Workbench page bodies still carry English copy beyond their
+localized nav labels; that is recorded as open rather than rewritten here.
+
+---
+
 ## ALAN-1 — Day 12 (2026-11-18)
 
 Circular campaigns: cohort resolver, DOCX/PDF circular, dry-run preview and a

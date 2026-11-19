@@ -20,10 +20,15 @@ validation, version, spec hash, activate/rollback/reset) + the settings page;
 gate passed (ALAN-1 Day 11).
 **Day 12 complete** (2026-11-18) — circular campaigns: cohort resolver,
 DOCX/PDF circular, dry-run preview and one-approval staged batch; gate passed
-(ALAN-1 Day 12). The campaign composer UI is the Phase C UI pass, carried into
-Day 13.
-**Day 13 next** (Arabic staff mode: RTL, bilingual clause captions, Arabic
-intents). The 10-day sequence is superseded; see `PLAN.md` §12.
+(ALAN-1 Day 12). The campaign composer UI remains the Phase C UI pass and is
+still open.
+**Day 13 complete** (2026-11-18/19) — M6 Arabic staff mode: RTL shell,
+bilingual clause captions and Arabic intents; gate passed (ALAN-1 Day 13).
+English remains the default; the loaded pack has no Arabic clause title, so the
+UI shows the explicit “Arabic title not in pack” marker rather than a
+translation. The campaign composer UI and the Phase B UI pass remain open.
+**Day 14 next** (Composio per-person Gmail + Calendar: connect/revoke UI,
+connector health tile, inbox card). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -178,6 +183,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 12 is complete. Start Day 13 from `PLAN.md` §12 (Arabic staff mode: RTL,
-bilingual clause captions, Arabic intents). `/alan-kickoff` remains the
-historical Day 1 entry point; it is not re-run.
+Day 13 is complete. Start Day 14 from `PLAN.md` §12 (Composio per-person Gmail
++ Calendar: connect/revoke UI, connector health tile, inbox card).
+`/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.
