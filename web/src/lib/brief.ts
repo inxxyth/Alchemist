@@ -6,6 +6,7 @@
 // stale, empty, missing-line and refusal cases without a browser.
 
 import type { AnswerBlock, EvidencePill } from "./chat";
+import { translate, type Locale } from "./branding";
 
 /** The schedule the payload advertises; the card labels it exactly. */
 export const BRIEF_TIME_LABEL = "06:30 GST";
@@ -118,24 +119,31 @@ export function briefIsNotYet(brief: MorningBrief | null | undefined): boolean {
 /** The honest sentence for the empty state; never a zero. */
 export function briefEmptyText(
   brief: MorningBrief | null | undefined,
+  locale: Locale = "en",
 ): string {
-  if (briefIsNotYet(brief)) return brief?.detail || BRIEF_EMPTY_TEXT;
+  if (briefIsNotYet(brief)) {
+    return brief?.detail || translate(locale, "briefEmptyText");
+  }
   if (briefLines(brief).length === 0 && !briefIsRefused(brief)) {
-    return BRIEF_NO_ROWS_TEXT;
+    return translate(locale, "briefNoRows");
   }
   return "";
 }
 
 export function briefRefusalText(
   brief: MorningBrief | null | undefined,
+  locale: Locale = "en",
 ): string {
   const reason = brief?.detail || brief?.refusal_reason
-    || "no readable source for this brief.";
-  return `${BRIEF_REFUSED_PREFIX}${reason}`;
+    || translate(locale, "briefNoReason");
+  return `${translate(locale, "briefRefusedPrefix")}${reason}`;
 }
 
-export function briefUnavailableText(item: BriefUnavailable): string {
-  return `${BRIEF_UNREADABLE_PREFIX}${item.source}.`;
+export function briefUnavailableText(
+  item: BriefUnavailable,
+  locale: Locale = "en",
+): string {
+  return `${translate(locale, "briefUnreadablePrefix")}${item.source}.`;
 }
 
 // ---------------------------------------------------------------------------

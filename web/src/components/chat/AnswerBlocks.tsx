@@ -2,10 +2,12 @@
 // data, never as prose. The server decides the block kind and supplies every
 // value; this component only chooses the layout. A block never renders a value
 // the payload did not carry — a missing path count shows nothing at all rather
-// than a zero.
+// than a zero. Generic captions are localized; clause text and schema hops are
+// source facts and are never translated.
 
 import type { AnswerBlock, ChatMessage } from "../../lib/chat";
 import { blocksOf, formatAsOf, shortHash } from "../../lib/chat";
+import { useLocale } from "../LocaleProvider";
 
 /** The graph walk, in order. A different shape renders as it arrived. */
 const GRAPH_HOPS = ["Student", "RiskFlag", "Standard", "Policy"];
@@ -17,9 +19,10 @@ function hopsOf(block: AnswerBlock): string[] {
 }
 
 function Meta({ block }: { block: AnswerBlock }) {
+  const { t } = useLocale();
   const parts: string[] = [];
   if (block.source) parts.push(block.source);
-  if (block.as_of) parts.push(`as of ${formatAsOf(block.as_of)}`);
+  if (block.as_of) parts.push(t("asOf", { as_of: formatAsOf(block.as_of) }));
   if (parts.length === 0) return null;
   return <span className="alan-block-meta">{parts.join(" · ")}</span>;
 }
@@ -38,13 +41,14 @@ function MetricBlock({ block }: { block: AnswerBlock }) {
 }
 
 function TableBlock({ block }: { block: AnswerBlock }) {
+  const { t } = useLocale();
   const columns = block.columns ?? [];
   const rows = block.rows ?? [];
   return (
     <div className="alan-block alan-block-table" data-testid="alan-block-table">
       <div className="alan-block-table-wrap">
         <table>
-          <caption>{block.title ?? "Table"}</caption>
+          <caption>{block.title ?? t("tableCaption")}</caption>
           <thead>
             <tr>
               {columns.map((column, index) => (
@@ -78,14 +82,17 @@ function TableBlock({ block }: { block: AnswerBlock }) {
 }
 
 function ClauseBlock({ block }: { block: AnswerBlock }) {
-  const label = block.clause_number ?? block.clause_id;
+  const { t } = useLocale();
+  const label = block.clause_number ?? block.clause_id ?? "—";
   return (
     <div className="alan-block alan-block-clause" data-testid="alan-block-clause">
-      <span className="alan-block-clause-heading">Clause {label}</span>
+      <span className="alan-block-clause-heading">
+        {t("clauseLabel", { clause: label })}
+      </span>
       {block.title ? <span className="alan-block-clause-title">{block.title}</span> : null}
       <span className="alan-block-meta">
         {[block.clause_id, block.policy_pack_version
-          ? `pack ${shortHash(block.policy_pack_version)}`
+          ? t("packPrefixShort", { pack: shortHash(block.policy_pack_version) })
           : ""].filter(Boolean).join(" · ")}
       </span>
     </div>
@@ -93,10 +100,11 @@ function ClauseBlock({ block }: { block: AnswerBlock }) {
 }
 
 function GraphBlock({ block }: { block: AnswerBlock }) {
+  const { t } = useLocale();
   const hops = hopsOf(block);
   return (
     <div className="alan-block alan-block-graph" data-testid="alan-block-graph">
-      <ol className="alan-block-path" aria-label="Evidence path">
+      <ol className="alan-block-path" aria-label={t("evidencePath")}>
         {hops.map((hop, index) => (
           <li key={`${hop}-${index}`} className="alan-block-hop">
             {hop}
@@ -105,7 +113,7 @@ function GraphBlock({ block }: { block: AnswerBlock }) {
       </ol>
       {typeof block.path_count === "number" ? (
         <span className="alan-block-meta">
-          {block.path_count} path{block.path_count === 1 ? "" : "s"}
+          {t("pathCount", { count: block.path_count })}
           {block.risk_type ? ` · ${block.risk_type}` : ""}
         </span>
       ) : null}

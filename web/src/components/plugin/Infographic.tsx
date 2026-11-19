@@ -34,10 +34,11 @@ export function Sparkline({
   label,
   width = 220,
   height = 48,
-}: ChartProps & { width?: number; height?: number }) {
+  rtl = false,
+}: ChartProps & { width?: number; height?: number; rtl?: boolean }) {
   const w = safeSize(width);
   const h = safeSize(height);
-  const path = sparklinePath(values, w, h);
+  const path = sparklinePath(values, w, h, rtl);
   if (!path) return <NoData label={label} />;
   return (
     <svg
@@ -62,10 +63,17 @@ export function BarChart({
   width = 260,
   height = 96,
   gap = 6,
-}: ChartProps & { labels?: string[]; width?: number; height?: number; gap?: number }) {
+  rtl = false,
+}: ChartProps & {
+  labels?: string[];
+  width?: number;
+  height?: number;
+  gap?: number;
+  rtl?: boolean;
+}) {
   const w = safeSize(width);
   const h = safeSize(height);
-  const bars = barLayout(values, w, h, gap);
+  const bars = barLayout(values, w, h, gap, rtl);
   if (bars.length === 0) return <NoData label={label} />;
   return (
     <figure className="alan-figure">

@@ -4,6 +4,9 @@
 // hash. The active row is the one the next render will use; when there is no
 // active row the shipped markdown is in force. Nothing here uploads, activates
 // or sends by itself — the page calls the typed client.
+// English is the default; Arabic copy comes from `lib/branding.ts`.
+
+import { translate, type Locale } from "./branding";
 
 export interface TemplateRow {
   template_id: number;
@@ -36,7 +39,21 @@ export const TEMPLATE_EMPTY =
 export const TEMPLATE_UNAVAILABLE =
   "The template registry is unavailable. Nothing was changed.";
 
-export function templateKindLabel(kind: string): string {
+export function templateKindLabel(kind: string, locale: Locale = "en"): string {
+  if (locale === "ar") {
+    switch (kind.toUpperCase()) {
+      case "DOCX":
+        return "مستند DOCX";
+      case "XLSX":
+        return "مصنف XLSX";
+      case "PPTX":
+        return "عرض PPTX";
+      case "PDF":
+        return "PDF";
+      default:
+        return kind;
+    }
+  }
   switch (kind.toUpperCase()) {
     case "DOCX":
       return "DOCX document";
@@ -115,29 +132,53 @@ export function templateActive(
   );
 }
 
-export function templateSourceText(active: TemplateRow | null): string {
-  return active ? `School template v${active.version}` : "Shipped template";
+export function templateSourceText(
+  active: TemplateRow | null,
+  locale: Locale = "en",
+): string {
+  if (active) {
+    return locale === "ar"
+      ? translate("ar", "templateSourceSchool", { version: active.version })
+      : `School template v${active.version}`;
+  }
+  return locale === "ar"
+    ? translate("ar", "templateShipped")
+    : "Shipped template";
 }
 
 export function templateSpecHash(active: TemplateRow | null): string {
   return active?.spec_hash ? `${active.spec_hash.slice(0, 12)}…` : "—";
 }
 
-export function templateSampleText(row: TemplateRow): string {
-  if (!row.sample_filename) return "No sample";
+export function templateSampleText(
+  row: TemplateRow,
+  locale: Locale = "en",
+): string {
+  if (!row.sample_filename) {
+    return locale === "ar"
+      ? translate("ar", "templateNoSample")
+      : "No sample";
+  }
   const digest = row.sample_sha256
     ? ` · ${row.sample_sha256.slice(0, 8)}…`
     : "";
   return `${row.sample_filename}${digest}`;
 }
 
-export function templateSpecFirstLine(row: TemplateRow): string {
+export function templateSpecFirstLine(
+  row: TemplateRow,
+  locale: Locale = "en",
+): string {
   const line =
     (row.spec_markdown ?? "")
       .split(/\r?\n/)
       .map((item) => item.trim())
       .find((item) => item.length > 0) ?? "";
-  if (!line) return "No spec text";
+  if (!line) {
+    return locale === "ar"
+      ? translate("ar", "templateNoSpec")
+      : "No spec text";
+  }
   return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
 }
 

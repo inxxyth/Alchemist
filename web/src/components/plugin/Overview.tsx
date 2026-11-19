@@ -3,7 +3,8 @@
 // Every number comes from `GET /api/v1/chat/overview`, which computes it from
 // rows (`agent_runs`, `approval_actions`, `chat_artifacts`, `roi_events`).
 // Zero is rendered as zero: there is no placeholder and no invented count.
-// Every panel carries the API's as-of label.
+// Every panel carries the API's as-of label. Static copy is localized; server
+// facts (workflow names, sources, counts) are never translated.
 
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -21,19 +22,28 @@ import {
   briefUnavailable,
   briefUnavailableText,
 } from "../../lib/brief";
-import {
-  ALAN_GREETING,
-  ALAN_GUARDRAIL,
-  ALAN_NOTHING_STAGED,
-  ALAN_NOTHING_STAGED_DETAIL,
-  ALAN_TILES,
-} from "../../lib/plugin";
+import type { MessageKey } from "../../lib/branding";
 import { useAsync } from "../../lib/useAsync";
+import { useLocale } from "../LocaleProvider";
 import { ErrorState, Loading, StatTile } from "../Ui";
 import { BarChart, Donut, Sparkline } from "./Infographic";
 import { DataHealthCard, WelfareCard } from "./WelfareCards";
 import { AttendanceOutreachCard, FamilyShieldCard } from "./OutreachCards";
 import { GradingModerationCard, PortalCosignCard } from "./ModerationCards";
+
+const TILE_LABELS: MessageKey[] = [
+  "tileWorkToday",
+  "tileNeedsYou",
+  "tileFiles",
+  "tileHoursReturned",
+];
+
+const TILE_DETAILS: MessageKey[] = [
+  "tileWorkTodayDetail",
+  "tileNeedsYouDetail",
+  "tileFilesDetail",
+  "tileHoursReturnedDetail",
+];
 
 function tileValues(data: ChatOverview): string[] {
   return [
@@ -44,20 +54,12 @@ function tileValues(data: ChatOverview): string[] {
   ];
 }
 
-function tileDetails(data: ChatOverview): string[] {
-  return [
-    data.tiles.work_today.detail ?? "agent runs since 00:00 GST",
-    data.tiles.needs_you.detail ?? "actions pending human approval",
-    data.tiles.files.detail ?? "artifacts in the school workspace",
-    data.tiles.hours_returned.detail ?? "from the ROI ledger",
-  ];
-}
-
 export function Overview() {
+  const { dir, locale, t } = useLocale();
   const [nonce, setNonce] = useState(0);
   const state = useAsync(() => api.chatOverview(), [nonce]);
 
-  if (state.loading) return <Loading label="Loading the overview…" />;
+  if (state.loading) return <Loading label={t("loadingOverview")} />;
   if (state.error) {
     return (
       <ErrorState
@@ -70,13 +72,12 @@ export function Overview() {
   if (!data) {
     return (
       <section className="alan-overview" data-testid="alan-overview">
-        <p className="muted">The overview returned no data.</p>
+        <p className="muted">{t("noOverviewData")}</p>
       </section>
     );
   }
 
   const values = tileValues(data);
-  const details = tileDetails(data);
   const week = data.week.map((day) => day.count);
   const workflows = data.workflows.map((row) => row.count);
   const workflowLabels = data.workflows.map((row) => row.workflow);
@@ -91,79 +92,87 @@ export function Overview() {
   const briefMissing = briefUnavailable(brief);
   const briefRefused = briefIsRefused(brief);
   const briefStale = !briefIsNotYet(brief) && briefIsStale(brief, Date.now());
+  const rtl = dir === "rtl";
 
   return (
     <section
       className="alan-overview"
       data-testid="alan-overview"
-      aria-label="Alan overview"
+      aria-label={t("overviewAria")}
     >
       <div className="alan-overview-head">
-        <p className="alan-greeting">{ALAN_GREETING}</p>
+        <p className="alan-greeting">{t("greeting")}</p>
         <p className="muted">
-          As of {formatAsOf(data.as_of)} · computed from live rows
+          {t("overviewAsOf", { as_of: formatAsOf(data.as_of) })}
           {data.policy_pack_version
-            ? ` · pack ${shortHash(data.policy_pack_version)}`
+            ? ` · ${t("packLabel", { pack: shortHash(data.policy_pack_version) })}`
             : ""}
         </p>
       </div>
 
       <div className="stat-grid">
-        {ALAN_TILES.map((tile, index) => (
+        {TILE_LABELS.map((labelKey, index) => (
           <StatTile
-            key={tile.label}
-            label={tile.label}
+            key={labelKey}
+            label={t(labelKey)}
             value={values[index]}
-            detail={details[index]}
+            detail={t(TILE_DETAILS[index])}
           />
         ))}
       </div>
 
       <div className="grid-2">
         <article className="card alan-card">
-          <h2>Work done (7-day)</h2>
-          <Sparkline values={week} label="Agent runs over the last seven days" />
+          <h2>{t("workDone7d")}</h2>
+          <Sparkline
+            values={week}
+            label={t("workDone7dAria")}
+            rtl={rtl}
+          />
           <p className="muted">
-            {week.reduce((sum, count) => sum + count, 0)} run(s) across the last
-            seven days, {data.timezone}.
+            {t("runsLastSeven", {
+              count: week.reduce((sum, count) => sum + count, 0),
+              timezone: data.timezone,
+            })}
           </p>
         </article>
 
         <article className="card alan-card">
-          <h2>Workflows today</h2>
+          <h2>{t("workflowsToday")}</h2>
           <BarChart
             values={workflows}
             labels={workflowLabels}
-            label="Agent runs by workflow today"
+            label={t("workflowsTodayAria")}
+            rtl={rtl}
           />
           <p className="muted">
             {workflows.length === 0
-              ? "No agent runs yet today."
+              ? t("noRunsToday")
               : workflowLabels.join(" · ")}
           </p>
         </article>
 
         <article className="card alan-card">
-          <h2>Approval outcomes</h2>
-          <Donut values={approvalSeries} label="Approval outcomes" />
+          <h2>{t("approvalOutcomes")}</h2>
+          <Donut values={approvalSeries} label={t("approvalOutcomesAria")} />
           <ul className="alan-legend">
             <li>
               <span className="alan-dot alan-dot-good" aria-hidden="true" />
-              Approved {data.approvals.approved}
+              {t("approved", { count: data.approvals.approved })}
             </li>
             <li>
               <span className="alan-dot alan-dot-critical" aria-hidden="true" />
-              Rejected {data.approvals.rejected}
+              {t("rejected", { count: data.approvals.rejected })}
             </li>
             <li>
               <span className="alan-dot alan-dot-warning" aria-hidden="true" />
-              Pending {data.approvals.pending}
+              {t("pending", { count: data.approvals.pending })}
             </li>
           </ul>
           <p className="muted">
             {data.approvals.total === 0
-              ? "No approval decisions recorded yet."
-              : `${data.approvals.total} decision(s), all time.`}
+              ? t("noDecisions")
+              : t("decisionsAllTime", { count: data.approvals.total })}
           </p>
         </article>
 
@@ -173,25 +182,27 @@ export function Overview() {
           aria-labelledby="alan-brief-title"
         >
           <div className="alan-brief-head">
-            <h2 id="alan-brief-title">Morning brief · {BRIEF_TIME_LABEL}</h2>
+            <h2 id="alan-brief-title">
+              {t("morningBrief", { time: BRIEF_TIME_LABEL })}
+            </h2>
             {briefStale ? (
-              <span className="badge badge-warning">Stale</span>
+              <span className="badge badge-warning">{t("stale")}</span>
             ) : null}
           </div>
 
           {briefIsNotYet(brief) ? null : (
             <p className="muted">
-              As of {formatAsOf(briefAsOf(brief))}
+              {t("asOfCapital", { as_of: formatAsOf(briefAsOf(brief)) })}
               {brief.brief_date ? ` · ${brief.brief_date}` : ""}
             </p>
           )}
 
           {briefRefused ? (
-            <p>{briefRefusalText(brief)}</p>
+            <p>{briefRefusalText(brief, locale)}</p>
           ) : briefLineItems.length === 0 ? (
-            <p>{briefEmptyText(brief)}</p>
+            <p>{briefEmptyText(brief, locale)}</p>
           ) : (
-            <ul className="alan-brief-lines" aria-label="Counted lines">
+            <ul className="alan-brief-lines" aria-label={t("countedLines")}>
               {briefLineItems.map((line) => (
                 <li
                   key={line.key}
@@ -204,7 +215,9 @@ export function Overview() {
                   </span>
                   <span className="alan-brief-line-source">
                     {line.source}
-                    {line.as_of ? ` · as of ${formatAsOf(line.as_of)}` : ""}
+                    {line.as_of
+                      ? ` · ${t("asOf", { as_of: formatAsOf(line.as_of) })}`
+                      : ""}
                   </span>
                 </li>
               ))}
@@ -213,11 +226,11 @@ export function Overview() {
 
           {briefMissing.map((item) => (
             <p className="muted" key={item.key}>
-              {briefUnavailableText(item)}
+              {briefUnavailableText(item, locale)}
             </p>
           ))}
 
-          <p className="muted">{ALAN_GUARDRAIL}</p>
+          <p className="muted">{t("alanGuardrail")}</p>
         </article>
 
         <WelfareCard />
@@ -229,17 +242,21 @@ export function Overview() {
       </div>
 
       <article className="card alan-card alan-approvals">
-        <h2>Needs you</h2>
+        <h2>{t("needsYou")}</h2>
         <p>
-          <strong>{pending === 0 ? ALAN_NOTHING_STAGED : `${pending} waiting`}</strong>
+          <strong>
+            {pending === 0
+              ? t("nothingStaged")
+              : t("waiting", { count: pending })}
+          </strong>
         </p>
         <p className="muted">
           {pending === 0
-            ? ALAN_NOTHING_STAGED_DETAIL
-            : "A named human approves or rejects every external action. Alan cannot approve or execute anything."}
+            ? t("nothingStagedDetail")
+            : t("approvalsBody")}
         </p>
         <Link className="btn btn-ghost" to="/approvals">
-          Open approvals
+          {t("openApprovals")}
         </Link>
       </article>
     </section>

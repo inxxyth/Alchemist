@@ -6,6 +6,7 @@
 // pins the reducer so reconnect/replay is testable without a browser.
 
 import type { MorningBrief } from "./brief";
+import { translate, type Locale } from "./branding";
 
 export type ChatRole = "user" | "assistant" | "system" | "tool";
 
@@ -266,49 +267,85 @@ export function parseSseBuffer(buffer: string): {
 // Evidence formatting
 // ---------------------------------------------------------------------------
 
-function countLabel(count: number | undefined): string {
+function countLabel(count: number | undefined, locale: Locale = "en"): string {
   if (typeof count !== "number" || !Number.isFinite(count)) return "";
+  if (locale === "ar") return translate("ar", "pillRosterCount", { count });
   return `${count} row${count === 1 ? "" : "s"}`;
 }
 
-export function pillLabel(pill: EvidencePill): string {
+export function pillLabel(pill: EvidencePill, locale: Locale = "en"): string {
+  const arabic = locale === "ar";
   switch (pill.kind) {
     case "roster": {
       const where =
-        typeof pill.grade_level === "number" ? `Grade ${pill.grade_level}` : "Roster";
-      return `${where} · ${countLabel(pill.row_count) || "count"}`;
+        typeof pill.grade_level === "number"
+          ? arabic
+            ? translate("ar", "pillRosterGrade", { grade: pill.grade_level })
+            : `Grade ${pill.grade_level}`
+          : arabic
+            ? translate("ar", "pillRoster")
+            : "Roster";
+      return `${where} · ${countLabel(pill.row_count, locale) || (arabic ? translate("ar", "pillDefault") : "count")}`;
     }
     case "policy": {
-      const clause = pill.clause_number ?? pill.clause_id ?? "clause";
-      return `Clause ${clause}`;
+      const clause = pill.clause_number ?? pill.clause_id ?? (arabic ? "—" : "clause");
+      return arabic
+        ? translate("ar", "pillPolicy", { clause })
+        : `Clause ${clause}`;
     }
     case "attendance": {
-      const days =
-        typeof pill.effective_days === "number"
-          ? `${pill.effective_days} effective day${pill.effective_days === 1 ? "" : "s"}`
-          : "attendance";
-      return `Attendance · ${days}`;
+      if (typeof pill.effective_days === "number") {
+        return arabic
+          ? translate("ar", "pillAttendanceDays", { count: pill.effective_days })
+          : `Attendance · ${pill.effective_days} effective day${pill.effective_days === 1 ? "" : "s"}`;
+      }
+      return arabic
+        ? translate("ar", "pillAttendance")
+        : "Attendance";
     }
     case "graph":
-      return "Graph path";
+      return arabic ? translate("ar", "pillGraph") : "Graph path";
     case "refusal":
-      return `Refusal · ${pill.code ?? "NO_EVIDENCE"}`;
+      return arabic
+        ? translate("ar", "pillRefusal", { code: pill.code ?? "NO_EVIDENCE" })
+        : `Refusal · ${pill.code ?? "NO_EVIDENCE"}`;
     case "cancelled":
-      return "Stopped";
+      return arabic ? translate("ar", "pillStopped") : "Stopped";
     default:
-      return pill.kind || "Evidence";
+      return pill.kind || (arabic ? translate("ar", "pillDefault") : "Evidence");
   }
 }
 
-export function pillDetail(pill: EvidencePill): string {
+export function pillDetail(pill: EvidencePill, locale: Locale = "en"): string {
+  const arabic = locale === "ar";
   const parts: string[] = [];
   if (pill.source) parts.push(pill.source);
   if (pill.clause_id && pill.clause_id !== pill.clause_number) parts.push(pill.clause_id);
   if (pill.policy_title) parts.push(pill.policy_title);
   if (pill.graph_path) parts.push(pill.graph_path);
-  if (pill.as_of) parts.push(`as of ${formatAsOf(pill.as_of)}`);
-  if (pill.query_hash) parts.push(`hash ${pill.query_hash}`);
-  if (pill.policy_pack_version) parts.push(`pack ${shortHash(pill.policy_pack_version)}`);
+  if (pill.as_of) {
+    const asOf = formatAsOf(pill.as_of);
+    parts.push(
+      arabic
+        ? translate("ar", "asOf", { as_of: asOf })
+        : `as of ${asOf}`,
+    );
+  }
+  if (pill.query_hash) {
+    parts.push(
+      arabic
+        ? translate("ar", "hashPrefix", { hash: pill.query_hash })
+        : `hash ${pill.query_hash}`,
+    );
+  }
+  if (pill.policy_pack_version) {
+    const pack = shortHash(pill.policy_pack_version);
+    parts.push(
+      arabic
+        ? translate("ar", "packPrefixShort", { pack })
+        : `pack ${pack}`,
+    );
+  }
   return parts.join(" · ");
 }
 

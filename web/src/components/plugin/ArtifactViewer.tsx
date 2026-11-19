@@ -9,7 +9,6 @@ import { useState } from "react";
 import { api, apiUrl } from "../../api/client";
 import { formatAsOf } from "../../lib/chat";
 import {
-  ARTIFACT_EMPTY,
   artifactAvailabilityText,
   artifactCitations,
   artifactCountLabel,
@@ -20,9 +19,11 @@ import {
   type ArtifactSummary,
 } from "../../lib/artifact";
 import { useAsync } from "../../lib/useAsync";
+import { useLocale } from "../LocaleProvider";
 import { EmptyState, ErrorState, Loading } from "../Ui";
 
 function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
+  const { locale, t } = useLocale();
   const citations = artifactCitations(artifact);
   return (
     <article
@@ -35,8 +36,8 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         <span className="badge badge-neutral">{artifact.kind}</span>
       </div>
       <p className="muted" data-testid="alan-artifact-counts">
-        {artifactCountLabel(artifact)} · {formatBytes(artifact.bytes)} ·{" "}
-        {artifact.available ? "Ready" : "File missing"}
+        {artifactCountLabel(artifact, locale)} · {formatBytes(artifact.bytes)} ·{" "}
+        {artifact.available ? t("artifactReady") : t("artifactMissing")}
       </p>
 
       <dl className="alan-artifact-meta">
@@ -47,24 +48,24 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
           </dd>
         </div>
         <div>
-          <dt>Spec hash</dt>
+          <dt>{t("artifactSpecHash")}</dt>
           <dd>
             <code>{shortSha(artifact.spec_hash)}</code>
           </dd>
         </div>
         <div>
-          <dt>As of</dt>
+          <dt>{t("asOfLabel")}</dt>
           <dd>{artifact.as_of ? formatAsOf(artifact.as_of) : "—"}</dd>
         </div>
         <div>
-          <dt>Run</dt>
+          <dt>{t("artifactRun")}</dt>
           <dd>{artifact.run_id ?? "—"}</dd>
         </div>
       </dl>
 
-      <h3>Citations</h3>
+      <h3>{t("artifactCitations")}</h3>
       {citations.length > 0 ? (
-        <ul className="alan-artifact-citations" aria-label="Artifact citations">
+        <ul className="alan-artifact-citations" aria-label={t("artifactCitations")}>
           {citations.map((citation, index) => (
             <li key={`${citation}-${index}`} data-testid="alan-artifact-citation">
               {citation}
@@ -72,14 +73,14 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">No citation was recorded for this file.</p>
+        <p className="muted">{t("artifactNoCitation")}</p>
       )}
 
-      <p className="muted">{artifactSafetyText(artifact)}</p>
+      <p className="muted">{artifactSafetyText(artifact, locale)}</p>
       {artifact.footer ? (
         <p className="muted alan-artifact-footer">{artifact.footer}</p>
       ) : null}
-      <p className="muted">{artifactAvailabilityText(artifact)}</p>
+      <p className="muted">{artifactAvailabilityText(artifact, locale)}</p>
 
       <a
         className="btn btn-ghost"
@@ -87,13 +88,14 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         download
         data-testid="alan-artifact-download"
       >
-        Open / download
+        {t("artifactOpen")}
       </a>
     </article>
   );
 }
 
 export function ArtifactViewer() {
+  const { locale, t } = useLocale();
   const [nonce, setNonce] = useState(0);
   const state = useAsync(() => api.chatArtifacts(), [nonce]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -105,24 +107,21 @@ export function ArtifactViewer() {
     <section
       className="alan-artifact"
       data-testid="alan-artifact"
-      aria-label="Artifact viewer"
+      aria-label={t("artifactViewerAria")}
     >
       <div className="alan-artifact-header">
-        <p className="muted">
-          Counts are a reopen of the file, not a stored guess. Every download is
-          by artifact id and scoped to your school.
-        </p>
+        <p className="muted">{t("artifactHeaderNote")}</p>
         <button
           type="button"
           className="btn btn-ghost"
           onClick={() => setNonce((value) => value + 1)}
         >
-          Refresh
+          {t("refresh")}
         </button>
       </div>
 
       {state.loading ? (
-        <Loading label="Loading artifacts…" />
+        <Loading label={t("loadingArtifacts")} />
       ) : state.error ? (
         <ErrorState
           error={state.error}
@@ -130,12 +129,12 @@ export function ArtifactViewer() {
         />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={ARTIFACT_EMPTY}
-          detail="Nothing is staged and nothing is sent."
+          title={t("artifactEmpty")}
+          detail={t("artifactEmptyDetail")}
         />
       ) : (
         <div className="alan-artifact-grid">
-          <nav className="card alan-card" aria-label="Artifact list">
+          <nav className="card alan-card" aria-label={t("artifactListAria")}>
             <ul className="alan-artifact-list">
               {rows.map((row) => (
                 <li key={row.artifact_id}>
@@ -150,7 +149,7 @@ export function ArtifactViewer() {
                   >
                     <strong>{row.filename}</strong>
                     <span className="muted">
-                      {row.kind} · {artifactCountLabel(row)} ·{" "}
+                      {row.kind} · {artifactCountLabel(row, locale)} ·{" "}
                       {formatBytes(row.bytes)}
                     </span>
                   </button>

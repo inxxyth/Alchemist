@@ -1,6 +1,9 @@
 // Pure helpers for the Day 6 cards: the family anti-fatigue shield and the
 // attendance outreach counts. The cards show what the API computed; a malformed
-// row is dropped rather than rendered with a guessed number.
+// row is dropped rather than rendered with a guessed number. English is the
+// default; Arabic copy comes from `lib/branding.ts`.
+
+import { translate, type Locale } from "./branding";
 
 export interface FamilyDigest {
   family_id: string;
@@ -73,15 +76,27 @@ export function familyDigests(
   });
 }
 
-export function reductionText(counts: ShieldCounts | null | undefined): string {
-  if (!counts || !counts.raw_alerts) return SHIELD_EMPTY;
+export function reductionText(
+  counts: ShieldCounts | null | undefined,
+  locale: Locale = "en",
+): string {
+  if (!counts || !counts.raw_alerts) {
+    return locale === "ar" ? translate("ar", "shieldEmpty") : SHIELD_EMPTY;
+  }
   const pct = Math.round((counts.reduction_ratio ?? 0) * 100);
+  if (locale === "ar") {
+    return [
+      translate("ar", "rawAlerts", { count: counts.raw_alerts }),
+      translate("ar", "digestsLabel", { count: counts.digests }),
+      translate("ar", "fewerPercent", { pct }),
+    ].join(" → ");
+  }
   const alerts = `${counts.raw_alerts} raw alert${counts.raw_alerts === 1 ? "" : "s"}`;
   const digest = `${counts.digests} digest${counts.digests === 1 ? "" : "s"}`;
   return `${alerts} → ${digest} (${pct}% fewer)`;
 }
 
-export function curfewText(item: FamilyDigest): string {
+export function curfewText(item: FamilyDigest, locale: Locale = "en"): string {
   if (item.allowed_now === false) {
     const release = item.release_at_utc
       ? new Date(item.release_at_utc)
@@ -92,25 +107,56 @@ export function curfewText(item: FamilyDigest): string {
         minute: "2-digit",
         timeZone: "Asia/Dubai",
       }).format(release);
-      return `Held by curfew until ${time} GST`;
+      return locale === "ar"
+        ? translate("ar", "curfewUntil", { time })
+        : `Held by curfew until ${time} GST`;
     }
-    return "Held by curfew until 07:00 GST";
+    return locale === "ar"
+      ? translate("ar", "curfewDefault")
+      : "Held by curfew until 07:00 GST";
   }
-  return "Within the sending window";
+  return locale === "ar"
+    ? translate("ar", "withinWindow")
+    : "Within the sending window";
 }
 
-export function redactionText(item: FamilyDigest): string {
+export function redactionText(item: FamilyDigest, locale: Locale = "en"): string {
   const count = typeof item.redaction_count === "number"
     ? item.redaction_count
     : 0;
-  if (count === 0) return "No redaction needed";
+  if (count === 0) {
+    return locale === "ar" ? translate("ar", "noRedaction") : "No redaction needed";
+  }
   const types = (item.redacted_types ?? []).join(", ");
+  if (locale === "ar") {
+    return translate("ar", "redactions", {
+      count,
+      types: types ? `: ${types}` : "",
+    });
+  }
   return `${count} redaction${count === 1 ? "" : "s"}${types ? `: ${types}` : ""}`;
 }
 
-export function outreachText(summary: OutreachSummary | null | undefined): string {
+export function outreachText(
+  summary: OutreachSummary | null | undefined,
+  locale: Locale = "en",
+): string {
   if (!summary) return "";
-  if (!summary.count) return OUTREACH_EMPTY;
+  if (!summary.count) {
+    return locale === "ar" ? translate("ar", "outreachEmpty") : OUTREACH_EMPTY;
+  }
+  if (locale === "ar") {
+    return translate("ar", "outreachSummary", {
+      count: summary.count,
+      eligible: summary.eligible,
+      suppressed: summary.suppressed_welfare
+        ? translate("ar", "outreachSuppressed", { count: summary.suppressed_welfare })
+        : "",
+      duplicate: summary.duplicate_or_cooldown
+        ? translate("ar", "outreachDuplicate", { count: summary.duplicate_or_cooldown })
+        : "",
+    });
+  }
   const parts = [
     `${summary.count} issue${summary.count === 1 ? "" : "s"}`,
     `${summary.eligible} eligible`,

@@ -9,8 +9,6 @@ import { api } from "../../api/client";
 import { formatAsOf, shortHash } from "../../lib/chat";
 import { useAsync } from "../../lib/useAsync";
 import {
-  WELFARE_CANCELLED,
-  WELFARE_UNCITED,
   healthBlockerText,
   healthBlockers,
   healthSectionText,
@@ -25,16 +23,18 @@ import {
   type DataHealth,
   type WelfareScan,
 } from "../../lib/welfare";
+import { useLocale } from "../LocaleProvider";
 
 function WelfareBody({ scan }: { scan: WelfareScan | null }) {
+  const { locale, t } = useLocale();
   const cases = welfareCases(scan);
   if (cases.length === 0) {
-    return <p className="muted">{welfareSummary(scan)}</p>;
+    return <p className="muted">{welfareSummary(scan, locale)}</p>;
   }
   return (
     <>
-      <p className="muted">{welfareSummary(scan)}</p>
-      <ul className="alan-case-list" aria-label="Welfare convergence cases">
+      <p className="muted">{welfareSummary(scan, locale)}</p>
+      <ul className="alan-case-list" aria-label={t("welfareCasesAria")}>
         {cases.map((item) => {
           const cited = isCited(item);
           return (
@@ -45,46 +45,47 @@ function WelfareBody({ scan }: { scan: WelfareScan | null }) {
             >
               <div className="alan-case-head">
                 <span className="alan-case-title">
-                  {item.student_name || `Student ${item.student_id}`} · Grade{" "}
-                  {item.grade_level}
+                  {item.student_name || t("studentLabel", { id: item.student_id })}
+                  {" · "}
+                  {t("gradeShort", { grade: item.grade_level })}
                 </span>
                 <span
                   className={`badge ${cited ? "badge-critical" : "badge-warning"}`}
                 >
-                  {cited ? WELFARE_CANCELLED : "Uncited"}
+                  {cited ? t("welfareCancelled") : t("uncited")}
                 </span>
               </div>
               <span className="alan-case-detail">
-                {welfareSignalText(item.signals)}
+                {welfareSignalText(item.signals, locale)}
               </span>
               {cited ? (
                 <span className="alan-case-meta">
-                  {welfareClauseText(item.policy)}
+                  {welfareClauseText(item.policy, locale)}
                   {item.policy?.policy_pack_version
-                    ? ` · pack ${shortHash(item.policy.policy_pack_version)}`
+                    ? ` · ${t("packLabel", {
+                        pack: shortHash(item.policy.policy_pack_version),
+                      })}`
                     : ""}
                 </span>
               ) : (
-                <span className="alan-case-meta">{WELFARE_UNCITED}</span>
+                <span className="alan-case-meta">{t("welfareUncited")}</span>
               )}
               {item.as_of ? (
                 <span className="alan-case-meta">
-                  as of {formatAsOf(item.as_of)}
+                  {t("asOf", { as_of: formatAsOf(item.as_of) })}
                 </span>
               ) : null}
             </li>
           );
         })}
       </ul>
-      <p className="muted">
-        A case proposes an intervention; nothing is staged, sent or approved
-        here.
-      </p>
+      <p className="muted">{t("welfareAction")}</p>
     </>
   );
 }
 
 export function WelfareCard() {
+  const { t } = useLocale();
   const state = useAsync(() => api.welfareCases(), []);
   return (
     <article
@@ -92,11 +93,11 @@ export function WelfareCard() {
       data-testid="alan-welfare"
       aria-labelledby="alan-welfare-title"
     >
-      <h2 id="alan-welfare-title">Welfare convergence · last 14 days</h2>
+      <h2 id="alan-welfare-title">{t("welfareTitle")}</h2>
       {state.loading ? (
-        <p className="muted">Loading the welfare scan…</p>
+        <p className="muted">{t("welfareLoading")}</p>
       ) : state.error ? (
-        <p className="muted">The welfare scan is unavailable.</p>
+        <p className="muted">{t("welfareUnavailable")}</p>
       ) : (
         <WelfareBody scan={state.data} />
       )}
@@ -105,13 +106,14 @@ export function WelfareCard() {
 }
 
 function DataHealthBody({ health }: { health: DataHealth | null }) {
+  const { locale, t } = useLocale();
   const blockers = healthBlockers(health);
   const sections = healthSections(health);
   return (
     <>
-      <p className="muted">{healthSummary(health)}</p>
+      <p className="muted">{healthSummary(health, locale)}</p>
       {blockers.length > 0 ? (
-        <ul className="alan-case-list" aria-label="Data health blockers">
+        <ul className="alan-case-list" aria-label={t("dataHealthBlockersAria")}>
           {blockers.map((blocker, index) => (
             <li
               key={`${blocker.reason_code}-${blocker.grade_level ?? index}`}
@@ -119,34 +121,37 @@ function DataHealthBody({ health }: { health: DataHealth | null }) {
               data-testid="alan-data-health-blocker"
             >
               <span className="alan-case-detail">
-                {healthBlockerText(blocker)}
+                {healthBlockerText(blocker, locale)}
               </span>
             </li>
           ))}
         </ul>
       ) : null}
       {sections.length > 0 ? (
-        <ul className="alan-health-sections" aria-label="Register completeness">
+        <ul className="alan-health-sections" aria-label={t("dataHealthSectionsAria")}>
           {sections.map((section) => (
             <li key={section.grade_level}>
               <span
                 className={`alan-dot ${section.status === "OK" ? "alan-dot-good" : "alan-dot-critical"}`}
                 aria-hidden="true"
               />
-              {healthSectionText(section)}
+              {healthSectionText(section, locale)}
             </li>
           ))}
         </ul>
       ) : null}
-      <p className="muted">{sisText(health)}</p>
+      <p className="muted">{sisText(health, locale)}</p>
       {health?.generated_at ? (
-        <p className="muted">as of {formatAsOf(health.generated_at)}</p>
+        <p className="muted">
+          {t("asOf", { as_of: formatAsOf(health.generated_at) })}
+        </p>
       ) : null}
     </>
   );
 }
 
 export function DataHealthCard() {
+  const { t } = useLocale();
   const state = useAsync(() => api.dataHealth(), []);
   return (
     <article
@@ -154,11 +159,11 @@ export function DataHealthCard() {
       data-testid="alan-data-health"
       aria-labelledby="alan-data-health-title"
     >
-      <h2 id="alan-data-health-title">Data health · registers and SIS</h2>
+      <h2 id="alan-data-health-title">{t("dataHealthTitle")}</h2>
       {state.loading ? (
-        <p className="muted">Loading the data-health check…</p>
+        <p className="muted">{t("dataHealthLoading")}</p>
       ) : state.error ? (
-        <p className="muted">The data-health check is unavailable.</p>
+        <p className="muted">{t("dataHealthUnavailable")}</p>
       ) : (
         <DataHealthBody health={state.data} />
       )}

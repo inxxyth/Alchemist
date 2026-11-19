@@ -2,7 +2,8 @@
 // No data fetching here: the panel owns the API calls.
 
 import type { ChatThread } from "../../lib/chat";
-import { formatAsOf, threadLabel } from "../../lib/chat";
+import { formatAsOf } from "../../lib/chat";
+import { useLocale } from "../LocaleProvider";
 
 export function ThreadList({
   threads,
@@ -17,29 +18,28 @@ export function ThreadList({
   onNew: () => void;
   busy?: boolean;
 }) {
+  const { t } = useLocale();
   return (
     <div className="alan-threads" data-testid="alan-thread-list">
       <div className="alan-threads-head">
-        <h2>Conversations</h2>
+        <h2>{t("conversationsHeading")}</h2>
         <button
           type="button"
           className="btn btn-ghost"
           onClick={onNew}
           disabled={busy}
         >
-          New conversation
+          {t("newConversation")}
         </button>
       </div>
 
       {threads.length === 0 ? (
-        <p className="muted">
-          No conversations yet. Start one to ask about the roster, attendance or
-          a policy risk type.
-        </p>
+        <p className="muted">{t("noConversations")}</p>
       ) : (
-        <ul className="alan-thread-list" aria-label="Conversations">
+        <ul className="alan-thread-list" aria-label={t("conversationsAria")}>
           {threads.map((thread) => {
             const selected = thread.thread_id === activeId;
+            const title = (thread.title ?? "").trim() || t("newConversation");
             return (
               <li key={thread.thread_id}>
                 <button
@@ -49,11 +49,11 @@ export function ThreadList({
                   onClick={() => onSelect(thread.thread_id)}
                   data-testid="alan-thread"
                 >
-                  <span className="alan-thread-title">{threadLabel(thread)}</span>
+                  <span className="alan-thread-title">{title}</span>
                   <span className="alan-thread-meta">
                     {thread.last_message_at
                       ? formatAsOf(thread.last_message_at)
-                      : "No messages"}
+                      : t("noMessagesYet")}
                   </span>
                 </button>
               </li>

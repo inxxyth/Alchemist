@@ -1,13 +1,15 @@
 // `/templates` — the Day 11 Settings → Templates page.
 import { PageHeader } from "../components/Ui";
+import { useLocale } from "../components/LocaleProvider";
 import { TemplateSettings } from "../components/settings/Templates";
 
 export function Templates() {
+  const { t } = useLocale();
   return (
     <>
       <PageHeader
-        title="Templates"
-        subtitle="School-owned artifact contracts: upload a sample, version the markdown, activate or roll back."
+        title={t("templates")}
+        subtitle={t("templatesSubtitle")}
       />
       <TemplateSettings />
     </>

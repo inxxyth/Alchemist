@@ -3,6 +3,9 @@
 // The card renders what the API counted. A malformed row (a missing or
 // non-numeric count, an anomaly without a code) is dropped, never rendered
 // with a guessed number. No helper here stages, approves or publishes.
+// English is the default; Arabic copy comes from `lib/branding.ts`.
+
+import { translate, type Locale } from "./branding";
 
 export interface ModerationQueue {
   NEEDS_REVIEW: number;
@@ -61,6 +64,14 @@ export const QUEUE_LABELS: { key: keyof ModerationQueue; label: string }[] = [
   { key: "REFUSED", label: "Refused" },
 ];
 
+const QUEUE_KEYS: Record<keyof ModerationQueue, Parameters<typeof translate>[1]> = {
+  NEEDS_REVIEW: "queueNeedsReview",
+  READY: "queueReady",
+  PENDING_APPROVAL: "queuePending",
+  PUBLISHED: "queuePublished",
+  REFUSED: "queueRefused",
+};
+
 export const MODERATION_UNAVAILABLE =
   "The grading moderation summary is unavailable.";
 
@@ -72,6 +83,7 @@ function finiteCount(value: unknown): number | null {
 
 export function queueRows(
   summary: ModerationSummary | null | undefined,
+  locale: Locale = "en",
 ): { key: string; label: string; count: number }[] {
   const queue = summary?.queue;
   if (!queue || typeof queue !== "object") return [];
@@ -79,7 +91,11 @@ export function queueRows(
   for (const item of QUEUE_LABELS) {
     const count = finiteCount(queue[item.key]);
     if (count === null) continue;
-    rows.push({ key: item.key, label: item.label, count });
+    rows.push({
+      key: item.key,
+      label: locale === "ar" ? translate("ar", QUEUE_KEYS[item.key]) : item.label,
+      count,
+    });
   }
   return rows;
 }
@@ -109,32 +125,47 @@ export function refusalRows(
 
 export function moderationNextAction(
   summary: ModerationSummary | null | undefined,
+  locale: Locale = "en",
 ): string {
   const sentence = summary?.next_action;
-  return typeof sentence === "string" && sentence.trim()
-    ? sentence
+  if (typeof sentence === "string" && sentence.trim()) return sentence;
+  return locale === "ar"
+    ? translate("ar", "moderationUnavailable")
     : MODERATION_UNAVAILABLE;
 }
 
-export function twoKeyRule(summary: ModerationSummary | null | undefined): string {
+export function twoKeyRule(
+  summary: ModerationSummary | null | undefined,
+  locale: Locale = "en",
+): string {
   const rule = summary?.two_key?.rule;
-  return typeof rule === "string" && rule.trim()
-    ? rule
+  if (typeof rule === "string" && rule.trim()) return rule;
+  return locale === "ar"
+    ? translate("ar", "moderationTwoKeyDefault")
     : "Publishing is two-key: teacher moderation, then human approval.";
 }
 
 export function moderationEvidenceText(
   summary: ModerationSummary | null | undefined,
+  locale: Locale = "en",
 ): string {
   const evidence = summary?.evidence;
   if (!evidence || typeof evidence.source !== "string" || !evidence.source) {
     return "";
   }
   const rows = finiteCount(evidence.row_count);
-  const rowText = rows === null ? "" : ` · ${rows} submission row(s)`;
   const hash =
     typeof evidence.query_hash === "string" && evidence.query_hash
-      ? ` · query ${evidence.query_hash}`
+      ? evidence.query_hash
       : "";
-  return `Source ${evidence.source}${rowText}${hash}`;
+  if (locale === "ar") {
+    return translate("ar", "moderationEvidence", {
+      source: evidence.source,
+      rows: rows === null ? "" : translate("ar", "moderationEvidenceRows", { count: rows }),
+      hash: hash ? ` · ${translate("ar", "hashPrefix", { hash })}` : "",
+    });
+  }
+  const rowText = rows === null ? "" : ` · ${rows} submission row(s)`;
+  const hashText = hash ? ` · query ${hash}` : "";
+  return `Source ${evidence.source}${rowText}${hashText}`;
 }

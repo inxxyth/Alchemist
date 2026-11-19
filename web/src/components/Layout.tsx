@@ -1,14 +1,12 @@
-import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import {
   branding,
   navPermission,
-  translate,
-  type Locale,
   type MessageKey,
 } from "../lib/branding";
 import { isEmbed } from "../lib/format";
+import { useLocale } from "./LocaleProvider";
 
 const NAV: { to: string; labelKey: MessageKey; end?: boolean }[] = [
   { to: "/plugin", labelKey: "plugin" },
@@ -33,31 +31,21 @@ const NAV: { to: string; labelKey: MessageKey; end?: boolean }[] = [
 export function Layout() {
   const location = useLocation();
   const { user, signOut } = useAuth();
+  const { t, toggleLocale } = useLocale();
   const embed = isEmbed(location.search);
-  const [locale, setLocale] = useState<Locale>(branding.defaultLocale);
-  const t = (key: MessageKey) => translate(locale, key);
-
-  useEffect(() => {
-    document.documentElement.lang = locale;
-    document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
-  }, [locale]);
 
   const visible = NAV.filter((item) => {
     const permission = navPermission[item.to];
     return !permission || Boolean(user?.permissions.includes(permission));
   });
 
-  function toggleLocale() {
-    setLocale((current) => (current === "en" ? "ar" : "en"));
-  }
-
   return (
     <div className={`shell${embed ? " shell-embed" : ""}`}>
       <a className="skip-link" href="#main">
-        Skip to content
+        {t("skipToContent")}
       </a>
       {!embed ? (
-        <aside className="sidebar" aria-label="Primary">
+        <aside className="sidebar" aria-label={t("primaryNavigation")}>
           <div className="brand">
             <span className="brand-mark" aria-hidden="true">
               {branding.logoUrl ? (
@@ -71,7 +59,7 @@ export function Layout() {
               <small>{branding.productTagline}</small>
             </span>
           </div>
-          <nav>
+          <nav aria-label={t("schoolNavigation")}>
             {visible.map((item) => (
               <NavLink
                 key={item.to}

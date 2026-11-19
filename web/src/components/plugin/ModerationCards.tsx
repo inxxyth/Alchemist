@@ -9,7 +9,6 @@ import { api } from "../../api/client";
 import { formatAsOf, shortHash } from "../../lib/chat";
 import { useAsync } from "../../lib/useAsync";
 import {
-  MODERATION_UNAVAILABLE,
   anomalyRows,
   moderationEvidenceText,
   moderationNextAction,
@@ -19,7 +18,6 @@ import {
   type ModerationSummary,
 } from "../../lib/moderation";
 import {
-  COSIGN_UNAVAILABLE,
   cosignEvidenceText,
   cosignRefusalDetail,
   cosignRows,
@@ -27,23 +25,29 @@ import {
   cosignTargetText,
   type CosignReadiness,
 } from "../../lib/cosign";
+import { useLocale } from "../LocaleProvider";
 
 function ModerationBody({ summary }: { summary: ModerationSummary | null }) {
-  const rows = queueRows(summary);
+  const { locale, t } = useLocale();
+  const rows = queueRows(summary, locale);
   const anomalies = anomalyRows(summary);
   const refusals = refusalRows(summary);
-  const evidence = moderationEvidenceText(summary);
+  const evidence = moderationEvidenceText(summary, locale);
   return (
     <>
       <p className="muted">
-        As of {summary ? formatAsOf(summary.as_of) : "an unknown time"}
+        {t("asOf", {
+          as_of: summary
+            ? formatAsOf(summary.as_of)
+            : t("unknownTime"),
+        })}
       </p>
-      <p>{moderationNextAction(summary)}</p>
+      <p>{moderationNextAction(summary, locale)}</p>
 
       {rows.length > 0 ? (
         <ul
           className="alan-stage-list"
-          aria-label="Grading submissions by status"
+          aria-label={t("moderationQueueAria")}
           data-testid="alan-moderation-queue"
         >
           {rows.map((row) => (
@@ -54,11 +58,11 @@ function ModerationBody({ summary }: { summary: ModerationSummary | null }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">{MODERATION_UNAVAILABLE}</p>
+        <p className="muted">{t("moderationUnavailable")}</p>
       )}
 
       {anomalies.length > 0 ? (
-        <ul className="alan-stage-list" aria-label="Anomaly reasons by code">
+        <ul className="alan-stage-list" aria-label={t("moderationAnomaliesAria")}>
           {anomalies.map((item) => (
             <li key={item.code}>
               <span>{item.code}</span>
@@ -74,11 +78,11 @@ function ModerationBody({ summary }: { summary: ModerationSummary | null }) {
         </p>
       ))}
 
-      <p className="muted">{twoKeyRule(summary)}</p>
+      <p className="muted">{twoKeyRule(summary, locale)}</p>
       {evidence ? <p className="muted">{evidence}</p> : null}
       {summary?.policy_pack_version ? (
         <p className="muted">
-          pack {shortHash(summary.policy_pack_version)}
+          {t("packLabel", { pack: shortHash(summary.policy_pack_version) })}
         </p>
       ) : null}
     </>
@@ -86,6 +90,7 @@ function ModerationBody({ summary }: { summary: ModerationSummary | null }) {
 }
 
 export function GradingModerationCard() {
+  const { t } = useLocale();
   const state = useAsync(() => api.chatGradingModeration(), []);
   return (
     <article
@@ -93,11 +98,11 @@ export function GradingModerationCard() {
       data-testid="alan-grading-moderation"
       aria-labelledby="alan-grading-moderation-title"
     >
-      <h2 id="alan-grading-moderation-title">Grading moderation · two keys</h2>
+      <h2 id="alan-grading-moderation-title">{t("moderationTitle")}</h2>
       {state.loading ? (
-        <p className="muted">Loading the grading queue…</p>
+        <p className="muted">{t("moderationLoading")}</p>
       ) : state.error ? (
-        <p className="muted">{MODERATION_UNAVAILABLE}</p>
+        <p className="muted">{t("moderationUnavailable")}</p>
       ) : (
         <ModerationBody summary={state.data} />
       )}
@@ -106,28 +111,35 @@ export function GradingModerationCard() {
 }
 
 function CosignBody({ readiness }: { readiness: CosignReadiness | null }) {
+  const { locale, t } = useLocale();
   const rows = cosignRows(readiness);
   const refused = readiness?.status === "REFUSED";
   return (
     <>
       <p className="muted">
-        As of {readiness ? formatAsOf(readiness.as_of) : "an unknown time"}
+        {t("asOf", {
+          as_of: readiness
+            ? formatAsOf(readiness.as_of)
+            : t("unknownTime"),
+        })}
       </p>
       <div className="alan-case-head">
         <span className={`badge ${refused ? "badge-critical" : "badge-good"}`}>
-          {refused ? "Refused" : "Verified"}
+          {refused ? t("cosignRefused") : t("cosignVerified")}
         </span>
-        <span className="alan-case-meta">{cosignTargetText(readiness)}</span>
+        <span className="alan-case-meta">
+          {cosignTargetText(readiness, locale)}
+        </span>
       </div>
       <p data-testid="alan-portal-cosign-summary">
-        {cosignSummary(readiness)}
+        {cosignSummary(readiness, locale)}
       </p>
       {refused ? (
         <p className="muted">{cosignRefusalDetail(readiness)}</p>
       ) : null}
 
       {rows.length > 0 ? (
-        <ul className="alan-matrix-list" aria-label="Portal fields">
+        <ul className="alan-matrix-list" aria-label={t("cosignFieldsAria")}>
           {rows.map((row) => (
             <li
               className="alan-matrix-row"
@@ -152,19 +164,17 @@ function CosignBody({ readiness }: { readiness: CosignReadiness | null }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">{COSIGN_UNAVAILABLE}</p>
+        <p className="muted">{t("cosignUnavailable")}</p>
       )}
 
-      <p className="muted">{cosignEvidenceText(readiness)}</p>
-      <p className="muted">
-        Read-only co-sign: no submit, no export pack and no credential is
-        included.
-      </p>
+      <p className="muted">{cosignEvidenceText(readiness, locale)}</p>
+      <p className="muted">{t("cosignReadOnly")}</p>
     </>
   );
 }
 
 export function PortalCosignCard() {
+  const { t } = useLocale();
   const state = useAsync(() => api.chatSinkerReadiness(), []);
   return (
     <article
@@ -172,11 +182,11 @@ export function PortalCosignCard() {
       data-testid="alan-portal-cosign"
       aria-labelledby="alan-portal-cosign-title"
     >
-      <h2 id="alan-portal-cosign-title">Portal co-sign · ADEK eSIS</h2>
+      <h2 id="alan-portal-cosign-title">{t("cosignTitle")}</h2>
       {state.loading ? (
-        <p className="muted">Loading the portal readiness matrix…</p>
+        <p className="muted">{t("cosignLoading")}</p>
       ) : state.error ? (
-        <p className="muted">{COSIGN_UNAVAILABLE}</p>
+        <p className="muted">{t("cosignUnavailable")}</p>
       ) : (
         <CosignBody readiness={state.data} />
       )}

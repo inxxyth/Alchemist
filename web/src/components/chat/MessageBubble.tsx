@@ -9,16 +9,19 @@ import {
   pillLabel,
   refusalOf,
 } from "../../lib/chat";
+import type { MessageKey } from "../../lib/branding";
+import { useLocale } from "../LocaleProvider";
 import { AnswerBlocks } from "./AnswerBlocks";
 
-function speaker(role: string): string {
-  if (role === "user") return "You";
-  if (role === "tool") return "Tool";
-  if (role === "system") return "System";
-  return "Alan";
+function speakerKey(role: string): MessageKey {
+  if (role === "user") return "speakerYou";
+  if (role === "tool") return "speakerTool";
+  if (role === "system") return "speakerSystem";
+  return "speakerAlan";
 }
 
 export function MessageBubble({ message }: { message: ChatMessage }) {
+  const { locale, t } = useLocale();
   const refusal = refusalOf(message);
   const cancelled = cancelledOf(message);
   const pills = message.evidence.filter(
@@ -32,7 +35,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       data-message-id={message.message_id}
     >
       <header className="alan-message-meta">
-        <span>{speaker(message.role)}</span>
+        <span>{t(speakerKey(message.role))}</span>
         {message.created_at ? (
           <time dateTime={message.created_at}>
             {formatAsOf(message.created_at)}
@@ -43,11 +46,11 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       {refusal ? (
         <div className="alan-refusal" data-testid="alan-refusal" role="note">
           <strong>{refusal.code ?? "NO_EVIDENCE"}</strong>
-          <span>{refusal.reason ?? "No admissible evidence for this question."}</span>
+          <span>{refusal.reason ?? t("refusalNoEvidence")}</span>
         </div>
       ) : cancelled ? (
         <p className="alan-cancelled" data-testid="alan-cancelled">
-          {cancelled.reason ?? "Stopped by you."}
+          {cancelled.reason ?? t("cancelledByYou")}
         </p>
       ) : (
         <>
@@ -59,13 +62,15 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       )}
 
       {pills.length > 0 ? (
-        <ul className="alan-pills" aria-label="Evidence for this answer">
+        <ul className="alan-pills" aria-label={t("evidenceForAnswer")}>
           {pills.map((pill, index) => (
             <li
               key={`${pill.kind}-${pill.clause_id ?? pill.grade_level ?? index}-${index}`}
               className={`alan-pill alan-pill-${pill.kind}`}
             >
-              <span className="alan-pill-label">{pillLabel(pill)}</span>
+              <span className="alan-pill-label">
+                {pillLabel(pill, locale)}
+              </span>
             </li>
           ))}
         </ul>

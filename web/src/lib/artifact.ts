@@ -3,6 +3,9 @@
 // The API returns the registry row plus the counts and flags a reopen produced.
 // A malformed row is dropped rather than rendered with a guessed count, and an
 // empty list keeps its real sentence. Nothing here downloads, sends or approves.
+// English is the default; Arabic copy comes from `lib/branding.ts`.
+
+import { translate, type Locale } from "./branding";
 
 export interface ArtifactSummary {
   artifact_id: string;
@@ -102,12 +105,33 @@ export function artifactRows(
 }
 
 /** The count the viewer shows: slides, then sheets, then pages, then headings. */
-export function artifactCountLabel(artifact: ArtifactSummary): string {
-  if (artifact.slides > 0) return `${artifact.slides} slides`;
-  if (artifact.sheets > 0) return `${artifact.sheets} sheets`;
-  if (artifact.pages > 0) return `${artifact.pages} pages`;
-  if (artifact.headings.length > 0) return `${artifact.headings.length} headings`;
-  return "No page count";
+export function artifactCountLabel(
+  artifact: ArtifactSummary,
+  locale: Locale = "en",
+): string {
+  if (artifact.slides > 0) {
+    return locale === "ar"
+      ? translate("ar", "artifactSlides", { count: artifact.slides })
+      : `${artifact.slides} slides`;
+  }
+  if (artifact.sheets > 0) {
+    return locale === "ar"
+      ? translate("ar", "artifactSheets", { count: artifact.sheets })
+      : `${artifact.sheets} sheets`;
+  }
+  if (artifact.pages > 0) {
+    return locale === "ar"
+      ? translate("ar", "artifactPages", { count: artifact.pages })
+      : `${artifact.pages} pages`;
+  }
+  if (artifact.headings.length > 0) {
+    return locale === "ar"
+      ? translate("ar", "artifactHeadings", { count: artifact.headings.length })
+      : `${artifact.headings.length} headings`;
+  }
+  return locale === "ar"
+    ? translate("ar", "artifactNoCount")
+    : "No page count";
 }
 
 export function shortSha(value: string | undefined): string {
@@ -127,14 +151,35 @@ export function artifactCitations(artifact: ArtifactSummary): string[] {
 }
 
 /** A plain-language safety line; colour is never the only signal. */
-export function artifactSafetyText(artifact: ArtifactSummary): string {
-  if (artifact.has_macros) return "Macro detected — do not open.";
-  if (artifact.has_external_links) return "External link detected — inspect before opening.";
-  return "No macros or external links.";
+export function artifactSafetyText(
+  artifact: ArtifactSummary,
+  locale: Locale = "en",
+): string {
+  if (artifact.has_macros) {
+    return locale === "ar"
+      ? translate("ar", "artifactMacro")
+      : "Macro detected — do not open.";
+  }
+  if (artifact.has_external_links) {
+    return locale === "ar"
+      ? translate("ar", "artifactExternal")
+      : "External link detected — inspect before opening.";
+  }
+  return locale === "ar"
+    ? translate("ar", "artifactClean")
+    : "No macros or external links.";
 }
 
-export function artifactAvailabilityText(artifact: ArtifactSummary): string {
-  return artifact.available
-    ? "File is present in the school workspace."
+export function artifactAvailabilityText(
+  artifact: ArtifactSummary,
+  locale: Locale = "en",
+): string {
+  if (artifact.available) {
+    return locale === "ar"
+      ? translate("ar", "artifactPresent")
+      : "File is present in the school workspace.";
+  }
+  return locale === "ar"
+    ? translate("ar", "artifactAbsent")
     : "The registry row exists, but the file is missing.";
 }

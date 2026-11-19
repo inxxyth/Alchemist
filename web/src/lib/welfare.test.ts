@@ -182,7 +182,7 @@ describe("data health", () => {
 
   it("formats a section's completeness", () => {
     const sections = healthSections(health());
-    expect(sections.map(healthSectionText)).toEqual([
+    expect(sections.map((section) => healthSectionText(section))).toEqual([
       "Grade 9 · 0/28 present (0%)",
       "Grade 10 · 10/10 present (100%)",
     ]);

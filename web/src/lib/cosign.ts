@@ -3,6 +3,9 @@
 // The card shows the API's field-by-field matrix: one row per target field,
 // a hash of the verified value (never the value), and the named drift refusal
 // when the snapshot no longer matches. A malformed row is dropped.
+// English is the default; Arabic copy comes from `lib/branding.ts`.
+
+import { translate, type Locale } from "./branding";
 
 export interface CosignRow {
   field: string;
@@ -92,8 +95,13 @@ export function cosignCounts(
 
 export function cosignSummary(
   readiness: CosignReadiness | null | undefined,
+  locale: Locale = "en",
 ): string {
-  if (!readiness) return COSIGN_UNAVAILABLE;
+  if (!readiness) {
+    return locale === "ar"
+      ? translate("ar", "cosignUnavailable")
+      : COSIGN_UNAVAILABLE;
+  }
   if (readiness.status === "REFUSED" &&
       readiness.refusal_code === "PORTAL_SCHEMA_MISMATCH") {
     const refusalSelectors = Array.isArray(readiness.refusal?.selectors)
@@ -112,8 +120,14 @@ export function cosignSummary(
       : "REFUSED: PORTAL_SCHEMA_MISMATCH";
   }
   const counts = cosignCounts(readiness);
-  if (!counts) return COSIGN_UNAVAILABLE;
-  return `${counts.verified} / ${counts.total} fields verified`;
+  if (!counts) {
+    return locale === "ar"
+      ? translate("ar", "cosignUnavailable")
+      : COSIGN_UNAVAILABLE;
+  }
+  return locale === "ar"
+    ? translate("ar", "cosignSummary", counts)
+    : `${counts.verified} / ${counts.total} fields verified`;
 }
 
 export function cosignRefusalDetail(
@@ -126,35 +140,53 @@ export function cosignRefusalDetail(
 
 export function cosignEvidenceText(
   readiness: CosignReadiness | null | undefined,
+  locale: Locale = "en",
 ): string {
   const evidence = readiness?.evidence;
   if (!evidence || typeof evidence.source !== "string" || !evidence.source) {
     return "";
   }
   const rows = finiteCount(evidence.row_count);
-  const rowText = rows === null ? "" : ` · ${rows} target field(s)`;
   const hash =
     typeof evidence.query_hash === "string" && evidence.query_hash
-      ? ` · query ${evidence.query_hash}`
+      ? evidence.query_hash
       : "";
-  return `Source ${evidence.source}${rowText}${hash}`;
+  if (locale === "ar") {
+    return translate("ar", "cosignEvidence", {
+      source: evidence.source,
+      rows: rows === null ? "" : translate("ar", "cosignEvidenceRows", { count: rows }),
+      hash: hash ? ` · ${translate("ar", "hashPrefix", { hash })}` : "",
+    });
+  }
+  const rowText = rows === null ? "" : ` · ${rows} target field(s)`;
+  const hashText = hash ? ` · query ${hash}` : "";
+  return `Source ${evidence.source}${rowText}${hashText}`;
 }
 
 export function cosignTargetText(
   readiness: CosignReadiness | null | undefined,
+  locale: Locale = "en",
 ): string {
   if (!readiness) return "";
   const target =
     typeof readiness.portal_target === "string" ? readiness.portal_target : "";
   const version =
     typeof readiness.profile_version === "string"
-      ? ` · profile v${readiness.profile_version}`
+      ? locale === "ar"
+        ? translate("ar", "cosignProfile", { version: readiness.profile_version })
+        : ` · profile v${readiness.profile_version}`
       : "";
   const snapshot =
     readiness.snapshot === "reviewed-fixture"
-      ? " · reviewed snapshot"
+      ? locale === "ar"
+        ? translate("ar", "cosignSnapshotReviewed")
+        : " · reviewed snapshot"
       : typeof readiness.snapshot === "string" && readiness.snapshot
-        ? ` · ${readiness.snapshot.replace("demo-drift:", "drift: ")}`
+        ? locale === "ar"
+          ? translate("ar", "cosignDrift", {
+              snapshot: readiness.snapshot.replace("demo-drift:", ""),
+            })
+          : ` · ${readiness.snapshot.replace("demo-drift:", "drift: ")}`
         : "";
   return `${target}${version}${snapshot}`;
 }

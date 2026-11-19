@@ -1,9 +1,11 @@
 // The plugin shell shared by `/plugin` (embedded) and `/chat` (standalone).
 //
 // Tabs, copy and geometry come from `lib/plugin.ts` so the vitest suite pins
-// them. The Alan tab is wired to the Day 2 chat spine: threads, transcript,
-// evidence pills and typed refusals. The panel only reads and proposes — there
-// is no send, approve or write control anywhere in this surface.
+// them; the displayed labels come from `lib/branding.ts` so English and Arabic
+// stay in one place. The Alan tab is wired to the Day 2 chat spine: threads,
+// transcript, evidence pills and typed refusals. The panel only reads and
+// proposes — there is no send, approve or write control anywhere in this
+// surface.
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -11,32 +13,93 @@ import { api } from "../../api/client";
 import {
   chatReducer,
   initialChatState,
-  runStatusText,
   runStatusTone,
   type ChatMessage,
   type ChatThread,
 } from "../../lib/chat";
 import {
-  ALAN_GUARDRAIL,
   DEFAULT_TAB,
-  WORKBENCH_LINKS,
   tabsFor,
   type PluginTabId,
   type PluginVariant,
 } from "../../lib/plugin";
+import type { MessageKey } from "../../lib/branding";
 import { useAsync } from "../../lib/useAsync";
 import { EmptyState, ErrorState, Loading } from "../Ui";
 import { Composer } from "../chat/Composer";
 import { EvidenceRail } from "../chat/EvidenceRail";
 import { MessageBubble } from "../chat/MessageBubble";
 import { ThreadList } from "../chat/ThreadList";
+import { useLocale } from "../LocaleProvider";
 import { Overview } from "./Overview";
+
+const TAB_KEYS: Record<PluginTabId, MessageKey> = {
+  overview: "tabOverview",
+  alan: "tabAlan",
+  workbench: "tabWorkbench",
+};
+
+const WORKBENCH_LABEL_KEYS: Record<string, MessageKey> = {
+  "/": "dashboard",
+  "/artifacts": "artifacts",
+  "/agent": "agent",
+  "/attendance": "attendance",
+  "/clinic": "clinic",
+  "/compliance": "compliance",
+  "/grading": "grading",
+  "/curriculum": "curriculum",
+  "/substitutes": "substitutes",
+  "/executive": "executive",
+  "/sinker": "sinker",
+  "/approvals": "approvals",
+  "/audit": "audit",
+  "/graph": "graph",
+  "/templates": "templates",
+};
+
+const WORKBENCH_DETAIL_KEYS: Record<string, MessageKey> = {
+  "/": "workbenchDashboard",
+  "/artifacts": "workbenchArtifacts",
+  "/agent": "workbenchAgent",
+  "/attendance": "workbenchAttendance",
+  "/clinic": "workbenchClinic",
+  "/compliance": "workbenchCompliance",
+  "/grading": "workbenchGrading",
+  "/curriculum": "workbenchCurriculum",
+  "/substitutes": "workbenchSubstitutes",
+  "/executive": "workbenchExecutive",
+  "/sinker": "workbenchSinker",
+  "/approvals": "workbenchApprovals",
+  "/audit": "workbenchAudit",
+  "/graph": "workbenchGraph",
+  "/templates": "workbenchTemplates",
+};
+
+function statusKey(status: string | null | undefined): MessageKey {
+  switch (status) {
+    case "PLANNING":
+    case "RUNNING":
+      return "statusRunning";
+    case "SUCCEEDED":
+      return "statusAnswered";
+    case "REFUSED":
+      return "statusRefused";
+    case "CANCELLED":
+      return "statusStopped";
+    case "FAILED":
+    case "BUDGET_EXCEEDED":
+      return "statusStoppedBeforeAnswer";
+    default:
+      return "statusReady";
+  }
+}
 
 function messageOf(problem: unknown): string {
   return problem instanceof Error ? problem.message : String(problem);
 }
 
 function AlanPanel() {
+  const { t } = useLocale();
   const [nonce, setNonce] = useState(0);
   const threadsState = useAsync(() => api.chatThreads(), [nonce]);
   const [threads, setThreads] = useState<ChatThread[]>([]);
@@ -180,16 +243,16 @@ function AlanPanel() {
 
   const answers = chat.messages.filter((message) => message.role === "assistant");
   const lastAnswer = answers.length > 0 ? answers[answers.length - 1] : null;
-  const status = chat.error ? "Stream error" : runStatusText(chat.run?.status);
+  const status = chat.error ? t("statusStreamError") : t(statusKey(chat.run?.status));
   const tone = runStatusTone(chat.run?.status);
   const lastMessage = chat.messages[chat.messages.length - 1];
 
   return (
     <div className="alan-chat-panel">
       <div className="alan-chat-grid">
-        <section className="card alan-card" aria-label="Conversations">
+        <section className="card alan-card" aria-label={t("conversationsHeading")}>
           {threadsState.loading && threads.length === 0 ? (
-            <Loading label="Loading conversations…" />
+            <Loading label={t("loadingConversations")} />
           ) : threadsState.error && threads.length === 0 ? (
             <ErrorState
               error={threadsState.error}
@@ -206,16 +269,16 @@ function AlanPanel() {
           )}
         </section>
 
-        <section className="card alan-card" aria-label="Evidence">
-          <h2>Evidence</h2>
+        <section className="card alan-card" aria-label={t("evidenceSection")}>
+          <h2>{t("evidenceHeading")}</h2>
           <EvidenceRail message={lastAnswer} />
-          <p className="muted">{ALAN_GUARDRAIL}</p>
+          <p className="muted">{t("alanGuardrail")}</p>
         </section>
       </div>
 
       <section
         className="card alan-card alan-conversation"
-        aria-label="Conversation"
+        aria-label={t("conversationSection")}
       >
         <div
           className="alan-run-status"
@@ -225,7 +288,9 @@ function AlanPanel() {
           <span className={`alan-dot alan-dot-${tone}`} aria-hidden="true" />
           <span>{status}</span>
           {chat.run?.run_id ? (
-            <span className="muted"> · run {chat.run.run_id.slice(0, 8)}</span>
+            <span className="muted">
+              {" "}· {t("runLabel")} {chat.run.run_id.slice(0, 8)}
+            </span>
           ) : null}
         </div>
 
@@ -234,16 +299,16 @@ function AlanPanel() {
           role="log"
           aria-live="polite"
           aria-relevant="additions"
-          aria-label="Conversation transcript"
+          aria-label={t("conversationTranscript")}
           data-testid="alan-transcript"
         >
           {chat.messages.length === 0 ? (
             <EmptyState
-              title={activeId ? "No messages yet." : "Start a conversation."}
+              title={activeId ? t("noMessagesYet") : t("startConversation")}
               detail={
                 activeId
-                  ? "Ask about the roster, attendance or a policy risk type."
-                  : "Create a conversation, then ask about the roster, attendance or a policy risk type."
+                  ? t("askIntro")
+                  : t("createThreadIntro")
               }
             />
           ) : (
@@ -262,7 +327,7 @@ function AlanPanel() {
               void openStream(activeId, lastMessage?.created_at ?? null)
             }
           >
-            Reconnect
+            {t("reconnect")}
           </button>
         ) : null}
 
@@ -281,14 +346,16 @@ function AlanPanel() {
 }
 
 function Workbench() {
+  const { t } = useLocale();
   return (
     <div className="grid-2 alan-workbench">
-      {WORKBENCH_LINKS.map((link) => (
-        <Link key={link.to} className="card alan-card alan-workbench-card" to={link.to}>
-          <strong>{link.label}</strong>
-          <span className="muted">{link.detail}</span>
-        </Link>
-      ))}
+      {WORKBENCH_LABEL_KEYS &&
+        Object.entries(WORKBENCH_LABEL_KEYS).map(([to, labelKey]) => (
+          <Link key={to} className="card alan-card alan-workbench-card" to={to}>
+            <strong>{t(labelKey)}</strong>
+            <span className="muted">{t(WORKBENCH_DETAIL_KEYS[to])}</span>
+          </Link>
+        ))}
     </div>
   );
 }
@@ -305,6 +372,7 @@ function panelFor(tab: PluginTabId) {
 }
 
 export function PluginShell({ variant }: { variant: PluginVariant }) {
+  const { t } = useLocale();
   const tabs = tabsFor(variant);
   const [active, setActive] = useState<PluginTabId>(DEFAULT_TAB);
   const activeTab = tabs.some((tab) => tab.id === active) ? active : DEFAULT_TAB;
@@ -314,15 +382,15 @@ export function PluginShell({ variant }: { variant: PluginVariant }) {
     <div className={`alan alan-shell alan-shell-${variant}`} data-testid={testId}>
       <header className="alan-header">
         <div>
-          <h1>Alchemist · Alan</h1>
-          <p className="muted">{ALAN_GUARDRAIL}</p>
+          <h1>{t("pluginTitle")}</h1>
+          <p className="muted">{t("alanGuardrail")}</p>
         </div>
-        <span className="alan-badge" aria-label="Human approval required">
-          Human approval required
+        <span className="alan-badge" aria-label={t("humanApprovalRequired")}>
+          {t("humanApprovalRequired")}
         </span>
       </header>
 
-      <div className="alan-tabs" role="tablist" aria-label="Alan sections">
+      <div className="alan-tabs" role="tablist" aria-label={t("alanSections")}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -334,7 +402,7 @@ export function PluginShell({ variant }: { variant: PluginVariant }) {
             className={activeTab === tab.id ? "alan-tab active" : "alan-tab"}
             onClick={() => setActive(tab.id)}
           >
-            {tab.label}
+            {t(TAB_KEYS[tab.id])}
           </button>
         ))}
       </div>

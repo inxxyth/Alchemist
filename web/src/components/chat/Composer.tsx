@@ -1,7 +1,7 @@
 // Composer. Ctrl/Cmd+Enter sends; Enter adds a line. The microphone stays a
 // seam (voice ships on Days 19–21) and a running answer can be stopped.
 
-import { ALAN_VOICE_SEAM } from "../../lib/plugin";
+import { useLocale } from "../LocaleProvider";
 import { MicButton } from "../plugin/MicButton";
 
 export function Composer({
@@ -21,6 +21,7 @@ export function Composer({
   running?: boolean;
   error?: string | null;
 }) {
+  const { t } = useLocale();
   const canSend = !disabled && value.trim().length > 0;
 
   return (
@@ -33,14 +34,14 @@ export function Composer({
       }}
     >
       <label className="alan-composer-label" htmlFor="alan-composer-input">
-        Ask Alan
+        {t("askAlan")}
       </label>
       <textarea
         id="alan-composer-input"
         className="alan-composer-input"
         rows={3}
         value={value}
-        placeholder="Ask about the roster, attendance or a policy risk type. Ctrl/Cmd+Enter sends."
+        placeholder={t("composerPlaceholder")}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
@@ -53,11 +54,11 @@ export function Composer({
       <div className="alan-composer-actions">
         <MicButton />
         <button type="submit" className="btn" disabled={!canSend}>
-          Send
+          {t("send")}
         </button>
         {running ? (
           <button type="button" className="btn btn-ghost" onClick={onCancel}>
-            Stop
+            {t("stop")}
           </button>
         ) : null}
       </div>
@@ -66,7 +67,7 @@ export function Composer({
           {error}
         </p>
       ) : null}
-      <p className="muted alan-composer-note">{ALAN_VOICE_SEAM}</p>
+      <p className="muted alan-composer-note">{t("voiceNote")}</p>
     </form>
   );
 }

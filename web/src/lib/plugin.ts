@@ -165,7 +165,12 @@ export interface Point {
  * Non-finite values are dropped: a missing reading is a gap, not a zero.
  * A single value is drawn at mid-height so it reads as "one data point".
  */
-export function sparklinePoints(values: number[], width: number, height: number): Point[] {
+export function sparklinePoints(
+  values: number[],
+  width: number,
+  height: number,
+  rtl = false,
+): Point[] {
   const w = safeDimension(width);
   const h = safeDimension(height);
   const series = values.filter((value) => Number.isFinite(value));
@@ -174,14 +179,20 @@ export function sparklinePoints(values: number[], width: number, height: number)
   const max = Math.max(...series);
   const span = max - min;
   return series.map((value, index) => {
-    const x = series.length === 1 ? w / 2 : (index / (series.length - 1)) * w;
+    const baseX = series.length === 1 ? w / 2 : (index / (series.length - 1)) * w;
+    const x = rtl ? w - baseX : baseX;
     const y = span <= 0 ? h / 2 : h - ((value - min) / span) * h;
     return { x: round(x), y: round(y) };
   });
 }
 
-export function sparklinePath(values: number[], width: number, height: number): string {
-  const points = sparklinePoints(values, width, height);
+export function sparklinePath(
+  values: number[],
+  width: number,
+  height: number,
+  rtl = false,
+): string {
+  const points = sparklinePoints(values, width, height, rtl);
   if (points.length === 0) return "";
   return points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
@@ -207,6 +218,7 @@ export function barLayout(
   width: number,
   height: number,
   gap = 4,
+  rtl = false,
 ): Bar[] {
   const w = safeDimension(width);
   const h = safeDimension(height);
@@ -219,10 +231,11 @@ export function barLayout(
   return series.map((value, index) => {
     const ratio = max > 0 ? Math.max(0, value) / max : 0;
     const barHeight = ratio * h;
+    const baseX = index * (barWidth + gapPx);
     return {
       index,
       value,
-      x: round(index * (barWidth + gapPx)),
+      x: round(rtl ? w - baseX - barWidth : baseX),
       y: round(h - barHeight),
       width: round(barWidth),
       height: round(barHeight),

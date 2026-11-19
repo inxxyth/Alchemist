@@ -10,9 +10,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { formatAsOf } from "../../lib/chat";
 import {
-  TEMPLATE_EMPTY,
   TEMPLATE_KINDS,
-  TEMPLATE_UNAVAILABLE,
   templateActive,
   templateErrorMessage,
   templateKindLabel,
@@ -24,6 +22,7 @@ import {
   templateVersions,
 } from "../../lib/template";
 import { useAsync } from "../../lib/useAsync";
+import { useLocale } from "../LocaleProvider";
 import { EmptyState, ErrorState, Loading, StatusBadge } from "../Ui";
 
 interface SampleFile {
@@ -32,6 +31,7 @@ interface SampleFile {
 }
 
 export function TemplateSettings() {
+  const { locale, t } = useLocale();
   const [kind, setKind] = useState<string>("DOCX");
   const [nonce, setNonce] = useState(0);
   const state = useAsync(() => api.templates(), [nonce]);
@@ -89,28 +89,30 @@ export function TemplateSettings() {
       setName("");
       setSpec("");
       setSample(null);
-    }, `Created ${templateKindLabel(kind)} version "${cleanName}". It is inactive until you activate it.`);
+    }, t("templateCreated", {
+      kind: templateKindLabel(kind, locale),
+      name: cleanName,
+    }));
   }
 
   return (
     <section
       className="alan-template"
       data-testid="alan-template"
-      aria-label="Template settings"
+      aria-label={t("templateSettingsAria")}
     >
       <div className="alan-template-head">
         <div>
           <p className="muted" data-testid="alan-template-source">
-            {templateSourceText(active)} · spec {templateSpecHash(active)}
+            {templateSourceText(active, locale)} ·{" "}
+            {t("templateSha", { hash: templateSpecHash(active) })}
           </p>
           <p className="muted">
-            Every render records the template id, version and spec hash it ran
-            under. Activating a version changes the next render, never an
-            existing file.
+            {t("templateRenderNote")}
           </p>
         </div>
         <label className="alan-template-kind">
-          <span>Kind</span>
+          <span>{t("templateKind")}</span>
           <select
             value={kind}
             data-testid="alan-template-kind"
@@ -118,7 +120,7 @@ export function TemplateSettings() {
           >
             {TEMPLATE_KINDS.map((item) => (
               <option key={item} value={item}>
-                {templateKindLabel(item)}
+                {templateKindLabel(item, locale)}
               </option>
             ))}
           </select>
@@ -126,7 +128,7 @@ export function TemplateSettings() {
       </div>
 
       {state.loading ? (
-        <Loading label="Loading school templates…" />
+        <Loading label={t("templateLoading")} />
       ) : state.error ? (
         <ErrorState
           error={state.error}
@@ -134,43 +136,43 @@ export function TemplateSettings() {
         />
       ) : versions.length === 0 ? (
         <EmptyState
-          title={TEMPLATE_EMPTY}
-          detail="Create the first version below; it starts inactive until you activate it."
+          title={t("templateEmpty")}
+          detail={t("templateEmptyDetail")}
         />
       ) : (
         <div className="table-wrap">
           <table>
-            <caption>{templateKindLabel(kind)} versions</caption>
+            <caption>{t("templateVersions", { kind: templateKindLabel(kind, locale) })}</caption>
             <thead>
               <tr>
-                <th scope="col">Version</th>
-                <th scope="col">Name</th>
-                <th scope="col">Status</th>
-                <th scope="col">Spec hash</th>
-                <th scope="col">Sample</th>
-                <th scope="col">Created</th>
-                <th scope="col">Action</th>
+                <th scope="col">{t("templateColVersion")}</th>
+                <th scope="col">{t("templateColName")}</th>
+                <th scope="col">{t("templateColStatus")}</th>
+                <th scope="col">{t("templateColSpec")}</th>
+                <th scope="col">{t("templateColSample")}</th>
+                <th scope="col">{t("templateColCreated")}</th>
+                <th scope="col">{t("templateColAction")}</th>
               </tr>
             </thead>
             <tbody>
               {versions.map((row) => (
                 <tr key={row.template_id} data-testid="alan-template-row">
-                  <td>v{row.version}</td>
+                  <td>{t("templateVersionShort", { version: row.version })}</td>
                   <td>
                     <strong>{row.name}</strong>
-                    <div className="muted">{templateSpecFirstLine(row)}</div>
+                    <div className="muted">{templateSpecFirstLine(row, locale)}</div>
                   </td>
                   <td>
                     {row.is_active ? (
-                      <StatusBadge tone="good">Active</StatusBadge>
+                      <StatusBadge tone="good">{t("templateActive")}</StatusBadge>
                     ) : (
-                      <StatusBadge tone="neutral">Inactive</StatusBadge>
+                      <StatusBadge tone="neutral">{t("templateInactive")}</StatusBadge>
                     )}
                   </td>
                   <td>
                     <code>{templateSpecHash(row)}</code>
                   </td>
-                  <td>{templateSampleText(row)}</td>
+                  <td>{templateSampleText(row, locale)}</td>
                   <td>{row.created_at ? formatAsOf(row.created_at) : "—"}</td>
                   <td>
                     <button
@@ -181,11 +183,11 @@ export function TemplateSettings() {
                       onClick={() =>
                         void run(
                           () => api.activateTemplate(kind, row.version),
-                          `Activated v${row.version}.`,
+                          t("templateActivated", { version: row.version }),
                         )
                       }
                     >
-                      Activate
+                      {t("templateActivate")}
                     </button>
                   </td>
                 </tr>
@@ -204,11 +206,11 @@ export function TemplateSettings() {
           onClick={() =>
             void run(
               () => api.rollbackTemplate(kind),
-              "Rolled back one version.",
+              t("templateRolledBack"),
             )
           }
         >
-          Roll back
+          {t("templateRollback")}
         </button>
         <button
           type="button"
@@ -218,18 +220,18 @@ export function TemplateSettings() {
           onClick={() =>
             void run(
               () => api.resetTemplate(kind),
-              "Using the shipped template.",
+              t("templateReset"),
             )
           }
         >
-          Use shipped template
+          {t("templateUseShipped")}
         </button>
       </div>
 
       <form className="card alan-card alan-template-form" onSubmit={create}>
-        <h2>Create a version</h2>
+        <h2>{t("templateCreateTitle")}</h2>
         <label>
-          <span>Name</span>
+          <span>{t("templateName")}</span>
           <input
             value={name}
             data-testid="alan-template-name"
@@ -239,7 +241,7 @@ export function TemplateSettings() {
           />
         </label>
         <label>
-          <span>Spec markdown</span>
+          <span>{t("templateSpec")}</span>
           <textarea
             value={spec}
             data-testid="alan-template-spec"
@@ -249,7 +251,7 @@ export function TemplateSettings() {
           />
         </label>
         <label>
-          <span>Sample file (optional)</span>
+          <span>{t("templateSample")}</span>
           <input
             type="file"
             data-testid="alan-template-sample"
@@ -258,22 +260,18 @@ export function TemplateSettings() {
           />
           {sample ? (
             <span className="muted" data-testid="alan-template-sample-name">
-              Sample: {sample.filename}
+              {t("templateSampleLabel", { filename: sample.filename })}
             </span>
           ) : null}
         </label>
-        <p className="muted">
-          A sample is refused by name for a macro, an external link, a wrong
-          extension or a file over 10 MB. An accepted sample is stored under its
-          SHA-256 and its hash becomes part of the spec hash.
-        </p>
+        <p className="muted">{t("templateSampleNote")}</p>
         <button
           type="submit"
           className="btn"
           data-testid="alan-template-create"
           disabled={busy || !name.trim() || !spec.trim()}
         >
-          Create version
+          {t("templateCreate")}
         </button>
       </form>
 
@@ -288,7 +286,7 @@ export function TemplateSettings() {
           data-testid="alan-template-error"
           role="alert"
         >
-          {error || TEMPLATE_UNAVAILABLE}
+          {error || t("templateUnavailable")}
         </p>
       ) : null}
     </section>

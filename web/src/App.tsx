@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { appBase } from "./api/client";
 import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
+import { LocaleProvider } from "./components/LocaleProvider";
 import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
 import { Artifacts } from "./pages/Artifacts";
@@ -183,7 +184,9 @@ function AuthenticatedApp() {
 export function App() {
   return (
     <AuthProvider>
-      <AuthenticatedApp />
+      <LocaleProvider>
+        <AuthenticatedApp />
+      </LocaleProvider>
     </AuthProvider>
   );
 }
