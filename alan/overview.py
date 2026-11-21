@@ -14,6 +14,7 @@ from typing import Any
 
 from . import evidence
 from . import connector_accounts
+from . import whatsapp
 from .chat_service import _one, _rows
 from .worker import latest_brief
 
@@ -130,6 +131,18 @@ def overview(school_id: str,
     except Exception:
         connector_rows = []
 
+    # Day 15: the WhatsApp card. Inbound counts, the pending draft and the
+    # receipt counts are all row reads; nothing here sends, stages or approves.
+    try:
+        whatsapp_card = whatsapp.overview(school_id)
+    except Exception as exc:  # a missing table is named, never faked as zero
+        whatsapp_card = {
+            "status": "UNAVAILABLE",
+            "school_id": school_id,
+            "detail": f"{type(exc).__name__}: {exc}"[:200],
+            "alan_can_write": False,
+        }
+
     return {
         "status": "OK",
         "school_id": school_id,
@@ -158,6 +171,8 @@ def overview(school_id: str,
         "week": week,
         "approvals": approvals,
         "connectors": connector_rows,
+        # Day 15: WhatsApp inbound, draft and receipt counts (read-only).
+        "whatsapp": whatsapp_card,
         # Day 4: the latest persisted brief, or an honest NOT_YET sentence.
         "brief": latest_brief(school_id),
         "alan_can_write": False,

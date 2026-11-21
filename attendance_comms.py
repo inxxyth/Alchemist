@@ -1811,6 +1811,7 @@ def stage_attendance_outreach(
     batch_label: Optional[str] = None,
     public_holidays: Optional[Iterable[Any]] = None,
     now_utc: Optional[datetime] = None,
+    consent_policy_slug: Optional[str] = None,
     data_health: bool = False,
 ) -> dict[str, Any]:
     """Stage a batch of attendance notices for human approval.
@@ -1822,6 +1823,11 @@ def stage_attendance_outreach(
     ``data_health=True`` (or ``MSOE_DATA_HEALTH_BREAKER=on``) adds the M5
     bad-data-day check: a grade whose register is incomplete, and a school
     whose SIS sync is stale, are refused by name. ``force`` cannot bypass it.
+
+    ``consent_policy_slug`` is an ALAN-1 Day 15 addition: when supplied it is
+    copied into the staged payload so approval time re-checks the same consent
+    record. It defaults to ``None``, so the attendance page's payloads are
+    unchanged.
     """
     ensure_attendance_schema()
     sid = str(school_id or "default")[:64]
@@ -2064,6 +2070,8 @@ def stage_attendance_outreach(
                 "batch_label": batch_label,
                 "source": "attendance_comms",
                 "provider_template": notice["provider_template"],
+                **({"consent_policy_slug": consent_policy_slug}
+                   if consent_policy_slug else {}),
                 "students": notice.get("students") or [],
                 "basis": {
                     "source": "Attendance escalation — consolidated siblings",
@@ -2279,6 +2287,8 @@ def stage_attendance_outreach(
             "batch_label": batch_label,
             "source": "attendance_comms",
             "provider_template": notice["provider_template"],
+            **({"consent_policy_slug": consent_policy_slug}
+               if consent_policy_slug else {}),
             "basis": {
                 "source": "Attendance escalation — effective absence ladder",
                 "policy_title": notice["policy_title"],

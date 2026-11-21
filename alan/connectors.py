@@ -178,7 +178,8 @@ class AlanConnector(Protocol):
     def send(self, school_id: str, payload: Mapping[str, Any], *,
              approval_id: str) -> dict[str, Any]: ...
 
-    def handle_webhook(self, school_id: str, request: Mapping[str, Any]) -> ConnectorEvent: ...
+    def handle_webhook(self, school_id: str, request: Mapping[str, Any], *,
+                       app_secret: Optional[str] = None) -> ConnectorEvent: ...
 
 
 def _now() -> str:
@@ -389,13 +390,18 @@ class WhatsAppConnector(FixtureConnector):
     env_name = constants.CONNECTOR_SECRET_ENVS["whatsapp"]
     scopes = ("whatsapp_business_messaging",)
 
-    def handle_webhook(self, school_id: str, request: Mapping[str, Any]) -> ConnectorEvent:
+    def handle_webhook(self, school_id: str, request: Mapping[str, Any], *,
+                       app_secret: Optional[str] = None) -> ConnectorEvent:
         """Normalise one inbound message after verifying its signature.
 
         ``request`` must carry the exact raw request bytes under ``body`` and
         the ``X-Hub-Signature-256`` header under ``signature``.  There is no
         unsigned path: a missing signature, a re-serialised dict body or a bad
         digest is refused before the payload is parsed.
+
+        ``app_secret`` lets the caller pass the secret the receiving route
+        already trusts (ALAN-1 Day 15 reuses the existing verified webhook
+        rather than adding a second one).  Omitted, the connector env is used.
         """
         safe_school_id(school_id)
         raw = request.get("body")
@@ -407,7 +413,8 @@ class WhatsAppConnector(FixtureConnector):
         signature = request.get("signature")
         if not signature:
             raise ConnectorError("webhook signature missing; unsigned webhooks are refused")
-        if not verify_whatsapp_signature(body, str(signature)):
+        if not verify_whatsapp_signature(body, str(signature),
+                                         app_secret=app_secret):
             raise ConnectorError("webhook signature verification failed")
         try:
             payload = json.loads(body)

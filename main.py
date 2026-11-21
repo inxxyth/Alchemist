@@ -67,6 +67,8 @@ from alan import approvals as alan_approvals
 from alan import campaigns as campaign_service
 from alan.campaign_api import build_router as build_alan_campaign_router
 from alan.connector_api import build_router as build_alan_connector_router
+from alan.whatsapp_api import build_router as build_alan_whatsapp_router
+from alan import whatsapp as alan_whatsapp
 from alan.router import build_router as build_alan_chat_router
 from alan.template_api import build_router as build_alan_template_router
 from action_outbox import ActionOutbox
@@ -2466,6 +2468,85 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                 },
             )
 
+    # ALAN-1 Day 15: a WhatsApp notice staged by Alan carries the consent slug
+    # it was staged under.  Consent is re-checked at approval time (it may have
+    # been revoked or expired since) and `force` cannot bypass it — the same
+    # shape as the clinic medication gate above.
+    consent_slug = str(payload.get("consent_policy_slug") or "").strip()
+    if (record["action"] == "SEND_PARENT_NOTIFICATION" and consent_slug
+            and str(payload.get("channel") or "").lower() == "whatsapp"):
+        consent = alan_whatsapp.consent_state(
+            action_school, payload.get("student_id"))
+        if not consent.get("granted"):
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=record["action"],
+                outcome="BLOCKED",
+                actor=actor,
+                school_id=action_school,
+                detail={"action_id": action_id, "decision": "approve",
+                        "reviewer": body.reviewer,
+                        "api_school_id": caller_school,
+                        "refusal_code": "WHATSAPP_CONSENT_MISSING",
+                        "consent_policy_slug": consent_slug,
+                        "force": bool(body.force)},
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "WHATSAPP_CONSENT_REQUIRED",
+                    "refusal_code": "CONSENT_MISSING",
+                    "message": (
+                        "No active WhatsApp consent record for this student. "
+                        "Nothing was sent; reconnect consent before retrying."
+                    ),
+                    "consent_policy_slug": consent_slug,
+                },
+            )
+        # The curfew is a second hard gate for these payloads: only an explicit
+        # URGENT_COMPLIANCE priority passes the 20:00-07:00 GST window, and the
+        # bypass is audited. `force` is a retry override, not a curfew override.
+        window = curfew_guard.evaluate_curfew_window(
+            priority=str(payload.get("priority") or "ROUTINE"))
+        if not window.get("allowed_now"):
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=record["action"],
+                outcome="BLOCKED",
+                actor=actor,
+                school_id=action_school,
+                detail={"action_id": action_id, "decision": "approve",
+                        "reviewer": body.reviewer,
+                        "api_school_id": caller_school,
+                        "refusal_code": "CURFEW_ACTIVE",
+                        "release_at_utc": window.get("release_at_utc"),
+                        "force": bool(body.force)},
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "CURFEW_ACTIVE",
+                    "refusal_code": "CURFEW_ACTIVE",
+                    "message": (
+                        "Routine parent WhatsApp held until "
+                        f"{(window.get('release_at_gst') or '07:00')[:16]} GST."
+                    ),
+                    "release_at_utc": window.get("release_at_utc"),
+                },
+            )
+        if window.get("bypassed_curfew"):
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=record["action"],
+                outcome="CURFEW_BYPASSED",
+                actor=actor,
+                school_id=action_school,
+                detail={"action_id": action_id,
+                        "priority": window.get("priority"),
+                        "reason": window.get("reason"),
+                        "local_time_gst": window.get("local_time_gst")},
+            )
+
     readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
     if not readiness["ready"] and not body.force:
         blocker_codes = [c["code"] for c in readiness["blockers"]]
@@ -4322,6 +4403,27 @@ async def whatsapp_webhook(request: Request) -> dict[str, Any]:
         body.text, school_id=school_id, actor="whatsapp_webhook"
     )
 
+    # ALAN-1 Day 15: persist the verified inbound message once, PII-scrubbed,
+    # into connector_events (deduped on school + connector + external_id).
+    # This route already serves the relay shape, which is not the Meta Cloud
+    # shape a connector normalises; a refusal is recorded here and must never
+    # break the attendance classification path below.
+    try:
+        inbound_event: dict[str, Any] = alan_whatsapp.record_inbound(
+            school_id,
+            body=raw,
+            signature=signature,
+            intent=str(classification.get("intent") or ""),
+            actor="whatsapp_webhook",
+        )
+    except ValueError as exc:
+        inbound_event = {"status": "NOT_NORMALISED", "detail": str(exc)[:200]}
+        audit_log.record(
+            audit_log.EVENT_SYNC, "comms.whatsapp.inbound", "NOT_NORMALISED",
+            actor="whatsapp", school_id=school_id,
+            detail={"detail": str(exc)[:200]},
+        )
+
     student: Optional[dict[str, Any]] = None
     with get_pg_cursor() as (cur, _conn):
         if body.student_id is not None:
@@ -4354,6 +4456,7 @@ async def whatsapp_webhook(request: Request) -> dict[str, Any]:
         "redaction_count": scrubbed["redaction_count"],
         "student_matched": bool(student),
         "action": None,
+        "inbound_event": inbound_event,
     }
     if student is None:
         response["status"] = "NO_STUDENT_MATCH"
@@ -5932,6 +6035,9 @@ app.include_router(build_alan_campaign_router(lambda: approval_store))
 # ALAN-1 Day 14 — per-person Gmail and Calendar connect/revoke, health and
 # read-only inbox/calendar previews.
 app.include_router(build_alan_connector_router())
+# ALAN-1 Day 15 — WhatsApp Business read-only surfaces: inbound summary,
+# template draft preview, receipt counts. No send, no stage, no approve.
+app.include_router(build_alan_whatsapp_router(lambda: approval_store))
 
 
 @app.post("/api/v1/agent/run")
