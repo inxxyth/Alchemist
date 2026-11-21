@@ -35,8 +35,23 @@ person's account. The local demo has no Composio session, so health is
 `FIXTURE` with the exact missing input and `connect-url` returns the manual
 steps; a configured deployment moves to `PROVEN`. Teams/WhatsApp stay on Days
 15–16.
-**Day 15 next** (WhatsApp Business in Alan: inbound summary, template draft,
-approved send, receipts). See `PLAN.md` §12.
+**Day 15 complete** (2026-11-21) — WhatsApp Business in Alan: inbound summary,
+template draft, approved send and receipts; gate passed (ALAN-1 Day 15). A
+verified inbound message is normalised by the existing HMAC-checked webhook and
+stored once in `connector_events` (deduped on school + connector + external id);
+a redelivery returns the same row. The template preview is read-only and writes
+zero approval and zero outbox rows; staging reuses the existing attendance
+ladder and creates exactly one `SEND_PARENT_NOTIFICATION` with
+`channel=whatsapp` and the approved `provider_template`. Execution stays on
+`POST /api/v1/approvals/{id}/execute` → the replay-safe outbox →
+`messaging.deliver_whatsapp`. Consent and the 20:00–07:00 GST curfew are hard
+gates that `force` cannot bypass; only an audited `URGENT_COMPLIANCE` priority
+passes the curfew. Receipts move `SENT → DELIVERED → READ` monotonically and a
+cross-school receipt is refused. WhatsApp consent is recorded on the existing
+`consent_tokens` table under the `whatsapp_messaging` slug; no new table.
+Teams stays on Day 16.
+**Day 16 next** (Teams via Composio: channel/chat read and staged messages; a
+Teams message sends only after the human click). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -191,6 +206,7 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 14 is complete. Start Day 15 from `PLAN.md` §12 (WhatsApp Business in Alan:
-inbound summary, template draft, approved send, receipts).
+Day 15 is complete. Start Day 16 from `PLAN.md` §12 (Teams via Composio:
+channel/chat read and staged messages; a Teams message sends only after one
+human click; no @mention listener and no Azure app built by us).
 `/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.

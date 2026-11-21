@@ -493,6 +493,119 @@ image, so rebuild/recreate before Playwright. Teams/WhatsApp stay on Days
 
 ---
 
+## ALAN-1 — Day 15 (2026-11-21)
+
+WhatsApp Business in Alan: inbound summary, template draft, approved send and
+receipts. **No DDL change** — no new table, column, index, dependency, container
+or UI library. `connector_events` (Day 1, already unique on
+`school_id + connector + external_id`), `attendance_outreach`,
+`approval_actions`, `action_outbox` and `consent_tokens` carry the feature. No
+new webhook, no second stage endpoint, no second template ladder, no new Meta
+template name. Alan cannot send, approve or submit.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D15.1 | Inbound persistence + read-only aggregate | DONE | `alan/connectors.py`, `alan/whatsapp.py` (new), `main.py` | `pytest test_alan_whatsapp.py` **17 passed** — stored once, `DUPLICATE` on redelivery, same `event_id`, one row, `SCRUBBED` | `WhatsAppConnector.handle_webhook` gains an optional `app_secret` so the **existing** verified webhook reuses the one normaliser (HMAC over the exact bytes, PII scrub). `alan.whatsapp.record_inbound` inserts `connector_events` with `ON CONFLICT (school_id, connector, external_id) DO NOTHING`: a Meta redelivery returns the stored row and creates no second summary and no second attendance side effect. The relay webhook's own shape is not the Meta shape, so a normalisation refusal is recorded (`NOT_NORMALISED`) and never breaks the attendance classification path. The aggregate returns counts by intent and by scrub status plus scrubbed previews — never a phone, EID, email, student name or third-party name. |
+| ALAN-1 D15.2 | Template draft, consent-gated staging, approved send and receipts | DONE | `attendance_comms.py`, `alan/whatsapp.py`, `alan/whatsapp_api.py` (new), `main.py`, `alan/overview.py` | preview **0 approvals / 0 outbox**; stage **1 approval / 0 outbox**; execution **1 outbox row** with the mocked transport; `SENT → DELIVERED → READ` monotonic; cross-school receipt **403** + audited | The preview renders the existing ladder via `stage_attendance_outreach(dry_run=True)` and reports template name/language/variables, the masked recipient, consent and curfew state. Staging reuses the same ladder — exactly one `SEND_PARENT_NOTIFICATION` with `channel=whatsapp` and the approved `provider_template`, zero outbox rows. Execution stays on `POST /api/v1/approvals/{id}/execute` → replay-safe outbox → `messaging.deliver_whatsapp`; no read path sends. Consent uses the existing `consent_tokens` table under the `whatsapp_messaging` slug (or `whatsapp_messaging:<student_id>`), mirroring the clinic's `clinic_medication:<code>` convention. Consent and curfew are hard gates that `force` cannot bypass; only an audited `URGENT_COMPLIANCE` passes the curfew. Read endpoints: `GET /api/v1/plugin/whatsapp`, `/inbound`, `/receipts`, `/preview` — all GET, no POST. |
+| ALAN-1 D15.3 | Day 15 test suites | DONE | `test_alan_whatsapp.py` (new, 17), `web/src/lib/whatsapp.ts` (new), `web/src/lib/whatsapp.test.ts` (new, 22), `web/e2e/whatsapp.spec.ts` (new, 2), `Makefile` | added to the `make test` alan line; `pytest --collect-only -q` **728**; `npm --prefix web test` **200**; ALAN Playwright **26** | Backend pins: verified inbound once + scrubbed + redelivery deduped; unsigned/bad signature refused with zero rows; aggregate counts and scrub status with no PII; preview zero writes; stage one approval and zero outbox; execution one outbox row via the mocked transport; missing/expired/declined consent typed `CONSENT_MISSING`; revoked consent blocks execution even with `force`; curfew holds a routine send and `force` cannot bypass it; audited `URGENT_COMPLIANCE` bypass; monotonic receipts; cross-school receipt refused and audited; no read endpoint sends; tenant isolation; `MSOE_LLM_EXTERNAL=off`. Web pins: malformed rows dropped, missing status is a real zero, missing as-of is “not fresh”, blocked codes keep their exact code, count interpolation, EN/AR parity and Arabic labels. Playwright pins the read-only rendering contract and the Arabic mirror. |
+| ALAN-1 D15.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 15 complete … Day 16 next”; PLAN §12 Day 15 **DONE** | Records the consent-slug decision and the gate scoping below; Teams stays on Day 16. |
+
+**Day 15 gate evidence (2026-11-21, image rebuilt, `msoe_api` recreated):**
+
+- **Inbound**: a signed Cloud API message with a phone number and an address in
+  the body is stored once and its summary is scrubbed. The same payload again
+  returns `status=DUPLICATE`, `deduplicated=true`, the same `event_id`, and
+  `connector_events` still holds one row. An unsigned body and a wrong digest are
+  both refused (`INBOUND_REFUSED`) with zero rows written.
+- **Preview**: `GET /api/v1/plugin/whatsapp/preview?student_id=…` returns the
+  rendered `attendance_*_v1` template with its language and four positional
+  variables, the recipient masked to its last three digits, the consent state and
+  the curfew state. Approval rows **0**, outbox rows **0** — checked against the
+  tables, not the response body.
+- **Staging**: creates exactly one `PENDING_HUMAN_APPROVAL`
+  `SEND_PARENT_NOTIFICATION` carrying `channel=whatsapp`,
+  `consent_policy_slug=whatsapp_messaging` and the approved `provider_template`;
+  outbox rows **0**.
+- **Approved send**: `POST /api/v1/approvals/{id}/execute` creates one outbox row
+  and calls `messaging.deliver_whatsapp` with the approval id and the staged
+  template; the ledger flips to `SENT` with the provider message id.
+- **Consent**: no record, an expired record and a declined record are all typed
+  `CONSENT_MISSING` at staging with zero writes and an audited `REFUSED`. A
+  consent withdrawn between staging and approval blocks execution with `409
+  WHATSAPP_CONSENT_REQUIRED` **even with `force`**, and the transport is never
+  called.
+- **Curfew**: a routine notice staged at 22:00 GST is held; execution returns
+  `409 CURFEW_ACTIVE` and `force` does not override it. Only
+  `priority=URGENT_COMPLIANCE` passes the window, and the bypass writes an
+  audited `CURFEW_BYPASSED` row.
+- **Receipts**: the signed status webhook moves one row `SENT → DELIVERED →
+  READ`; a late `delivered` does not erase the later `read`. Counts equal the
+  `attendance_outreach` rows and `last_receipt_as_of` is present. A receipt
+  whose provider message id belongs to another school returns **403** and writes
+  an audited `receipt_school_mismatch`; the ledger row is unchanged.
+- **No direct sends**: five read endpoints (`/plugin/whatsapp`, `/inbound`,
+  `/receipts`, `/preview`, `/chat/overview`) are called with
+  `deliver_whatsapp` and `write_message` replaced by raising stubs; all return
+  200 and zero outbox rows are created.
+- **UI**: the Overview `alan-whatsapp` card renders the inbound summary, the
+  draft state and the receipt counts, offers no send/draft/approve/submit button,
+  form, textarea or input, and carries no phone number or address. Under Arabic
+  it renders `WhatsApp للأعمال` with `dir="rtl"` and no horizontal overflow.
+  The existing 13 routes, the Day 13 Arabic/RTL specs and the Day 14 connector
+  spec remain green.
+- `make test` exit 0 — 37 + 105 + 38 + **364 = 544 pytest**, live **14/14**;
+  `pytest --collect-only -q` **728**; `npm --prefix web test` **200**;
+  `npm --prefix web run build` PASS (**152.04 kB gzip**, cap 200 kB);
+  ALAN Playwright **26** (19 existing + 4 Day 13 + 1 Day 14 + 2 Day 15);
+  `git diff --check` clean.
+- Zero real PII: every inbound body, phone number and address in the tests is
+  synthetic (`+971 50 111 2233`, `parent@example.test`); the normaliser scrubs
+  before the row is written.
+
+**Decisions recorded:**
+
+1. **Consent lives on the existing `consent_tokens` table** under the
+   `whatsapp_messaging` slug (school-wide) or `whatsapp_messaging:<student_id>`
+   (per student), mirroring the clinic's `clinic_medication:<code>` prefix. No
+   table, column or index was added, and **no consent record is invented**: the
+   default state is “missing”, which is a typed refusal.
+2. **The consent and curfew hard gates apply only to Alan-staged payloads**
+   (those carrying `consent_policy_slug`). The Attendance page's WhatsApp channel
+   keeps its documented behaviour, so the existing WhatsApp delivery test in
+   `test_attendance_api.py` — which stages WhatsApp with no consent token —
+   stays green. Widening the gate to the attendance ladder would be a
+   behaviour change, not a Day 15 feature, and belongs in its own day.
+3. **`force` is a retry override, not a consent or curfew override.** Both gates
+   run before the generic readiness block, in the same shape as clinic
+   medication safety.
+
+**Corrections recorded for the next reviewer:**
+
+- An earlier draft of this work claimed the Alan routers were not mounted.
+  They are: FastAPI 0.163 wraps included routers in `_IncludedRouter`, so
+  `app.routes` does not flatten them and a naive `getattr(route, "path")` scan
+  reports them missing. The endpoints answer `401` (auth required), not `404`.
+- `alan.whatsapp.record_inbound` initially used `chat_service._one()` for its
+  INSERT. `_one` never commits, so every inbound message was silently rolled
+  back. It now uses `_execute`. The test suite caught this; it is recorded so the
+  pattern is not repeated.
+- The first curfew fixture in the test file replaced
+  `curfew_guard.evaluate_curfew_window` wholesale, which made
+  `URGENT_COMPLIANCE` unable to bypass. The fixture now freezes only the clock
+  (12:00 / 22:00 GST) and leaves the rule intact.
+
+**Delta for the next reviewer:** the live demo has no inbound WhatsApp messages
+and no pending WhatsApp approval, so the Playwright spec asserts the read-only
+rendering contract and the explicit empty states; the seeded pending-approval and
+receipt transitions are pinned at the data layer by the 17 Python tests. Live
+sending additionally needs `MSOE_WHATSAPP_TOKEN` and
+`MSOE_WHATSAPP_PHONE_NUMBER_ID`, and the template names
+(`attendance_<stage>_v1`, `attendance_family_<stage>_v1`) must exist and be
+approved in the school's Meta Business account. Teams stays on Day 16; the
+campaign composer and Phase B UI pass remain open.
+
+---
+
 ## ALAN-1 — Day 13 (2026-11-18)
 
 M6 Arabic staff mode: RTL shell, bilingual clause captions and Arabic intents.
