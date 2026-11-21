@@ -414,8 +414,8 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
 
     @router.get("/overview")
     def overview(request: Request) -> dict[str, Any]:
-        school_id, _person_id, _role, _permissions = _identity(request)
-        return overview_summary(school_id)
+        school_id, person_id, _role, _permissions = _identity(request)
+        return overview_summary(school_id, person_id=person_id)
 
     # ALAN-1 Day 4 — the proactive brief.  Both endpoints are read-only: the
     # on-demand run produces a brief and its run row, and stages nothing.

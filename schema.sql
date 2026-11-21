@@ -1067,6 +1067,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS connector_accounts_uidx
 ALTER TABLE connector_accounts ADD COLUMN IF NOT EXISTS person_id VARCHAR(128);
 CREATE INDEX IF NOT EXISTS connector_accounts_person_idx
     ON connector_accounts (school_id, connector, person_id);
+-- ALAN-1 Day 14: one account per person per connector.  Additive; the
+-- existing school-level unique key stays for service accounts.
+CREATE UNIQUE INDEX IF NOT EXISTS connector_accounts_person_uidx
+    ON connector_accounts (school_id, connector, person_id)
+    WHERE person_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS connector_events (
     event_id      BIGSERIAL PRIMARY KEY,

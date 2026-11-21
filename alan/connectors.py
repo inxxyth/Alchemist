@@ -166,7 +166,8 @@ class AlanConnector(Protocol):
     # scoped to that person's own connected account; it is never a school-wide
     # mailbox reader unless the caller is a service session.
     def health(self, school_id: str, *,
-               person_id: Optional[str] = None) -> dict[str, Any]: ...
+               person_id: Optional[str] = None,
+               probe: bool = True) -> dict[str, Any]: ...
 
     def read(self, school_id: str, query: ConnectorQuery, *,
              person_id: Optional[str] = None) -> ConnectorResult: ...
@@ -219,7 +220,8 @@ class FixtureConnector:
 
     # -- health -------------------------------------------------------------
     def health(self, school_id: str, *,
-               person_id: Optional[str] = None) -> dict[str, Any]:
+               person_id: Optional[str] = None,
+               probe: bool = True) -> dict[str, Any]:
         # Fixtures are synthetic and school-scoped; a live read is per person.
         safe_school_id(school_id)
         configured = bool(os.environ.get(self.env_name)) if self.env_name else False

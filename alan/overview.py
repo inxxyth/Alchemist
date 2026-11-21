@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import evidence
+from . import connector_accounts
 from .chat_service import _one, _rows
 from .worker import latest_brief
 
@@ -25,7 +26,8 @@ def _count(sql: str, params: tuple[Any, ...]) -> int:
         return 0
 
 
-def overview(school_id: str) -> dict[str, Any]:
+def overview(school_id: str,
+             person_id: str | None = None) -> dict[str, Any]:
     """The Overview tab's tiles, every number a row count.
 
     Zero is returned as zero: no tile is a placeholder, and a missing table is
@@ -120,6 +122,14 @@ def overview(school_id: str) -> dict[str, Any]:
         "window": "all",
     }
 
+    # Day 14: connector health is per person and names the exact missing input.
+    # The overview never probes the network; the connectors page can.
+    try:
+        connector_rows = connector_accounts.health(
+            school_id, person_id, probe=False)["connectors"]
+    except Exception:
+        connector_rows = []
+
     return {
         "status": "OK",
         "school_id": school_id,
@@ -147,6 +157,7 @@ def overview(school_id: str) -> dict[str, Any]:
         "workflows": workflows,
         "week": week,
         "approvals": approvals,
+        "connectors": connector_rows,
         # Day 4: the latest persisted brief, or an honest NOT_YET sentence.
         "brief": latest_brief(school_id),
         "alan_can_write": False,

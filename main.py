@@ -66,6 +66,7 @@ from agent.policy import AgentGuardrailError
 from alan import approvals as alan_approvals
 from alan import campaigns as campaign_service
 from alan.campaign_api import build_router as build_alan_campaign_router
+from alan.connector_api import build_router as build_alan_connector_router
 from alan.router import build_router as build_alan_chat_router
 from alan.template_api import build_router as build_alan_template_router
 from action_outbox import ActionOutbox
@@ -5928,6 +5929,9 @@ app.include_router(build_alan_chat_router(_agent_services))
 app.include_router(build_alan_template_router())
 # ALAN-1 Day 12 — circular campaigns: dry-run preview and one-approval staging.
 app.include_router(build_alan_campaign_router(lambda: approval_store))
+# ALAN-1 Day 14 — per-person Gmail and Calendar connect/revoke, health and
+# read-only inbox/calendar previews.
+app.include_router(build_alan_connector_router())
 
 
 @app.post("/api/v1/agent/run")
