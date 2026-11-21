@@ -27,8 +27,16 @@ bilingual clause captions and Arabic intents; gate passed (ALAN-1 Day 13).
 English remains the default; the loaded pack has no Arabic clause title, so the
 UI shows the explicit “Arabic title not in pack” marker rather than a
 translation. The campaign composer UI and the Phase B UI pass remain open.
-**Day 14 next** (Composio per-person Gmail + Calendar: connect/revoke UI,
-connector health tile, inbox card). See `PLAN.md` §12.
+**Day 14 complete** (2026-11-20/21) — per-person Gmail + Google Calendar:
+connect/revoke, connector health tile and read-only inbox card; gate passed
+(ALAN-1 Day 14). A connection belongs to the authenticated staff member; a
+second teacher sees `NOT_CONNECTED` and cannot read or revoke the first
+person's account. The local demo has no Composio session, so health is
+`FIXTURE` with the exact missing input and `connect-url` returns the manual
+steps; a configured deployment moves to `PROVEN`. Teams/WhatsApp stay on Days
+15–16.
+**Day 15 next** (WhatsApp Business in Alan: inbound summary, template draft,
+approved send, receipts). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -183,6 +191,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 13 is complete. Start Day 14 from `PLAN.md` §12 (Composio per-person Gmail
-+ Calendar: connect/revoke UI, connector health tile, inbox card).
+Day 14 is complete. Start Day 15 from `PLAN.md` §12 (WhatsApp Business in Alan:
+inbound summary, template draft, approved send, receipts).
 `/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.

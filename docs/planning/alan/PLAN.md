@@ -869,7 +869,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 
 | Day | Work | Gate |
 |---|---|---|
-| 14 | Composio per-person Gmail + Calendar: connect/revoke UI, connector health tile, inbox card | Each staff member connects their own account; a teacher's mail is not school-wide |
+| 14 | Composio per-person Gmail + Calendar: connect/revoke UI, connector health tile, inbox card | **DONE** — each staff member connects their own account; the store is scoped by `school_id` + `person_id`, `token_ref` is `composio:session` and no token/email is accepted or returned; a second teacher sees `NOT_CONNECTED` and cannot revoke the first person's account; revoke blocks the inbox and calendar read; the Overview health tile and inbox card are per person with the exact missing input; no send/draft/approve control; 527 pytest + 14/14 live; 178 web; build 149.95 kB; 24 Playwright. Live Composio consent is not configured in the local demo, so the proven state is `FIXTURE` with the exact `COMPOSIO_API_KEY` / `MSOE_COMPOSIO_MCP_URL` input |
 | 15 | WhatsApp Business in Alan: inbound summary, template draft, approved send, receipts | Drafts only; send via approval; curfew and consent enforced |
 | 16 | Teams via Composio: channel/chat read + **staged messages** (draft → one-click approval → outbox), meeting brief from the calendar | A Teams message sends only after the human click; no @mention listener; no Azure app built by us |
 | 17 | Teams depth + buffer: channel context for briefs, meeting prep and notes from a **shared transcript** (no live join), absorb slippage from Days 14–16 | Brief cites calendar and channel evidence; no meeting bot; buffer used or Phase C polish pulled forward |

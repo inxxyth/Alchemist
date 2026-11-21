@@ -436,6 +436,63 @@ total automatically.
 
 ---
 
+## ALAN-1 — Day 14 (2026-11-20/21)
+
+Per-person Gmail and Google Calendar: connect/revoke, connector health and a
+read-only inbox card. **Additive DDL only:** a partial unique index
+`connector_accounts_person_uidx` on `(school_id, connector, person_id)`; no new
+table, column, dependency, container or UI library. No send, draft, approval or
+submit path is added.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D14.1 | Per-person connector account store and API | DONE | `alan/connector_accounts.py` (new), `alan/connector_api.py` (new), `alan/connectors.py`, `alan/ddl.py`, `alan/overview.py`, `alan/router.py`, `main.py`, `schema.sql` | `pytest test_alan_connectors_api.py` **11 passed**; live connect → `FIXTURE`, inbox **3** items, revoke → `BLOCKED`/`REVOKED` | A connection belongs to the authenticated staff member. `connect` records only a deterministic `composio:<digest>` account pointer and the fixed `token_ref` `composio:session`; a client-supplied token/email is ignored and never echoed. Reads/revokes are scoped by `school_id` **and** `person_id`, so another staff member cannot see or revoke the account. Health names `NOT_CONNECTED`/`REVOKED`/`FIXTURE`/`PROVEN`/`BLOCKED`/`ERROR` with the exact missing input. Gmail/Calendar reads are read-only and PII-scrubbed; connect/revoke are audited on `EVENT_AUTH` with no secrets. Endpoints: `GET /api/v1/plugin/connectors`, `POST /{connector}/connect`, `POST /{connector}/revoke`, `GET /{connector}/connect-url`, `GET /inbox`, `GET /calendar`. The Overview payload now carries the caller's own connector health. |
+| ALAN-1 D14.2 | Connect/revoke UI, health tile and inbox card | DONE | `web/src/lib/connectors.ts` (new), `web/src/lib/chat.ts`, `web/src/api/client.ts`, `web/src/components/settings/Connectors.tsx` (new), `web/src/components/plugin/ConnectorCards.tsx` (new), `web/src/components/plugin/Overview.tsx`, `web/src/components/plugin/PluginShell.tsx`, `web/src/components/Layout.tsx`, `web/src/App.tsx`, `web/src/pages/Connectors.tsx` (new), `web/src/lib/branding.ts`, `web/src/styles.css` | `npx tsc --noEmit` clean; `npm --prefix web test` **178 passed**; build **149.95 kB gzip**; Playwright connect → inbox → revoke **passed** | `/connectors` lists Gmail and Google Calendar for the signed-in person with status, exact detail, scopes, connect/reconnect and revoke. The Overview health tile shows the same per-person status and names the missing input; the inbox card shows the caller's own scrubbed messages, or an explicit “connect Gmail” sentence and a link to Settings. No connector surface offers send/draft/approve/submit. The page is localized EN/AR and logical-property/RTL safe; the 360 px collapse does not scroll sideways. |
+| ALAN-1 D14.3 | Day 14 test suites | DONE | `test_alan_connectors_api.py` (new, 11), `web/src/lib/connectors.test.ts` (new, 9), `web/e2e/connectors.spec.ts` (new, 1), `Makefile` | added to the `make test` alan line; `pytest --collect-only -q` **711**; Playwright ALAN set **24 passed** | Backend: per-person health with the exact missing input; token/email body ignored; inbox owner-only and scrubbed; another person cannot revoke/see; revoke blocks the read; calendar read-only and per person; cross-tenant invisible; unsupported connector 422; audited connect/revoke with no secrets and zero outbox rows; Overview health person-scoped. Web: row/item validation, status→tone, EN/AR status labels, ACTIVE-only connected, detail precedence, blocked inbox. Playwright: connect Gmail → `FIXTURE` health + inbox items → revoke → blocked inbox, with no send/draft/approve control. |
+| ALAN-1 D14.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 14 complete … Day 15 next”; PLAN §12 Day 14 **DONE** | Keeps the live Composio consent dependency explicit and leaves the campaign composer / Phase B UI pass open. |
+
+**Day 14 gate evidence (2026-11-21, image rebuilt, `msoe_api` recreated):**
+
+- **Per-person connection**: a teacher launch session connects Gmail; the same
+  person's health is `FIXTURE` (no Composio session configured) and the inbox
+  returns the synthetic fixture's 3 scrubbed items. A second teacher in the
+  same school sees `BLOCKED` / `NOT_CONNECTED` and an empty inbox; an attempt to
+  revoke the first teacher's account returns **404**. A second school cannot
+  see or revoke the account.
+- **Revoke**: the owner revokes Gmail → status `REVOKED`, health `BLOCKED` with
+  reason `REVOKED`, inbox `BLOCKED` with the same reason and zero items.
+- **Calendar**: connect and read return the caller's own synthetic event;
+  another person is `NOT_CONNECTED`; there is no draft/send path.
+- **No writes**: connect/revoke audit rows exist on `EVENT_AUTH` with only the
+  account reference/token reference; zero approval and zero outbox rows are
+  created. No token or email is accepted or returned.
+- **UI**: `/connectors` and the Overview health/inbox cards agree with the API;
+  the Playwright walkthrough connects, reads, revokes and confirms the blocked
+  state. The existing 13 routes and the Day 13 Arabic/RTL specs remain green.
+- `make test` exit 0 — 37 + 105 + 38 + **347 = 527 pytest**, live **14/14**;
+  `pytest --collect-only -q` **711**; `npm --prefix web test` **178**;
+  `npm --prefix web run build` PASS (**149.95 kB gzip**, cap 200 kB);
+  ALAN Playwright **24 passed** (19 existing + 4 Day 13 + 1 Day 14);
+  `git diff --check` clean.
+- Zero real PII: the connector fixtures are synthetic (`msg-syn-*`,
+  `evt-syn-*`, `parent@example.test`); the read path scrubs before the UI.
+
+**Day 14 gate: PASS** — each staff member connects and reads their own Gmail
+and Calendar; another person sees `NOT_CONNECTED`; revoke blocks the read; the
+health tile and inbox card are per person and name the exact missing input; no
+send/draft/approve/submit control exists. The live Composio OAuth consent is
+not configured in this local demo, so the proven state is `FIXTURE` with the
+exact `COMPOSIO_API_KEY` / `MSOE_COMPOSIO_MCP_URL` input, and `connect-url`
+returns the manual steps or an operator-supplied link.
+
+**Delta for the next reviewer:** a real deployment sets a Composio MCP URL/API
+key; the same account pointer and per-person user id then read live, and the
+health moves from `FIXTURE` to `PROVEN`. Python changes are baked into the API
+image, so rebuild/recreate before Playwright. Teams/WhatsApp stay on Days
+15–16; the campaign composer and Phase B UI pass remain open.
+
+---
+
 ## ALAN-1 — Day 13 (2026-11-18)
 
 M6 Arabic staff mode: RTL shell, bilingual clause captions and Arabic intents.
