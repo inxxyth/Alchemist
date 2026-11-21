@@ -19,6 +19,12 @@ import type {
   ConnectorReadResponse,
 } from "../lib/connectors";
 import type { TemplateListResponse, TemplateRow } from "../lib/template";
+import type {
+  WhatsAppInboundSummary,
+  WhatsAppOverview,
+  WhatsAppPreview,
+  WhatsAppReceiptSummary,
+} from "../lib/whatsapp";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -709,6 +715,26 @@ export const api = {
   connectorCalendar: (limit = 5) =>
     request<ConnectorReadResponse>(
       `/api/v1/plugin/connectors/calendar${query({ limit })}`,
+    ),
+  // ALAN-1 Day 15: WhatsApp Business read-only surfaces. No stage, no send.
+  whatsappOverview: () =>
+    request<WhatsAppOverview>("/api/v1/plugin/whatsapp"),
+  whatsappInbound: (limit = 5) =>
+    request<WhatsAppInboundSummary>(
+      `/api/v1/plugin/whatsapp/inbound${query({ limit })}`,
+    ),
+  whatsappReceipts: () =>
+    request<WhatsAppReceiptSummary>("/api/v1/plugin/whatsapp/receipts"),
+  whatsappPreview: (studentId: number, options: {
+    minStage?: string;
+    language?: string;
+  } = {}) =>
+    request<WhatsAppPreview>(
+      `/api/v1/plugin/whatsapp/preview${query({
+        student_id: studentId,
+        min_stage: options.minStage,
+        language: options.language,
+      })}`,
     ),
   streamChat: streamChatEvents,
 };
