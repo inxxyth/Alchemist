@@ -2631,3 +2631,81 @@ tr:target {
   color: var(--critical);
   overflow-wrap: anywhere;
 }
+
+/* Day 14 — per-person Gmail and Calendar connectors. Logical properties keep
+   the rows mirrored under RTL; status is text + badge, never colour alone. */
+.alan-connectors {
+  display: grid;
+  gap: 16px;
+}
+
+.alan-connector-grid {
+  align-items: start;
+}
+
+.alan-connector-row {
+  display: grid;
+  gap: 8px;
+}
+
+.alan-connector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.alan-connector-head h2 {
+  margin: 0;
+}
+
+.alan-connector-scopes code {
+  overflow-wrap: anywhere;
+}
+
+.alan-connector-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alan-connector-error {
+  padding: 10px 12px;
+  border: 1px solid var(--critical);
+  border-radius: 8px;
+  color: var(--critical);
+}
+
+.alan-connector-health-list,
+.alan-inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.alan-connector-health-row,
+.alan-inbox-item {
+  display: grid;
+  gap: 2px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--alan-rule);
+}
+
+.alan-connector-health-row:last-child,
+.alan-inbox-item:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.alan-inbox-summary {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .alan-connector-actions .btn {
+    inline-size: 100%;
+  }
+}

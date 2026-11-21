@@ -13,6 +13,11 @@ import type { FamilyShield, OutreachSummary } from "../lib/shield";
 import type { ModerationSummary } from "../lib/moderation";
 import type { CosignReadiness } from "../lib/cosign";
 import type { ArtifactListResponse } from "../lib/artifact";
+import type {
+  ConnectorAccount,
+  ConnectorHealthResponse,
+  ConnectorReadResponse,
+} from "../lib/connectors";
 import type { TemplateListResponse, TemplateRow } from "../lib/template";
 
 export class ApiError extends Error {
@@ -671,6 +676,39 @@ export const api = {
     }>(
       `/api/v1/plugin/templates/${encodeURIComponent(kind)}/active`,
       { method: "DELETE" },
+    ),
+  // Day 14: per-person Gmail/Calendar accounts. Connect/revoke only record the
+  // person's own account pointer; there is no send, draft or approval here.
+  connectors: () =>
+    request<ConnectorHealthResponse>("/api/v1/plugin/connectors"),
+  connectConnector: (connector: string) =>
+    request<{ status: string; school_id: string; account: ConnectorAccount }>(
+      `/api/v1/plugin/connectors/${encodeURIComponent(connector)}/connect`,
+      { method: "POST" },
+    ),
+  revokeConnector: (connector: string) =>
+    request<{ status: string; school_id: string; account: ConnectorAccount }>(
+      `/api/v1/plugin/connectors/${encodeURIComponent(connector)}/revoke`,
+      { method: "POST" },
+    ),
+  connectorConnectUrl: (connector: string) =>
+    request<{
+      connector: string;
+      status: string;
+      url?: string | null;
+      source: string;
+      steps?: string[];
+      note?: string;
+    }>(
+      `/api/v1/plugin/connectors/${encodeURIComponent(connector)}/connect-url`,
+    ),
+  connectorInbox: (limit = 5) =>
+    request<ConnectorReadResponse>(
+      `/api/v1/plugin/connectors/inbox${query({ limit })}`,
+    ),
+  connectorCalendar: (limit = 5) =>
+    request<ConnectorReadResponse>(
+      `/api/v1/plugin/connectors/calendar${query({ limit })}`,
     ),
   streamChat: streamChatEvents,
 };

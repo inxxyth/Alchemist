@@ -6,6 +6,7 @@
 // pins the reducer so reconnect/replay is testable without a browser.
 
 import type { MorningBrief } from "./brief";
+import type { ConnectorHealthRow } from "./connectors";
 import { translate, type Locale } from "./branding";
 
 export type ChatRole = "user" | "assistant" | "system" | "tool";
@@ -114,6 +115,7 @@ export interface ChatOverview {
     window: string;
   };
   brief: MorningBrief;
+  connectors?: ConnectorHealthRow[];
   alan_can_write: boolean;
 }
 

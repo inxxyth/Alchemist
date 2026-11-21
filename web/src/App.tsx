@@ -10,6 +10,7 @@ import { Attendance } from "./pages/Attendance";
 import { Chat } from "./pages/Chat";
 import { Clinic } from "./pages/Clinic";
 import { Compliance } from "./pages/Compliance";
+import { Connectors } from "./pages/Connectors";
 import { Curriculum } from "./pages/Curriculum";
 import { Dashboard } from "./pages/Dashboard";
 import { Executive } from "./pages/Executive";
@@ -142,6 +143,14 @@ function Routing() {
             element={
               <RequirePermission permission="templates.manage">
                 <Templates />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="connectors"
+            element={
+              <RequirePermission permission="chat">
+                <Connectors />
               </RequirePermission>
             }
           />

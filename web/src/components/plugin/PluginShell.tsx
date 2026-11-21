@@ -55,6 +55,7 @@ const WORKBENCH_LABEL_KEYS: Record<string, MessageKey> = {
   "/audit": "audit",
   "/graph": "graph",
   "/templates": "templates",
+  "/connectors": "connectors",
 };
 
 const WORKBENCH_DETAIL_KEYS: Record<string, MessageKey> = {
@@ -73,6 +74,7 @@ const WORKBENCH_DETAIL_KEYS: Record<string, MessageKey> = {
   "/audit": "workbenchAudit",
   "/graph": "workbenchGraph",
   "/templates": "workbenchTemplates",
+  "/connectors": "connectorsSubtitle",
 };
 
 function statusKey(status: string | null | undefined): MessageKey {
