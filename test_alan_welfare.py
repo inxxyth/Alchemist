@@ -191,8 +191,16 @@ def _seed_convergence(school_id: str, grade: int = 9) -> int:
     _clinic_visit(school_id, student_id, 3)
     _clinic_visit(school_id, student_id, 9)
     today = date.today()
-    _absence(school_id, student_id, _last_friday(today))
-    _absence(school_id, student_id, today - timedelta(days=2))
+    friday = _last_friday(today)
+    # On a Sunday, ``today - 2`` *is* the Friday, so a naive seed inserts the
+    # same (student, date) twice and trips attendance_logs_student_date_uidx.
+    # The seed needs two distinct absences, so step back again (to the
+    # Wednesday) rather than colliding.
+    recent = today - timedelta(days=2)
+    if recent == friday:
+        recent = friday - timedelta(days=2)
+    _absence(school_id, student_id, friday)
+    _absence(school_id, student_id, recent)
     _grade_submission(school_id, student_id, raw=60, historical=82)
     return student_id
 
@@ -421,8 +429,12 @@ def test_staging_cannot_bypass_the_suppression_even_with_force(
 def test_a_non_converging_student_still_gets_the_normal_path(school) -> None:
     """The suppression is per student: an ordinary absence is unaffected."""
     ordinary = _student(school)
-    _absence(school, ordinary, _last_friday(date.today()))
-    _absence(school, ordinary, date.today() - timedelta(days=2))
+    friday = _last_friday(date.today())
+    recent = date.today() - timedelta(days=2)
+    if recent == friday:  # Sunday: two distinct absences, same reason as above
+        recent = friday - timedelta(days=2)
+    _absence(school, ordinary, friday)
+    _absence(school, ordinary, recent)
 
     scan = _scan(school)
     issue = next(item for item in scan["issues"]
