@@ -115,10 +115,24 @@ MEMORY_SOURCES: tuple[str, ...] = ("explicit", "inferred", "system")
 CONNECTOR_IDS: tuple[str, ...] = (
     "gmail",
     "m365",
+    "teams",
     "whatsapp",
     "calendar",
     "drive",
 )
+
+#: Day 16: the per-person connectors a staff member can connect.  Teams is
+#: separate from Microsoft 365 mail on purpose — consent can exist for one and
+#: not the other (CONNECTORS-VOICE.md §5.4).
+PERSONAL_CONNECTORS: tuple[str, ...] = ("gmail", "calendar", "teams")
+
+#: Scopes for connectors that are not in ``connectors.connector_registry()``.
+#: Teams lives in ``alan.teams`` to keep its Composio toolkit separate; keeping
+#: the scope list here lets the account store read it without an import cycle.
+CONNECTOR_SCOPES: dict[str, tuple[str, ...]] = {
+    "teams": ("ChannelMessage.Read.All", "ChannelMessage.Send",
+              "Team.ReadBasic.All"),
+}
 CONNECTOR_ACCOUNT_STATUSES: tuple[str, ...] = ("ACTIVE", "EXPIRED", "REVOKED", "ERROR")
 CONNECTOR_DIRECTIONS: tuple[str, ...] = ("inbound", "outbound")
 
@@ -129,6 +143,7 @@ CONNECTOR_DIRECTIONS: tuple[str, ...] = ("inbound", "outbound")
 CONNECTOR_SECRET_ENVS: dict[str, str] = {
     "gmail": "COMPOSIO_API_KEY",
     "m365": "MSOE_M365_TENANT_TOKEN",
+    "teams": "COMPOSIO_API_KEY",
     "whatsapp": "MSOE_WHATSAPP_APP_SECRET",
     "calendar": "COMPOSIO_API_KEY",
     "drive": "MSOE_DRIVE_SANDBOX_TOKEN",

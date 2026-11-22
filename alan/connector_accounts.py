@@ -29,13 +29,16 @@ from typing import Any, Optional
 import audit_log
 import psycopg2
 
-from . import connectors
+from . import connectors, constants
 from .chat_service import _execute, _one, _rows
 
-#: Day 14 exposes exactly these two connectors. Teams/WhatsApp arrive later.
+#: Day 14 shipped Gmail and Calendar; Day 16 adds Teams as a third per-person
+#: connector. WhatsApp stays a school-level business account, not a personal one.
 DAY14_CONNECTORS: tuple[str, ...] = ("gmail", "calendar")
+PERSONAL_CONNECTORS: tuple[str, ...] = constants.PERSONAL_CONNECTORS
 
-LABELS = {"gmail": "Gmail", "calendar": "Google Calendar"}
+LABELS = {"gmail": "Gmail", "calendar": "Google Calendar",
+          "teams": "Microsoft Teams"}
 
 #: A *reference* to the server-side session, never a token.
 TOKEN_REF = "composio:session"
@@ -72,11 +75,20 @@ def _clean_person(person_id: Optional[str]) -> str:
 
 def _clean_connector(connector: str) -> str:
     key = str(connector or "").lower()
-    if key not in DAY14_CONNECTORS:
+    if key not in PERSONAL_CONNECTORS:
         raise ConnectorAccountError(
-            f"connector must be one of {list(DAY14_CONNECTORS)}; got {connector!r}"
+            f"connector must be one of {list(PERSONAL_CONNECTORS)}; "
+            f"got {connector!r}"
         )
     return key
+
+
+def _scopes_for(connector: str) -> list[str]:
+    """Scopes for a connector, without importing ``alan.teams`` eagerly."""
+    registry = connectors.connector_registry()
+    if connector in registry:
+        return list(registry[connector].scopes)
+    return list(constants.CONNECTOR_SCOPES.get(connector, ()))
 
 
 def _account_ref(school_id: str, person_id: str, connector: str) -> str:
@@ -165,8 +177,7 @@ def connect(school_id: str, person_id: Optional[str], connector: str) -> dict[st
     if not _store_ready():
         raise ConnectorAccountError("connector account store is not initialised")
 
-    registry = connectors.connector_registry()
-    scopes = list(registry[key].scopes)
+    scopes = _scopes_for(key)
     external_account = _account_ref(school_id, person, key)
     row = _execute(
         """
@@ -245,7 +256,13 @@ def health(school_id: str, person_id: Optional[str],
     accounts = {row["connector"]: row for row in list_accounts(school_id, person)}
     registry = connectors.connector_registry()
     rows: list[dict[str, Any]] = []
-    for key in DAY14_CONNECTORS:
+    for key in PERSONAL_CONNECTORS:
+        if key not in registry:
+            # Teams owns its own Composio toolkit in ``alan.teams``; the import
+            # is deferred so the two modules cannot form a cycle.
+            from . import teams as teams_service
+            rows.append(teams_service.health(school_id, person, probe=probe))
+            continue
         connector = registry[key]
         base: dict[str, Any] = {
             "connector": key,

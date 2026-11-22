@@ -18,6 +18,7 @@ import curfew_guard
 import grading_engine
 import mail_transport
 import messaging
+from alan import teams as teams_service
 
 _CLINIC_LOCAL_ACTIONS = {
     "CLINIC_ADMINISTER_MEDICATION",
@@ -479,6 +480,52 @@ def build_readiness(record: dict[str, Any], adapter: Any,
                 else "Attendance effect has no clinic episode id.",
                 "clinic_service",
             ))
+    elif action == teams_service.TEAMS_ACTION:
+        # Teams is a channel, not a host write. Delivery is one approved message
+        # through the replay-safe outbox; there is no live join and no recording.
+        school = str(payload.get("school_id") or record.get("school_id")
+                     or "default")
+        checks.append(_check(
+            "TEAMS_DELIVERY", True, "warning",
+            "Approved Teams message: one human click, then the replay-safe outbox.",
+            "alan.teams",
+        ))
+        checks.append(_check(
+            "TEAMS_CHANNEL", bool(str(payload.get("channel_id") or "").strip()),
+            "blocker",
+            "A Teams channel is named." if payload.get("channel_id")
+            else "No Teams channel is named.",
+            "alan.teams",
+        ))
+        checks.append(_check(
+            "TEAMS_BODY", bool(str(payload.get("body") or "").strip()),
+            "blocker",
+            "The message body is rendered." if payload.get("body")
+            else "The message body is empty; nothing to send.",
+            "alan.teams",
+        ))
+        account = teams_service.account(school, payload.get("person_id"))
+        active = bool(account and account.get("status") == "ACTIVE")
+        checks.append(_check(
+            "TEAMS_CONNECTOR_ACCOUNT", active, "blocker",
+            "The staging person's Teams account is active."
+            if active else
+            "The staging person's Teams account is missing or revoked; "
+            "reconnect before sending.",
+            "alan.teams",
+        ))
+        checks.append(_check(
+            "TEAMS_NO_LIVE_JOIN", True, "warning",
+            "No live meeting join, no recording and no transcript in this build.",
+            "alan.teams",
+        ))
+        context["teams"] = {
+            "channel_id": payload.get("channel_id"),
+            "channel_name": payload.get("channel_name"),
+            "content_type": payload.get("content_type") or "text",
+            "account_ref": (account or {}).get("account_ref"),
+            "redaction_count": payload.get("redaction_count"),
+        }
     elif target is None:
         checks.append(_check(
             "SIMULATED_WRITE", True, "warning",

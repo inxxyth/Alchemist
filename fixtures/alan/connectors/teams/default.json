@@ -1,0 +1,43 @@
+{
+  "connector": "teams",
+  "school_id": "default",
+  "as_of": "2026-11-22",
+  "note": "Synthetic fixture. No real channel, message, person, tenant id or student record.",
+  "channels": [
+    {
+      "channel_id": "chan-synthetic-leadership",
+      "name": "Synthetic Leadership",
+      "description": "Synthetic staff channel for the demo.",
+      "members": 6
+    },
+    {
+      "channel_id": "chan-synthetic-grade9",
+      "name": "Synthetic Grade 9",
+      "description": "Synthetic class channel for the demo.",
+      "members": 4
+    }
+  ],
+  "items": [
+    {
+      "external_id": "msg-teams-0001",
+      "summary": "Synthetic note: the Grade 9 assembly moves to period 3.",
+      "occurred_at": "2026-11-21T08:20:00+04:00",
+      "labels": ["chan-synthetic-grade9", "staff"],
+      "pii_scrubbed": true
+    },
+    {
+      "external_id": "msg-teams-0002",
+      "summary": "Synthetic note: please review the draft inspection binder.",
+      "occurred_at": "2026-11-21T09:05:00+04:00",
+      "labels": ["chan-synthetic-leadership", "staff"],
+      "pii_scrubbed": true
+    },
+    {
+      "external_id": "msg-teams-0003",
+      "summary": "Synthetic note: cover rota for Tuesday is confirmed.",
+      "occurred_at": "2026-11-22T07:40:00+04:00",
+      "labels": ["chan-synthetic-leadership", "staff"],
+      "pii_scrubbed": true
+    }
+  ]
+}

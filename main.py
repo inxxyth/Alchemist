@@ -68,6 +68,8 @@ from alan import campaigns as campaign_service
 from alan.campaign_api import build_router as build_alan_campaign_router
 from alan.connector_api import build_router as build_alan_connector_router
 from alan.whatsapp_api import build_router as build_alan_whatsapp_router
+from alan.teams_api import build_router as build_alan_teams_router
+from alan import teams as alan_teams
 from alan import whatsapp as alan_whatsapp
 from alan.router import build_router as build_alan_chat_router
 from alan.template_api import build_router as build_alan_template_router
@@ -2272,6 +2274,43 @@ def _dispatch_campaign(record: dict[str, Any],
     }
 
 
+def _dispatch_teams_message(record: dict[str, Any],
+                           action_id: str) -> dict[str, Any]:
+    """Send one approved Teams message, replay-safely.
+
+    The transport is :func:`alan.teams.deliver_message`; it refuses without an
+    approval id and refuses when the staging person's account is no longer
+    active. One outbox row per approval.
+    """
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id")
+                             or (record.get("payload") or {}).get("school_id")
+                             or "default"}
+    target = "teamsGraph"
+    outbox_row = action_outbox_store.start(action_id, target, payload)
+    if outbox_row["status"] == "SUCCEEDED":
+        stored = outbox_row.get("result") or {}
+        return {**stored, "simulated": False, "idempotent": True,
+                "outbox_id": outbox_row["id"]}
+    try:
+        result = alan_teams.deliver_message(payload, approval_id=action_id)
+    except Exception as exc:
+        failed = action_outbox_store.fail(
+            outbox_row["id"], f"{type(exc).__name__}: {exc}")
+        return {
+            "executed": False,
+            "failed": True,
+            "simulated": False,
+            "target": target,
+            "outbox_id": failed["id"],
+            "error": str(exc),
+            "attempts": failed["attempts"],
+        }
+    succeeded = action_outbox_store.succeed(outbox_row["id"], result)
+    return {**result, "failed": False, "simulated": False,
+            "outbox_id": succeeded["id"]}
+
+
 def _dispatch_side_effect(record: dict[str, Any],
                           action_id: str) -> dict[str, Any]:
     """Execute the approved side effect through the configured host adapter.
@@ -2292,6 +2331,8 @@ def _dispatch_side_effect(record: dict[str, Any],
         return _dispatch_family_digest(record, action_id)
     if action == campaign_service.CAMPAIGN_ACTION:
         return _dispatch_campaign(record, action_id)
+    if action == alan_teams.TEAMS_ACTION:
+        return _dispatch_teams_message(record, action_id)
     if action in _CLINIC_LOCAL_TARGETS:
         return _dispatch_clinic_local(record, action_id)
     if action in {"SYNC_SEN_TO_ESIS_PASS", "UPDATE_ATTENDANCE_EXCUSED",
@@ -2545,6 +2586,37 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                         "priority": window.get("priority"),
                         "reason": window.get("reason"),
                         "local_time_gst": window.get("local_time_gst")},
+            )
+
+    # ALAN-1 Day 16: a Teams message is sent from the staging person's own
+    # account.  If that account is missing or revoked the write cannot happen,
+    # and `force` is a retry override, not a consent override.
+    if record["action"] == alan_teams.TEAMS_ACTION:
+        teams_account = alan_teams.account(
+            action_school, payload.get("person_id"))
+        if not teams_account or teams_account.get("status") != "ACTIVE":
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=record["action"],
+                outcome="BLOCKED",
+                actor=actor,
+                school_id=action_school,
+                detail={"action_id": action_id, "decision": "approve",
+                        "reviewer": body.reviewer,
+                        "api_school_id": caller_school,
+                        "refusal_code": "TEAMS_CONSENT_MISSING",
+                        "force": bool(body.force)},
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "TEAMS_CONSENT_REQUIRED",
+                    "refusal_code": "TEAMS_CONSENT_MISSING",
+                    "message": (
+                        "The staging person's Microsoft Teams account is not "
+                        "active. Nothing was sent; reconnect before retrying."
+                    ),
+                },
             )
 
     readiness = build_readiness(record, HOST_ADAPTER, action_outbox_store)
@@ -6038,6 +6110,9 @@ app.include_router(build_alan_connector_router())
 # ALAN-1 Day 15 — WhatsApp Business read-only surfaces: inbound summary,
 # template draft preview, receipt counts. No send, no stage, no approve.
 app.include_router(build_alan_whatsapp_router(lambda: approval_store))
+# ALAN-1 Day 16 — Teams via Composio: channel read, staged messages and the
+# calendar brief. Staging creates one approval; only the approval API sends.
+app.include_router(build_alan_teams_router(lambda: approval_store))
 
 
 @app.post("/api/v1/agent/run")

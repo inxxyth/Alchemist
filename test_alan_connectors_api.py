@@ -188,7 +188,10 @@ def test_health_is_per_person_and_names_the_missing_input(school) -> None:
     assert body["status"] == "OK"
     assert body["alan_can_write"] is False
     by_name = {row["connector"]: row for row in body["connectors"]}
-    assert set(by_name) == {"gmail", "calendar"}
+    # Day 14 shipped Gmail + Calendar; Day 16 adds Teams as a third per-person
+    # connector. The set is exact: nothing else may appear, and Teams appears
+    # separately from Microsoft 365 mail.
+    assert set(by_name) == {"gmail", "calendar", "teams"}
     for row in by_name.values():
         assert row["status"] == "BLOCKED"
         assert row["reason"] == "NOT_CONNECTED"
