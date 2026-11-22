@@ -29,6 +29,7 @@ import { ErrorState, Loading, StatTile } from "../Ui";
 import { BarChart, Donut, Sparkline } from "./Infographic";
 import { ConnectorHealthCard, InboxCard } from "./ConnectorCards";
 import { WhatsAppCard } from "./WhatsAppCard";
+import { TeamsBriefCard, TeamsStagedCard } from "./TeamsCards";
 import { DataHealthCard, WelfareCard } from "./WelfareCards";
 import { AttendanceOutreachCard, FamilyShieldCard } from "./OutreachCards";
 import { GradingModerationCard, PortalCosignCard } from "./ModerationCards";
@@ -240,6 +241,8 @@ export function Overview() {
         <ConnectorHealthCard rows={data.connectors} />
         <InboxCard />
         <WhatsAppCard />
+        <TeamsStagedCard />
+        <TeamsBriefCard />
         <FamilyShieldCard />
         <AttendanceOutreachCard />
         <GradingModerationCard />

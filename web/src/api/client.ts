@@ -25,6 +25,7 @@ import type {
   WhatsAppPreview,
   WhatsAppReceiptSummary,
 } from "../lib/whatsapp";
+import type { TeamsBrief, TeamsOverview, TeamsStaged } from "../lib/teams";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -735,6 +736,22 @@ export const api = {
         min_stage: options.minStage,
         language: options.language,
       })}`,
+    ),
+  // ALAN-1 Day 16: Teams read + staged send. Only `stageTeamsMessage` mutates,
+  // and it creates exactly one approval — never an outbox row or a send.
+  teamsOverview: () => request<TeamsOverview>("/api/v1/plugin/teams"),
+  teamsStaged: (limit = 5) =>
+    request<TeamsStaged>(`/api/v1/plugin/teams/staged${query({ limit })}`),
+  teamsBrief: (day?: string) =>
+    request<TeamsBrief>(`/api/v1/plugin/teams/meeting-brief${query({ day })}`),
+  stageTeamsMessage: (payload: {
+    channel_id: string;
+    channel_name?: string;
+    body: string;
+  }) =>
+    request<{ status: string; approval_id: string; nothing_sent: boolean }>(
+      "/api/v1/plugin/teams/stage",
+      { method: "POST", body: JSON.stringify(payload) },
     ),
   streamChat: streamChatEvents,
 };

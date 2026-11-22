@@ -198,6 +198,26 @@ const en = {
   whatsappPreviewSendable: "Ready to stage",
   whatsappPreviewNotSendable: "Not sendable: {reasons}",
 
+  // Day 16 — Microsoft Teams. Staged messages and the calendar brief.
+  teamsStagedTitle: "Microsoft Teams · staged messages",
+  teamsStagedAria: "Messages staged for Teams approval",
+  teamsStagedEmpty: "No Teams message is staged.",
+  teamsStagedDetail:
+    "Nothing has been sent. Approval happens on the approvals page; Alan cannot send.",
+  teamsNothingSent: "Nothing sent yet",
+  teamsAwaitingApproval: "Awaiting approval",
+  teamsChannelFallback: "Teams channel",
+  teamsBriefTitle: "Meeting brief",
+  teamsBriefAria: "Calendar events for the brief",
+  teamsBriefDay: "Calendar for {day}",
+  teamsBriefEmpty: "No calendar events for this day.",
+  teamsBriefBlocked: "Calendar unavailable: {reason}",
+  teamsBriefRelated: "{count} related approval(s) are waiting.",
+  teamsBriefReadOnly:
+    "Read-only brief from your calendar. No live join, no recording, no transcript.",
+  teamsLoading: "Loading Teams…",
+  teamsUnavailable: "The Teams summary is unavailable.",
+
   // Overview.
   overviewAria: "Alan overview",
   greeting: "Good morning. Here is what needs you today.",
@@ -647,6 +667,25 @@ const ar: Record<MessageKey, string> = {
   whatsappPreviewCurfewHeld: "محتجز حتى {release} بتوقيت الخليج",
   whatsappPreviewSendable: "جاهز للتجهيز",
   whatsappPreviewNotSendable: "غير قابل للإرسال: {reasons}",
+
+  teamsStagedTitle: "Microsoft Teams · الرسائل المجهزة",
+  teamsStagedAria: "رسائل مجهزة لاعتماد Teams",
+  teamsStagedEmpty: "لا توجد رسالة Teams مجهزة.",
+  teamsStagedDetail:
+    "لم يُرسل شيء. يتم الاعتماد في صفحة الاعتمادات؛ لا يستطيع آلان الإرسال.",
+  teamsNothingSent: "لم يُرسل شيء بعد",
+  teamsAwaitingApproval: "في انتظار الاعتماد",
+  teamsChannelFallback: "قناة Teams",
+  teamsBriefTitle: "ملخص الاجتماع",
+  teamsBriefAria: "أحداث التقويم للملخص",
+  teamsBriefDay: "تقويم {day}",
+  teamsBriefEmpty: "لا توجد أحداث تقويم لهذا اليوم.",
+  teamsBriefBlocked: "التقويم غير متاح: {reason}",
+  teamsBriefRelated: "{count} اعتماد مرتبط في الانتظار.",
+  teamsBriefReadOnly:
+    "ملخص للقراءة فقط من تقويمك. لا انضمام مباشر ولا تسجيل ولا نص مكتوب.",
+  teamsLoading: "جارٍ تحميل Teams…",
+  teamsUnavailable: "ملخص Teams غير متاح.",
 
   overviewAria: "نظرة عامة على آلان",
   greeting: "صباح الخير. هذا ما يحتاجك اليوم.",
