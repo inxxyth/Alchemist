@@ -29,7 +29,7 @@ test("connect, read the inbox, revoke, and verify the read is blocked", async ({
   await page.getByRole("link", { name: "Connectors", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/connectors$/);
   await expect(page.getByTestId("alan-connectors")).toBeVisible();
-  await expect(page.getByTestId("alan-connector-row")).toHaveCount(2);
+  await expect(page.getByTestId("alan-connector-row")).toHaveCount(3);
 
   const gmail = connectorRow(page, "gmail");
   await expect(gmail).toBeVisible();
@@ -71,7 +71,7 @@ test("connect, read the inbox, revoke, and verify the read is blocked", async ({
 
   // Revoke: the same person can no longer read the inbox.
   await page.getByRole("link", { name: "Connectors", exact: true }).click();
-  await expect(page.getByTestId("alan-connector-row")).toHaveCount(2);
+  await expect(page.getByTestId("alan-connector-row")).toHaveCount(3);
   const gmailAgain = connectorRow(page, "gmail");
   await gmailAgain.getByTestId("alan-connector-revoke").click();
   await expect(gmailAgain).toContainText("Blocked", { timeout: 20_000 });
