@@ -50,8 +50,19 @@ passes the curfew. Receipts move `SENT → DELIVERED → READ` monotonically and
 cross-school receipt is refused. WhatsApp consent is recorded on the existing
 `consent_tokens` table under the `whatsapp_messaging` slug; no new table.
 Teams stays on Day 16.
-**Day 16 next** (Teams via Composio: channel/chat read and staged messages; a
-Teams message sends only after the human click). See `PLAN.md` §12.
+**Day 16 complete** (2026-11-22) — Microsoft Teams via Composio: channel and
+message read, staged messages and a calendar-only meeting brief; gate passed
+(ALAN-1 Day 16). Teams is a third per-person connector beside Gmail and
+Calendar, and is shown separately from Microsoft 365 mail because consent can
+exist for one and not the other. A staged message creates exactly one
+`SEND_TEAMS_MESSAGE` approval and zero outbox rows; the human click on the
+approvals page is the only path to the replay-safe outbox, and a revoked
+account blocks the send even with `force`. The brief reports `live_join: false`,
+`recording: false` and `transcript: null`. There is no inbound listener, no
+`@mention` subscription and no Azure application: Composio supplies the OAuth
+app and the school's tenant admin consents once.
+**Day 17 next** (Teams depth: channel context for briefs, meeting prep and notes
+from a shared transcript — no live join). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -206,7 +217,7 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 15 is complete. Start Day 16 from `PLAN.md` §12 (Teams via Composio:
-channel/chat read and staged messages; a Teams message sends only after one
-human click; no @mention listener and no Azure app built by us).
+Day 16 is complete. Start Day 17 from `PLAN.md` §12 (Teams depth: channel
+context for briefs, meeting prep and notes from a shared transcript; no live
+join, no meeting bot, and the buffer absorbs any slippage from Days 14–16).
 `/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.

@@ -606,6 +606,104 @@ campaign composer and Phase B UI pass remain open.
 
 ---
 
+## ALAN-1 — Day 16 (2026-11-22)
+
+Microsoft Teams via Composio: channel/message read, staged messages and a
+calendar-only meeting brief. **No DDL change** — no new table, column, index,
+dependency, container or UI library. The day reuses `connector_accounts`,
+`approval_actions`, `action_outbox`, `audit_log` and `connector_events`. No
+inbound listener, no `@mention` subscription, no live meeting join, no
+recording, no transcript and no Azure application.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D16.1 | Teams connector, per-person account and read path | DONE | `alan/teams.py` (new), `alan/constants.py`, `alan/connector_accounts.py`, `fixtures/alan/connectors/teams/default.json` (new) | `pytest test_alan_teams.py` **14 passed**; channels **2**, messages channel-scoped, `source=fixture` | Teams is the third per-person connector (`PERSONAL_CONNECTORS = gmail, calendar, teams`) and appears separately from Microsoft 365 mail. Reads are scoped by `school_id` + `person_id` through the existing account store; a second person and a second school are `NOT_CONNECTED`. `ComposioTeamsConnector` declares least-privilege scopes (`ChannelMessage.Read.All`, `ChannelMessage.Send`, `Team.ReadBasic.All`) and discovers tool names from the session; with no Composio session the synthetic fixture path reports `FIXTURE` with the exact missing input. Every summary is PII-scrubbed before it leaves. |
+| ALAN-1 D16.2 | Staged message, approved send and the calendar brief | DONE | `alan/teams.py`, `alan/teams_api.py` (new), `main.py`, `approval_preflight.py` | preview **0 approvals / 0 outbox**; stage **1 approval / 0 outbox**; execution **1 outbox row**, transport called **once**; revoked account **409** even with `force` | `GET /api/v1/plugin/teams{,/channels,/messages,/preview,/staged,/meeting-brief}` are read-only; the only mutating endpoint is `POST /api/v1/plugin/teams/stage`, which creates exactly one `PENDING_HUMAN_APPROVAL` `SEND_TEAMS_MESSAGE` and zero outbox rows. Execution stays on `POST /api/v1/approvals/{id}/execute` → replay-safe outbox → `alan.teams.deliver_message`, which refuses without an approval id. The preflight adds `TEAMS_CHANNEL`, `TEAMS_BODY`, `TEAMS_CONNECTOR_ACCOUNT` blockers plus a `TEAMS_NO_LIVE_JOIN` warning; a hard gate in `execute_approval` refuses a revoked staging account before the generic readiness block, and `force` does not bypass it. The brief reads the person's calendar and the pending approvals only, and states `live_join: false`, `recording: false`, `transcript: null`. |
+| ALAN-1 D16.3 | Teams cards, tests and localization | DONE | `web/src/lib/teams.ts` (new), `web/src/lib/teams.test.ts` (new, 14), `web/src/components/plugin/TeamsCards.tsx` (new), `web/src/components/plugin/Overview.tsx`, `web/src/api/client.ts`, `web/src/lib/branding.ts`, `web/e2e/teams.spec.ts` (new, 2), `web/e2e/connectors.spec.ts`, `test_alan_connectors_api.py`, `Makefile` | `npm --prefix web test` **214**; build **153.25 kB gzip**; ALAN Playwright **28** | The staged card says “Nothing sent yet”, names the channel and the approval id, and links to `/approvals`; the brief card shows calendar events with an as-of, the related pending approvals, and an explicit blocked reason when the calendar cannot be read. Neither card has a send, approve, join, record, form, textarea or input control. EN + AR keys for every new string. The Day 14 backend test and Playwright spec now expect **three** per-person connectors (Gmail, Calendar, Teams) — a contract update, not a relaxed assertion. |
+| ALAN-1 D16.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 16 complete … Day 17 next”; PLAN §12 Day 16 **DONE** | Records the pre-existing baseline defect fixed separately below, and leaves Day 17 (channel context, shared transcript) untouched. |
+
+**Day 16 gate evidence (2026-11-22, image rebuilt, `msoe_api` recreated):**
+
+- **Read**: with a Teams account connected, the person's channels list returns
+  the synthetic fixture's 2 channels and one channel's messages return only that
+  channel's items, scrubbed (no address in the payload). A second person in the
+  same school and the same person in a second school both get `NOT_CONNECTED`.
+- **Preview**: the draft returns the channel, the scrubbed body, the redaction
+  count and `writes: {approvals: 0, outbox: 0}`; the tables agree.
+- **Staging**: creates exactly one `PENDING_HUMAN_APPROVAL`
+  `SEND_TEAMS_MESSAGE` carrying `channel=teams`, `channel_id`, the scrubbed body,
+  the staging `person_id` and a `basis` block; **0** outbox rows.
+- **Approved send**: `POST /api/v1/approvals/{id}/execute` by a principal
+  creates exactly **one** outbox row and calls the Teams transport **once** with
+  the approval id; the ledger records the send.
+- **Revoked account**: after `revoke`, the same approval returns `409
+  TEAMS_CONSENT_REQUIRED` with `force: true`, the transport is never called, no
+  outbox row is created, and the refusal is audited.
+- **No unapproved send**: `alan.teams.deliver_message(..., approval_id="")`
+  raises `UNAPPROVED_SEND`, and `ComposioTeamsConnector.send` without an
+  approval id raises `ConnectorApprovalRequired`.
+- **No inbound path**: `FixtureTeamsConnector.handle_webhook` raises
+  `NO_INBOUND_TEAMS`, and the Teams router exposes no webhook or events route.
+- **No Azure app**: `connectors.connect_url("teams")` refuses and `teams` is
+  absent from `CONNECT_URL_ENVS`, so no consent link or client id is hardcoded.
+- **No direct sends**: six read endpoints are called with the Teams transport
+  and `deliver_message` replaced by raising stubs; all return 200 and zero
+  outbox rows are created.
+- **UI**: the Overview `alan-teams-staged` and `alan-teams-brief` cards render
+  their real state, never claim a send, and offer no send/approve/join/record
+  control. Under Arabic they render `Microsoft Teams · الرسائل المجهزة` and
+  `ملخص الاجتماع` with `dir="rtl"` and no horizontal overflow. The existing 13
+  routes, the Day 13 Arabic/RTL specs and the Day 14 connector spec remain green.
+- `make test` exit 0 — 37 + 105 + 38 + **378 = 558 pytest**, live **14/14**;
+  `pytest --collect-only -q` **742**; `npm --prefix web test` **214**;
+  `npm --prefix web run build` PASS (**153.25 kB gzip**, cap 200 kB);
+  ALAN Playwright **28** (19 existing + 4 Day 13 + 1 Day 14 + 2 Day 15
+  + 2 Day 16); `git diff --check` clean.
+- Zero real PII: every channel, message and person in the tests is synthetic
+  (`chan-syn-*`, `msg-syn-*`, `parent@example.test`); the connector scrubs before
+  the row reaches a card.
+
+**Pre-existing baseline defect found and fixed separately (`d1dec84`):**
+
+Day 16's pre-flight was red before any Day 16 change: seven
+`test_alan_welfare.py` tests failed with
+`duplicate key value violates unique constraint attendance_logs_student_date_uidx`.
+`_seed_convergence` inserted `_last_friday(today)` and `today - 2 days` as two
+absences; on a **Sunday** those are the same Friday, so the second insert
+collided. Day 15 passed only because 2026-11-21 was a Saturday. The product
+constraint is correct and unchanged — the seed was not. The seed now steps back
+to the Wednesday when the two dates collide, keeping two distinct non-adjacent
+absences; the same fix was applied to the non-converging student seed. Committed
+on its own as `fix(test): make the welfare seed weekday-deterministic` so it is
+not mistaken for Day 16 work.
+
+**Decisions recorded:**
+
+1. **Teams is a per-person connector, not a school mailbox.** Consent can exist
+   for Microsoft 365 mail and not for Teams, so the account row is keyed by
+   `school_id` + `person_id` + `connector` and the health line is separate
+   (`CONNECTORS-VOICE.md` §5.4).
+2. **Staging is a POST, unlike WhatsApp.** Day 15 could reuse the attendance
+   staging endpoint; there is no pre-existing Teams staging path, and
+   “draft → one-click approval → outbox” requires an explicit staging action.
+   The POST creates one approval and no outbox row; it cannot send.
+3. **`force` is a retry override, not a consent override.** The revoked-account
+   gate runs before the generic readiness block, in the same shape as clinic
+   medication safety and the Day 15 WhatsApp consent gate.
+4. **The connector set on `/connectors` is now three.** The Day 14 backend test
+   and Playwright spec were updated from two to three because Teams legitimately
+   joins the per-person surface; no assertion was weakened.
+
+**Delta for the next reviewer:** the live demo has no Composio session, so
+Teams reads are `FIXTURE`; a configured deployment sets `COMPOSIO_API_KEY` or
+`MSOE_COMPOSIO_MCP_URL` and the same account pointer reads live. Sending also
+needs the school's Microsoft tenant admin to consent once to the Teams scopes —
+Composio supplies the OAuth app, and Alchemist registers no Azure application.
+Day 17 adds channel context, meeting prep and notes from a **shared transcript**;
+live join, `@mention` listening and recording stay out.
+
+---
+
 ## ALAN-1 — Day 13 (2026-11-18)
 
 M6 Arabic staff mode: RTL shell, bilingual clause captions and Arabic intents.
