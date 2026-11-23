@@ -380,7 +380,9 @@ def test_the_existing_relay_webhook_still_works(school) -> None:
 # 2. Template draft — zero writes
 # ---------------------------------------------------------------------------
 
-def test_preview_writes_no_approval_and_no_outbox(school) -> None:
+def test_preview_writes_no_approval_and_no_outbox(school, open_curfew) -> None:
+    # The preview reads the wall clock for the curfew; freeze the clock (not the
+    # rule) so this passes before and after 20:00 GST.
     student_id = _seed_student(school)
     _seed_absences(school, student_id, [date(2026, 9, 14)])
     _grant_consent(school, student_id)
@@ -402,6 +404,7 @@ def test_preview_writes_no_approval_and_no_outbox(school) -> None:
     assert body["curfew"]["allowed_now"] is True
     assert body["writes"] == {"approvals": 0, "outbox": 0}
     assert body["alan_can_write"] is False
+    assert body["sendable"] is True
 
     # Zero writes, proven against the tables rather than the payload's word.
     assert _count_approvals(school) == 0
