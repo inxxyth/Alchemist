@@ -304,7 +304,10 @@ class MiddlewareTests(unittest.TestCase):
         self.assertEqual(status, 200)
         csp = headers.get("content-security-policy", "")
         self.assertIn("frame-ancestors", csp)
-        self.assertIn("http://127.0.0.1:8080", csp)
+        # Day 18: the list follows the active host manifest (the synthetic
+        # profile frames from :8000, the Gibbon profile from :8080); the
+        # MSOE_FRAME_ANCESTORS override still wins when an operator sets it.
+        self.assertRegex(csp, r"http://127\.0\.0\.1:(8000|8080)")
         self.assertNotIn("*", csp)
         self.assertNotIn("x-frame-options", headers)
 

@@ -549,7 +549,7 @@ const en = {
   hostFallbackNone: "No fallback configured",
   hostMissing: "Still missing",
   hostMissingRealProfile:
-    "A real host profile (iSAMS, PowerSchool or Gibbon) with MSOE_HOST_MANIFEST set and its launch secret in the host environment.",
+    "A real host profile for your school system, with MSOE_HOST_MANIFEST set and its launch secret in the host environment.",
   hostNoOrigins: "No origin is listed yet.",
   hostReadOnly: "No secret, token or parent contact is shown on this card.",
   hostLaunchRefused: "The school sign-in was refused ({code}).",
@@ -1053,7 +1053,7 @@ const ar: Record<MessageKey, string> = {
   hostFallbackNone: "لا يوجد بديل مُهيّأ",
   hostMissing: "المدخل المفقود",
   hostMissingRealProfile:
-    "ملف مضيف حقيقي (iSAMS أو PowerSchool أو Gibbon) مع ضبط MSOE_HOST_MANIFEST وسر الإطلاق في بيئة المضيف.",
+    "ملف مضيف حقيقي لنظام مدرستك، مع ضبط MSOE_HOST_MANIFEST وسر الإطلاق في بيئة المضيف.",
   hostNoOrigins: "لا يوجد أصل مُدرج بعد.",
   hostReadOnly: "لا يظهر في هذه البطاقة أي سر أو رمز أو جهة اتصال ولي أمر.",
   hostLaunchRefused: "تم رفض تسجيل دخول المدرسة ({code}).",

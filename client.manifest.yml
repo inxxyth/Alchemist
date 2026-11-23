@@ -51,11 +51,9 @@ host:
     embed_url: "/app/plugin"
     frame_ancestors:
       - "http://127.0.0.1:8000"
-      - "http://localhost:8000"
       - "https://sis.example.test"
     bridge_origins:
       - "http://127.0.0.1:8000"
-      - "http://localhost:8000"
       - "https://sis.example.test"
     fallback: "extension"
   # Host role string -> Alan role -> permissions. The three shipped host
@@ -68,6 +66,7 @@ host:
     "Headmaster": "headmaster"
     "Deputy Head": "vice_principal"
     "Vice Principal": "vice_principal"
+    "Assistant Principal": "vice_principal"
     "Safeguarding Lead": "compliance"
     "Compliance Officer": "compliance"
     "Front Office": "front_office"

@@ -95,6 +95,14 @@
 
       const events = [];
       window.__ALCHEMIST_EVENTS__ = events;
+      let retry = null;
+
+      function stopRetry() {
+        if (retry) {
+          clearInterval(retry);
+          retry = null;
+        }
+      }
 
       function post(message) {
         if (!launch) {
@@ -114,7 +122,21 @@
 
       frame.addEventListener("load", function () {
         log.textContent = "plugin framed; sending the signed launch";
+        // The plugin mounts its message listener after the frame load event
+        // can fire, so keep offering the single-use assertion until the
+        // plugin answers with a resize. A replayed offer is ignored by an
+        // authenticated plugin — it never exchanges twice.
+        stopRetry();
+        let attempts = 0;
         post();
+        // Keep offering the single-use assertion for up to 10 s: the plugin
+        // may still be mounting its listener. Once the session exists the
+        // plugin ignores a repeat without exchanging it again.
+        retry = setInterval(function () {
+          attempts += 1;
+          if (attempts > 20) return stopRetry();
+          post();
+        }, 500);
       });
 
       window.addEventListener("message", function (event) {
@@ -126,6 +148,7 @@
           frame.style.blockSize = Math.max(240, Math.min(4000, data.height)) + "px";
           log.textContent = "resize → " + data.height;
         } else if (data.type === "alchemist:close") {
+          stopRetry();
           frame.hidden = true;
           closed.style.display = "block";
           log.textContent = "close → frame removed";
@@ -136,10 +159,13 @@
 
       document.getElementById("launch").addEventListener("click", post);
       document.getElementById("resize-small").addEventListener("click", function () {
-        frame.style.blockSize = "360px";
+        // 360 px is the embedded panel minimum (PLAN §11.7).
+        frame.style.inlineSize = "360px";
+        frame.style.blockSize = "720px";
       });
       document.getElementById("resize-large").addEventListener("click", function () {
-        frame.style.blockSize = "1024px";
+        frame.style.inlineSize = "1024px";
+        frame.style.blockSize = "768px";
       });
       document.getElementById("open-attendance").addEventListener("click", function () {
         log.textContent = "host would navigate to /app/attendance";

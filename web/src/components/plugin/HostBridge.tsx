@@ -80,18 +80,22 @@ function refusalCode(problem: unknown): string {
 }
 
 export function HostBridgeProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const { setLocale, t } = useLocale();
   const embedded = typeof window !== "undefined" && isEmbed(window.location.search);
   const [connected, setConnected] = useState(false);
+  const [originReady, setOriginReady] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const hostOrigin = useRef<string | null>(null);
   const allowlist = useRef<string[]>([]);
   const authenticated = useRef(Boolean(user));
+  const authLoading = useRef(Boolean(loading));
   const launching = useRef(false);
   const refusedReports = useRef(0);
+  const pendingLaunch = useRef<string | null>(null);
 
   authenticated.current = Boolean(user);
+  authLoading.current = Boolean(loading);
 
   const reportRefused = useCallback(
     (kind: "origin_rejected" | "message_refused", origin: unknown, reason: string) => {
@@ -127,6 +131,7 @@ export function HostBridgeProvider({ children }: { children: ReactNode }) {
         );
         if (referrer && isAllowedOrigin(referrer, allowlist.current)) {
           hostOrigin.current = referrer;
+          setOriginReady(true);
         }
         setConnected(true);
       })
@@ -140,6 +145,27 @@ export function HostBridgeProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [embedded]);
+
+  const exchange = useCallback((assertion: string) => {
+    if (authenticated.current || launching.current) return;
+    launching.current = true;
+    setRefusal(null);
+    api
+      .exchangeLaunch(assertion)
+      .then(() => window.location.reload())
+      .catch((problem: unknown) => {
+        launching.current = false;
+        setRefusal(refusalCode(problem));
+      });
+  }, []);
+
+  // A launch that arrived while the initial /me was in flight runs now.
+  useEffect(() => {
+    if (loading) return;
+    const assertion = pendingLaunch.current;
+    pendingLaunch.current = null;
+    if (assertion && !user) exchange(assertion);
+  }, [loading, user, exchange]);
 
   // Inbound messages.
   useEffect(() => {
@@ -157,19 +183,20 @@ export function HostBridgeProvider({ children }: { children: ReactNode }) {
         return;
       }
       const origin = parseOrigin(event.origin);
-      if (origin) hostOrigin.current = origin;
+      if (origin) {
+        hostOrigin.current = origin;
+        setOriginReady(true);
+      }
       switch (message.type) {
         case "alchemist:launch": {
           if (authenticated.current || launching.current) return;
-          launching.current = true;
-          setRefusal(null);
-          api
-            .exchangeLaunch(message.assertion)
-            .then(() => window.location.reload())
-            .catch((problem: unknown) => {
-              launching.current = false;
-              setRefusal(refusalCode(problem));
-            });
+          // The host posts on iframe load, which can race the initial /me.
+          // Queue until AuthProvider has resolved, then exchange once.
+          if (authLoading.current) {
+            pendingLaunch.current = message.assertion;
+            return;
+          }
+          exchange(message.assertion);
           return;
         }
         case "alchemist:theme": {
@@ -216,7 +243,7 @@ export function HostBridgeProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("resize", schedule);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [embedded, connected]);
+  }, [embedded, connected, originReady]);
 
   const close = useCallback(() => {
     const origin = hostOrigin.current;
