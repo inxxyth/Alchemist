@@ -36,6 +36,17 @@ class TeamsStageRequest(BaseModel):
     )
 
 
+class TeamsNotesRequest(BaseModel):
+    """A transcript the organiser shares. Parsed, never stored, never assigned."""
+
+    transcript: str = Field(
+        ..., min_length=1, max_length=teams_service.MAX_TRANSCRIPT_CHARS)
+    channel_id: Optional[str] = Field(None, max_length=200)
+    school_id: Optional[str] = Field(
+        None, description="Ignored unless it matches the session tenant",
+    )
+
+
 def _identity(request: Request) -> tuple[str, str, frozenset[str]]:
     school_id = str(getattr(request.state, "school_id", "") or "")
     person_id = str(getattr(request.state, "person_id", "") or "")
@@ -110,6 +121,18 @@ def build_router(
         except teams_service.TeamsError as exc:
             raise _teams_error(exc) from exc
 
+    @router.get("/channel-context")
+    def teams_channel_context(
+        request: Request,
+        channel_id: str = Query(..., min_length=1, max_length=200),
+        limit: int = Query(5, ge=1, le=teams_service.MAX_MESSAGES),
+    ) -> dict[str, Any]:
+        """The channel half of the brief. Read-only, scrubbed, with an as-of."""
+        school_id, person_id = _require_chat(
+            request, "GET /api/v1/plugin/teams/channel-context")
+        return teams_service.channel_context(
+            school_id, person_id, channel_id=channel_id, limit=limit)
+
     @router.get("/messages")
     def teams_messages(
         request: Request,
@@ -150,6 +173,7 @@ def build_router(
     def teams_brief(
         request: Request,
         day: Optional[date] = Query(None),
+        channel_id: Optional[str] = Query(None, max_length=200),
         limit: int = Query(5, ge=1, le=10),
     ) -> dict[str, Any]:
         school_id, person_id = _require_chat(
@@ -157,7 +181,27 @@ def build_router(
         try:
             return teams_service.meeting_brief(
                 school_id, person_id,
-                day=day.isoformat() if day else None, limit=limit)
+                day=day.isoformat() if day else None,
+                channel_id=channel_id, limit=limit)
+        except teams_service.TeamsError as exc:
+            raise _teams_error(exc) from exc
+
+    @router.post("/notes/preview")
+    def teams_notes_preview(body: TeamsNotesRequest,
+                            request: Request) -> dict[str, Any]:
+        """Parse a shared transcript into proposals. Writes nothing, assigns
+        nothing. A follow-up is staged separately, by a human."""
+        school_id, person_id = _require_chat(
+            request, "POST /api/v1/plugin/teams/notes/preview")
+        _reject_body_school(school_id, person_id, body.school_id,
+                            "POST /api/v1/plugin/teams/notes/preview")
+        try:
+            return teams_service.notes_from_transcript(
+                school_id, person_id,
+                transcript=body.transcript,
+                channel_id=body.channel_id,
+                actor=person_id,
+            )
         except teams_service.TeamsError as exc:
             raise _teams_error(exc) from exc
 
@@ -188,4 +232,4 @@ def build_router(
     return router
 
 
-__all__ = ["build_router", "TeamsStageRequest"]
+__all__ = ["build_router", "TeamsNotesRequest", "TeamsStageRequest"]

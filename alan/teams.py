@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Optional
 
@@ -61,6 +62,11 @@ TEAMS_SCOPES: tuple[str, ...] = (
 MAX_MESSAGES = 20
 MAX_CHANNELS = 20
 BODY_MAX = 2000
+
+#: Day 17: a shared transcript is bounded, scrubbed and never stored.
+MAX_TRANSCRIPT_CHARS = 20000
+MAX_PROPOSALS = 25
+PROPOSAL_CHARS = 240
 
 #: A staged body is echoed back to the UI truncated; the full body is only in
 #: the approval payload the human is about to approve.
@@ -368,6 +374,70 @@ def messages(school_id: str, person_id: Optional[str], channel_id: str,
     }
 
 
+def channel_context(school_id: str, person_id: Optional[str], *,
+                    channel_id: str, limit: int = 5) -> dict[str, Any]:
+    """Recent channel messages, with their own status and as-of.
+
+    This is the *channel* half of the meeting brief.  A missing account or a
+    provider refusal is reported by name; it never becomes an empty channel.
+    """
+    key = _text(channel_id)
+    if not key:
+        raise TeamsError("CHANNEL_REQUIRED", "a channel id is required")
+    capped = max(1, min(int(limit or 5), MAX_MESSAGES))
+    try:
+        _require_account(school_id, person_id)
+        connector = teams_connector()
+        result = connector.messages(
+            school_id, key, person_id=_clean_person(person_id), limit=capped)
+    except TeamsError as exc:
+        return {
+            "status": "BLOCKED",
+            "school_id": school_id,
+            "as_of": _now(),
+            "channel_id": key,
+            "reason": exc.code,
+            "detail": exc.message,
+            "count": 0,
+            "items": [],
+            "source": None,
+            "alan_can_write": False,
+        }
+    except connectors.ConnectorError as exc:
+        return {
+            "status": "BLOCKED",
+            "school_id": school_id,
+            "as_of": _now(),
+            "channel_id": key,
+            "reason": "TEAMS_BLOCKED",
+            "detail": str(exc)[:300],
+            "count": 0,
+            "items": [],
+            "source": None,
+            "alan_can_write": False,
+        }
+    return {
+        "status": "OK",
+        "school_id": school_id,
+        "as_of": result.fetched_at,
+        "channel_id": key,
+        "source": result.source,
+        "count": len(result.items),
+        "items": [
+            {
+                "external_id": item.external_id,
+                "summary": item.summary,
+                "occurred_at": item.occurred_at,
+                "labels": list(item.labels),
+                "pii_scrubbed": item.pii_scrubbed,
+            }
+            for item in result.items
+        ],
+        "evidence": dict(result.evidence),
+        "alan_can_write": False,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Draft + stage
 # ---------------------------------------------------------------------------
@@ -551,12 +621,17 @@ def deliver_message(payload: Mapping[str, Any], *, approval_id: str) -> dict[str
 # ---------------------------------------------------------------------------
 
 def meeting_brief(school_id: str, person_id: Optional[str], *,
-                  day: Optional[str] = None,
+                  day: Optional[str] = None, channel_id: Optional[str] = None,
                   limit: int = 5) -> dict[str, Any]:
-    """A read-only brief from the calendar, plus related pending approvals.
+    """A read-only brief that cites **calendar and channel** evidence.
 
-    No channel context on Day 16 (that is Day 17), no live join, no recording,
-    no transcript.  Every line carries its source and as-of.
+    Day 16 read the calendar only.  Day 17 adds the channel half, so the brief
+    says where every line came from and how fresh it is.  A missing account or a
+    provider refusal is reported by name; it never becomes an empty agenda.
+
+    Still absent: any live join, any recording, any transcript of the meeting
+    itself.  The transcript Alan can read is the one the organiser shares with
+    :func:`notes_from_transcript`.
     """
     target = _text(day)
     try:
@@ -566,9 +641,10 @@ def meeting_brief(school_id: str, person_id: Optional[str], *,
     except ValueError as exc:
         raise TeamsError("BAD_DAY", "day must be an ISO date") from exc
 
+    capped = max(1, min(int(limit or 5), 10))
+
+    # -- calendar half ------------------------------------------------------
     events: list[dict[str, Any]] = []
-    calendar_source: dict[str, Any] = {"status": "BLOCKED",
-                                       "reason": "NOT_CONNECTED"}
     calendar_account = connector_accounts.account_for(
         school_id, person_id, "calendar")
     if calendar_account and calendar_account.get("status") == "ACTIVE":
@@ -576,7 +652,7 @@ def meeting_brief(school_id: str, person_id: Optional[str], *,
             result = connectors.connector_registry()["calendar"].read(
                 school_id,
                 connectors.ConnectorQuery(since=f"{when.isoformat()}T00:00:00",
-                                          limit=max(1, min(limit, 10))),
+                                          limit=capped),
                 person_id=_clean_person(person_id),
             )
             calendar_source = {"status": "OK", "source": result.source,
@@ -590,7 +666,7 @@ def meeting_brief(school_id: str, person_id: Optional[str], *,
                 }
                 for item in result.items
                 if str(item.occurred_at)[:10] in {"", when.isoformat()}
-            ][:limit]
+            ][:capped]
         except connectors.ConnectorError as exc:
             calendar_source = {"status": "BLOCKED",
                                "reason": str(exc)[:200]}
@@ -600,6 +676,73 @@ def meeting_brief(school_id: str, person_id: Optional[str], *,
             "reason": "NOT_CONNECTED",
             "detail": "Connect Google Calendar to read this person's events.",
         }
+
+    # -- channel half -------------------------------------------------------
+    channel_rows: list[dict[str, Any]] = []
+    channel_source: dict[str, Any] = {"status": "BLOCKED",
+                                      "reason": "NOT_CONNECTED",
+                                      "detail": "Connect Microsoft Teams to read a channel."}
+    try:
+        _require_account(school_id, person_id)
+        connector = teams_connector()
+        channel_rows = connector.channels(
+            school_id, person_id=_clean_person(person_id))[:MAX_CHANNELS]
+        channel_source = {
+            "status": "OK",
+            "source": "composio" if isinstance(connector, ComposioTeamsConnector)
+                      else "fixture",
+            "as_of": _now(),
+        }
+    except TeamsError as exc:
+        channel_source = {"status": "BLOCKED", "reason": exc.code,
+                          "detail": exc.message}
+    except connectors.ConnectorError as exc:
+        channel_source = {"status": "BLOCKED", "reason": "TEAMS_BLOCKED",
+                          "detail": str(exc)[:200]}
+
+    chosen = _text(channel_id) or (
+        _text(channel_rows[0].get("channel_id")) if channel_rows else "")
+    if chosen:
+        context = channel_context(school_id, person_id,
+                                  channel_id=chosen, limit=capped)
+    else:
+        # Distinguish "the account is not connected" from "the account is fine
+        # but exposes no channel": the first is a reason, the second is empty.
+        blocked = channel_source.get("status") != "OK"
+        context = {
+            "status": "BLOCKED" if blocked else "NO_CHANNEL",
+            "school_id": school_id,
+            "as_of": _now(),
+            "channel_id": "",
+            "reason": channel_source.get("reason") or "NO_CHANNEL",
+            "detail": channel_source.get("detail")
+                      or "No Teams channel is readable for this person.",
+            "count": 0,
+            "items": [],
+            "source": None,
+            "alan_can_write": False,
+        }
+
+    agenda = [
+        {"title": str(event.get("summary") or ""),
+         "at": str(event.get("occurred_at") or ""),
+         "source": "calendar",
+         "as_of": calendar_source.get("as_of")}
+        for event in events
+    ]
+    evidence = [
+        {"kind": "calendar",
+         "status": calendar_source.get("status"),
+         "source": calendar_source.get("source") or calendar_source.get("reason"),
+         "as_of": calendar_source.get("as_of"),
+         "count": len(events)},
+        {"kind": "channel",
+         "status": context.get("status"),
+         "source": context.get("source") or context.get("reason"),
+         "as_of": context.get("as_of"),
+         "count": int(context.get("count") or 0),
+         "channel_id": chosen},
+    ]
 
     related = _rows(
         """
@@ -619,6 +762,18 @@ def meeting_brief(school_id: str, person_id: Optional[str], *,
         "calendar": calendar_source,
         "events": events,
         "event_count": len(events),
+        "channels": channel_rows,
+        "channel_source": channel_source,
+        "channel_context": context,
+        "agenda": agenda,
+        # The calendar read in this build does not expose an attendee list;
+        # naming that is better than inventing names.
+        "attendees": [],
+        "attendees_note": (
+            "The calendar read does not expose an attendee list in this build."
+        ),
+        "evidence": evidence,
+        "cites_calendar_and_channel": True,
         "related_approvals": [
             {"approval_id": str(row.get("action_id")),
              "action": str(row.get("action")),
@@ -628,6 +783,160 @@ def meeting_brief(school_id: str, person_id: Optional[str], *,
         "live_join": False,
         "recording": False,
         "transcript": None,
+        "alan_can_write": False,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Notes from a shared transcript (proposals only — never assignments)
+# ---------------------------------------------------------------------------
+
+#: Explicit markers only.  A line that does not carry one is not an action, so
+#: the parser never guesses an owner, a deadline or a task.
+_ACTION_MARKERS: tuple[str, ...] = (
+    "action:", "todo:", "to do:", "follow up", "follow-up", "next step",
+    "will send", "will prepare", "will update", "will share", "will check",
+    "assigned to", "owner:",
+)
+_DECISION_MARKERS: tuple[str, ...] = (
+    "decision:", "agreed", "decided", "approved", "signed off", "signed-off",
+)
+
+_OWNER_RE = re.compile(r"(?:owner|assigned to)\s*[:\-]\s*([^,;.]{2,60})",
+                       re.IGNORECASE)
+_DUE_RE = re.compile(r"(?:by|due|before)\s+([A-Za-z0-9][A-Za-z0-9 ,/\-]{2,30})",
+                     re.IGNORECASE)
+
+
+def _clean_transcript(transcript: Any) -> str:
+    text = str(transcript or "").strip()
+    if not text:
+        raise TeamsError("TRANSCRIPT_REQUIRED",
+                         "a shared transcript is required")
+    if len(text) > MAX_TRANSCRIPT_CHARS:
+        raise TeamsError(
+            "TRANSCRIPT_TOO_LONG",
+            f"the transcript is {len(text)} characters; the limit is "
+            f"{MAX_TRANSCRIPT_CHARS}",
+        )
+    return text
+
+
+def _strip_bullet(line: str) -> str:
+    return re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", str(line or "")).strip()
+
+
+def notes_from_transcript(school_id: str, person_id: Optional[str], *,
+                          transcript: Any,
+                          channel_id: Optional[str] = None,
+                          actor: str = "alan_teams_notes") -> dict[str, Any]:
+    """Extract proposals from a transcript the organiser shares.
+
+    Three rules, in order:
+
+    1. **Proposals, never assignments.**  Every item carries
+       ``assignment: False``; an owner is only ever a ``owner_hint`` copied from
+       an explicit ``owner:``/``assigned to`` phrase in the text.
+    2. **No invention.**  A line without an explicit action or decision marker
+       is not turned into one.  No owners, deadlines or tasks are guessed.
+    3. **Nothing is stored or written.**  The transcript is scrubbed, parsed and
+       returned; it is not persisted, and zero approval and zero outbox rows are
+       created.  A follow-up is staged later through ``POST
+       /api/v1/plugin/teams/stage``, by the human.
+
+    Deterministic: no model is called, so ``MSOE_LLM_EXTERNAL=off`` is the same
+    code path.
+    """
+    sid = str(school_id or "")[:64]
+    text = _clean_transcript(transcript)
+    scrubbed = pii_guard.strip_pii_for_broadcast(
+        text, school_id=sid, actor=actor)
+    sanitized = scrubbed["sanitized_text"]
+
+    proposals: list[dict[str, Any]] = []
+    participants = 0
+    for line_no, raw_line in enumerate(sanitized.splitlines(), start=1):
+        line = _strip_bullet(raw_line)
+        if not line:
+            continue
+        lowered = line.lower()
+        # "Name: text" is a speaker line, not a proposal; count it and move on.
+        if re.match(r"^[^:]{1,40}:\s", line) and not any(
+                lowered.startswith(marker)
+                for marker in _ACTION_MARKERS + _DECISION_MARKERS):
+            participants += 1
+            continue
+        kind = ""
+        if any(lowered.startswith(marker) or marker in lowered[:40]
+               for marker in _DECISION_MARKERS):
+            kind = "DECISION"
+        elif any(lowered.startswith(marker) or marker in lowered[:40]
+                 for marker in _ACTION_MARKERS):
+            kind = "ACTION"
+        if not kind:
+            continue
+        body = line[:PROPOSAL_CHARS]
+        owner_hint = ""
+        match = _OWNER_RE.search(body)
+        if match:
+            owner_hint = match.group(1).strip()[:60]
+        due_hint = ""
+        match = _DUE_RE.search(body)
+        if match:
+            due_hint = match.group(1).strip()[:40]
+        proposals.append({
+            "kind": kind,
+            "text": body,
+            "source": f"transcript:{line_no}",
+            "owner_hint": owner_hint,
+            "due_hint": due_hint,
+            # The contract of the day: a proposal is never an assignment.
+            "assignment": False,
+        })
+        if len(proposals) >= MAX_PROPOSALS:
+            break
+
+    action_count = sum(1 for item in proposals if item["kind"] == "ACTION")
+    decision_count = sum(1 for item in proposals if item["kind"] == "DECISION")
+    suggested = ""
+    if proposals:
+        lines = [f"- {item['text']}" for item in proposals[:10]]
+        suggested = "Follow-up from the shared transcript:\n" + "\n".join(lines)
+
+    status = "OK" if proposals else "NO_ACTIONS"
+    _audit("teams.notes.parse", status, sid, actor, {
+        "proposals": len(proposals),
+        "actions": action_count,
+        "decisions": decision_count,
+        "redaction_count": scrubbed["redaction_count"],
+        "approvals_written": 0,
+        "outbox_written": 0,
+        "assignments_created": 0,
+    })
+    return {
+        "status": status,
+        "school_id": sid,
+        "as_of": _now(),
+        "channel_id": _text(channel_id),
+        "proposal_count": len(proposals),
+        "action_count": action_count,
+        "decision_count": decision_count,
+        "participant_lines": participants,
+        "proposals": proposals,
+        "suggested_followup": suggested,
+        "assignments_created": 0,
+        "assignments_are_proposals_only": True,
+        "redaction_count": scrubbed["redaction_count"],
+        "redacted_types": scrubbed["redacted_types"],
+        "detail": (
+            "No action or decision line was found; nothing was proposed."
+            if not proposals else
+            f"{len(proposals)} proposal(s) extracted from the shared transcript."
+        ),
+        "transcript_stored": False,
+        "live_join": False,
+        "recording": False,
+        "writes": {"approvals": 0, "outbox": 0},
         "alan_can_write": False,
     }
 
@@ -670,7 +979,9 @@ __all__ = [
     "draft",
     "health",
     "meeting_brief",
+    "channel_context",
     "messages",
+    "notes_from_transcript",
     "overview",
     "stage",
     "staged",
