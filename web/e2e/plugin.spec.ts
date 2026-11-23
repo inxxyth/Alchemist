@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // ALAN-1 gate: `/plugin` renders with Overview + Alan (and Workbench) tabs,
-// `/chat` renders the standalone shell, the mic seam cycles its labels, and no
-// existing route breaks.
+// `/chat` renders the standalone shell, push-to-talk renders with an honest
+// status, and no existing route breaks.
 //
 // Day 2 wires the Alan tab to the chat spine, so the composer assertions moved
 // to `chat.spec.ts`. The Overview tile values are asserted as *present*; their
@@ -71,14 +71,20 @@ test("plugin shell renders Overview and Alan with an empty state", async ({ page
   await page.getByRole("tab", { name: "Alan", exact: true }).click();
   await expect(page.getByTestId("alan-composer")).toBeVisible();
   await expect(page.getByTestId("alan-composer")).toContainText(
-    "Push-to-talk arrives with the voice slice",
+    "Push-to-talk is available",
   );
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
-  // Mic states: Idle → Listening.
-  await expect(page.getByText("Voice: Idle.")).toBeVisible();
-  await page.getByRole("button", { name: /Microphone/ }).click();
-  await expect(page.getByText("Voice: Listening.")).toBeVisible();
+  // Day 19: push-to-talk renders idle, names the fixture STT, and never
+  // offers an approve control. The round-trip itself is `voice.spec.ts`.
+  await expect(page.getByTestId("alan-voice-button")).toBeVisible();
+  await expect(page.getByTestId("alan-voice-status")).toContainText(
+    "Voice: Idle.",
+  );
+  await expect(page.getByTestId("alan-voice-note")).toContainText(
+    "Synthetic transcript",
+  );
+  await expect(page.getByRole("button", { name: /Approve/ })).toHaveCount(0);
 
   // Workbench is links into the existing app, never an iframe.
   await page.getByRole("tab", { name: "Workbench" }).click();

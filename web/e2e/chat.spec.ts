@@ -31,7 +31,7 @@ async function openAlanTab(page: Page): Promise<void> {
 }
 
 async function newThread(page: Page): Promise<void> {
-  const newButton = page.getByRole("button", { name: "New conversation" });
+  const newButton = page.getByRole("button", { name: "New conversation", exact: true });
   await expect(newButton).toBeVisible();
   await newButton.click();
   await expect(page.getByTestId("alan-transcript")).toContainText(
@@ -195,7 +195,7 @@ test("the keyboard path opens a thread, sends and reads the answer", async ({
   await expect(page.getByTestId("alan-composer")).toBeVisible();
 
   // Tab to the conversation list, open a new thread by keyboard.
-  const newButton = page.getByRole("button", { name: "New conversation" });
+  const newButton = page.getByRole("button", { name: "New conversation", exact: true });
   await expect(newButton).toBeVisible();
   await newButton.focus();
   await page.keyboard.press("Enter");

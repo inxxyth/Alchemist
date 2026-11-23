@@ -169,3 +169,84 @@ def test_unknown_mode_and_state_are_refused() -> None:
         pass
     else:  # pragma: no cover
         raise AssertionError("unknown mode must be refused")
+
+
+# ---------------------------------------------------------------------------
+# Day 19 — fixture STT, consent, PII-safe speech
+# ---------------------------------------------------------------------------
+
+def test_fixture_stt_returns_the_day19_transcript_and_ignores_audio() -> None:
+    backend = voice.FixtureSTTBackend()
+    assert backend.id == "fixture-stt"
+    assert backend.transcribe(b"RIFF") == voice.FIXTURE_TRANSCRIPT
+    assert backend.transcribe(b"RIFF", prompt="Typed fallback.") == "Typed fallback."
+
+
+def test_voice_status_names_the_exact_missing_input(monkeypatch) -> None:
+    for name in (
+        "MSOE_VOICE_LIVEKIT_URL",
+        "MSOE_VOICE_STT_MODEL",
+        "MSOE_VOICE_TTS_VOICE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    status = voice.voice_stack_status()
+    assert status["stt"]["status"] == "FIXTURE"
+    assert "MSOE_VOICE_LIVEKIT_URL" in status["stt"]["missing_input"]
+    assert "MSOE_VOICE_STT_MODEL" in status["stt"]["missing_input"]
+    assert status["tts"]["status"] == "BROWSER_FALLBACK"
+    assert status["tts"]["missing_input"] == "MSOE_VOICE_TTS_VOICE"
+    assert status["audio_retained"] is False
+    assert status["can_approve"] is False
+    assert status["text_fallback"] is True
+
+    monkeypatch.setenv("MSOE_VOICE_LIVEKIT_URL", "ws://127.0.0.1:7880")
+    monkeypatch.setenv("MSOE_VOICE_STT_MODEL", "faster-whisper-small")
+    monkeypatch.setenv("MSOE_VOICE_TTS_VOICE", "piper-en-gb")
+    ready = voice.voice_stack_status()
+    assert ready["stt"]["status"] == "READY"
+    assert ready["tts"]["status"] == "READY"
+    assert ready["stt"]["missing_input"] is None
+    assert ready["tts"]["missing_input"] is None
+
+
+def test_consent_must_be_explicit_and_recording_is_refused() -> None:
+    try:
+        voice.consent_record({})
+    except voice.VoiceError as exc:
+        assert exc.code == "VOICE_CONSENT_REQUIRED"
+    else:  # pragma: no cover
+        raise AssertionError("missing consent must be refused")
+    try:
+        voice.consent_record({"transcription": True, "recording": True})
+    except voice.VoiceError as exc:
+        assert exc.code == "RECORDING_NOT_SUPPORTED"
+    else:  # pragma: no cover
+        raise AssertionError("recording must be refused")
+    record = voice.consent_record({"transcription": True})
+    assert record["explicit"] is True
+    assert record["recording"] is False
+    assert record["audio_retained"] is False
+    assert record["version"] == "2026-11-23"
+
+
+def test_transcript_scrub_removes_hard_identifiers() -> None:
+    text, count = voice.scrub_transcript(
+        "Call 0501234567 or parent@example.test, EID 784-1990-1234567-1."
+    )
+    assert count >= 3
+    assert "0501234567" not in text
+    assert "parent@example.test" not in text
+    assert "784-1990-1234567-1" not in text
+
+
+def test_speakable_reply_is_short_and_pii_safe() -> None:
+    spoken = voice.speakable_reply(
+        "**Answer** Call 0501234567. First detail. Second detail. Third detail.",
+    )
+    assert spoken["text"].startswith("Answer")
+    assert "0501234567" not in spoken["text"]
+    assert spoken["text"].count(".") <= 3
+    assert spoken["redactions"] >= 1
+    long = voice.speakable_reply("word " * 200, max_chars=40)
+    assert len(long["text"]) <= 41
+    assert voice.speakable_reply("")["text"] == ""

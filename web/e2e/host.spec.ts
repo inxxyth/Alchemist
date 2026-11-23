@@ -208,7 +208,7 @@ test.describe("host iframe", () => {
     const frame = page.frameLocator("#frame");
     await expect(frame.getByTestId("alan-plugin")).toBeVisible();
     await frame.getByRole("tab", { name: "Alan", exact: true }).click();
-    await frame.getByRole("button", { name: "New conversation" }).click();
+    await frame.getByRole("button", { name: "New conversation", exact: true }).click();
 
     const composer = frame.getByTestId("alan-composer").locator("textarea");
     await expect(composer).toBeEnabled();
