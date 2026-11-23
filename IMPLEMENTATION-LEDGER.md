@@ -1178,3 +1178,61 @@ screenshot. Source stays closed: the bundle is served from our origin.
   ALAN Playwright **34** (29 existing + 5 Day 18); `git diff --check` clean.
 - Zero real PII: every person, school, channel and origin in the tests is
   synthetic; the fixture parent email never appears in a Day 18 payload.
+
+## ALAN-1 — Day 19 (2026-11-23)
+
+Push-to-talk voice: one transcript in the chat, a short local read-aloud, an
+explicit consent, and no audio stored. **No new container or UI library.** One
+additive column on the existing `voice_sessions` table (`person_id`), no DROP
+and no rewrite. The live LiveKit/Pipecat stack is not configured, so it is
+recorded `BLOCKED` with the exact env inputs; the fixture STT keeps the workflow
+honest.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D19.1 | Voice service: fixture STT, stack status, consent, PII-safe speech | DONE | `alan/voice.py`, `alan/constants.py`, `audit_log.py` | `pytest test_alan_voice.py` **16 passed**; `voice_stack_status()` names `MSOE_VOICE_LIVEKIT_URL` + `MSOE_VOICE_STT_MODEL` / `MSOE_VOICE_TTS_VOICE`; `speakable_reply()` redacts and trims to 3 sentences | `FixtureSTTBackend` returns `"How many students are in Grade 8?"` and ignores the audio bytes. Consent requires `transcription: true`; `recording: true` is refused rather than silently accepted. `EVENT_VOICE` is registered in the audit type set. `MSOE_LLM_EXTERNAL=off` is the only path. |
+| ALAN-1 D19.2 | Voice API: session, turn, end, per-person scope | DONE | `alan/voice_api.py` (new), `main.py`, `alan/ddl.py`, `schema.sql` | `pytest test_alan_voice_api.py` **10 passed**; start → turn → end → read; no approval/outbox rows; no audio column | Mounted at `/api/v1/plugin/voice`. Status, start, turn, end and read are `chat`-gated and tenant-scoped; the session is also `person_id`-scoped, so another staff member gets `VOICE_SESSION_NOT_YOURS` (403) and another school gets `VOICE_SESSION_NOT_FOUND` (404). The turn decodes audio only to enforce the 256 KB cap, scrubs the transcript before storage, and returns `audio_stored: false`, `can_approve: false`. No send/approve/record route exists. |
+| ALAN-1 D19.3 | Push-to-talk UI, consent, mute, barge-in and read-aloud | DONE | `web/src/components/plugin/MicButton.tsx`, `chat/Composer.tsx`, `chat/MessageBubble.tsx`, `plugin/PluginShell.tsx`, `lib/voice.ts` (new), `api/client.ts`, `lib/branding.ts`, `styles.css` | `npm --prefix web test` **246 passed**; `npx tsc --noEmit` clean; build **160.97 kB gzip**; Playwright voice **1 passed** | Hold-to-talk with pointer and keyboard; consent dialog on first use; mute/unmute; barge-in stops speech or cancels the run; the assistant answer is spoken with `speechSynthesis` (1–3 sentences, PII-safe) and returns to idle; “Read this answer” on any assistant message. The fixture note names the missing STT inputs. A `speak()` failure is caught so a missing voice can never unmount the transcript. Text fallback stays enabled throughout. |
+| ALAN-1 D19.4 | Day 19 test suites | DONE | `test_alan_voice.py`, `test_alan_voice_api.py` (new), `web/src/lib/voice.test.ts` (new), `web/e2e/voice.spec.ts` (new), `web/e2e/{plugin,chat,host}.spec.ts`, `Makefile` | `make test` exit 0 — 37 + 105 + 38 + **414 = 594 pytest**, live **14/14**; `--collect-only` **778**; web **246**; build **160.97 kB gzip**; ALAN Playwright **35** (29 existing + 5 Day 18 + 1 Day 19) | Python pins: consent/recording refusal, one round-trip, text fallback, empty/oversized refusal, PII redaction before storage, per-person/tenant isolation, mode gate, turn limit, foreign-thread refusal, no approval/send/record route. Playwright proves the round-trip, consent deny/allow, mute, text fallback and the 360 px layout with a stubbed local `speechSynthesis`. The chat/host “New conversation” selectors gained `exact` because a thread can share the title. |
+| ALAN-1 D19.5 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/voice.md` (new), `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 19 complete … Day 20 next”; PLAN §12 Day 19 **DONE** | No Day 20 hands-free/call-assist work, no Teams/WhatsApp change, no campaign composer, no Phase B/C UI pass, no telephony. |
+
+**Day 19 gate evidence (2026-11-23, image rebuilt and `msoe_api` recreated; `web/dist` rebuilt):**
+
+- **One push-to-talk round-trip**: hold → release sends the fixture transcript
+  `“How many students are in Grade 8?”` through the real chat spine; the
+  assistant answers `“Grade 8 has 12 active student(s).”`, the local TTS speaks
+  the PII-safe answer, and the state returns to `Idle`.
+- **Text fallback always available**: typing a second question after a voice
+  turn sends normally; the composer is enabled throughout.
+- **No audio stored**: `voice_sessions` has no audio column; the turn response
+  reports `audio_stored: false`; the stored turn is transcript-only.
+- **Consent**: a session without explicit transcription consent is `403
+  VOICE_CONSENT_REQUIRED`; `recording: true` is `403 RECORDING_NOT_SUPPORTED`;
+  the stored consent is `explicit: true`, `recording: false`,
+  `audio_retained: false`, version `2026-11-23`.
+- **PII**: a dictated phone, e-mail and Emirates ID are redacted before the
+  transcript is stored or spoken; the audit row carries counts only.
+- **Per person and tenant**: another staff member gets `VOICE_SESSION_NOT_YOURS`;
+  another school gets `VOICE_SESSION_NOT_FOUND`.
+- **No approval path**: zero approval and zero outbox rows; the voice routes
+  contain no approve/send/record/execute segment; `can_approve` is `false`.
+- **Live stack**: `BLOCKED` with `MSOE_VOICE_LIVEKIT_URL` +
+  `MSOE_VOICE_STT_MODEL` for STT and `MSOE_VOICE_TTS_VOICE` for the Piper TTS
+  fallback. Browser `speechSynthesis` is the local fallback, not a claimed
+  self-hosted provider.
+- `make test` exit 0 — 37 + 105 + 38 + **414 = 594 pytest**, live **14/14**;
+  `pytest --collect-only -q` **778**; `npm --prefix web test` **246**;
+  `npm --prefix web run build` PASS (**160.97 kB gzip**, cap 200 kB);
+  ALAN Playwright **35** (29 existing + 5 Day 18 + 1 Day 19); `git diff --check`
+  clean.
+- Zero real PII: the fixture transcript, answer, person and school are
+  synthetic; the redaction test uses `parent@example.test` and a synthetic EID.
+
+**Transient full-suite failure recorded (not “fixed”):**
+
+`test_alan_chat.py::test_chat_refusal_is_audited` failed once in the first
+full-suite run (`chat.answer.refused` missing from the audit set) and passed
+15/15 in isolation, in a grouped run with the new voice suites, and on the full
+`make test` re-run. It is a timing-sensitive audit read under load, in the same
+class as the Day 17 `test_alan_brief.py` flake. No product change was made for
+it.

@@ -879,7 +879,7 @@ Higher velocity than the original 10-day estimate is why scope expands
 
 | Day | Work | Gate |
 |---|---|---|
-| 19 | Push-to-talk streaming STT/TTS (LiveKit/Pipecat, self-hosted), transcript in chat | One voice round-trip; text fallback always available |
+| 19 | Push-to-talk streaming STT/TTS (LiveKit/Pipecat, self-hosted), transcript in chat | **DONE** — one hold-and-release round-trip sends the fixture transcript `“How many students are in Grade 8?”` through the real chat spine; the assistant answers `“Grade 8 has 12 active student(s).”`, the PII-safe answer is read aloud locally, and the state returns to Idle. The text composer stays enabled throughout. Consent is explicit and recording is refused; no audio is stored (no audio column, `audio_stored: false`). Mute, barge-in and “Read this answer” work. A session is person- and tenant-scoped, and there is no approval/send/record route (zero approval/outbox rows). The live LiveKit/Pipecat stack is **BLOCKED** on `MSOE_VOICE_LIVEKIT_URL` + `MSOE_VOICE_STT_MODEL` (`MSOE_VOICE_TTS_VOICE` for self-hosted TTS); the fixture and browser-speech paths are what is proven. 594 pytest + 14/14 live; 778 collected; 246 web; build 160.97 kB gzip; 35 Playwright |
 | 20 | Hands-free/wake word + call assist (listen + suggest; no recording by default) | Consent screen, visible indicator, no voice approval path |
 | 21 | Voice polish: barge-in, mute, Arabic, offline fallback | Voice degrades gracefully offline; transcript PII redacted |
 

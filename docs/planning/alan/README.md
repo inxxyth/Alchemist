@@ -83,8 +83,20 @@ The extension fallback ships but its runtime is **BLOCKED** on a Chrome/Edge
 extension host, a real framing-refusing tenant and a store/enterprise
 distribution; the exact inputs are in `extension/README.md`. Days 1–17 were
 not re-planned; Day 19 (voice) was not started.
-**Day 19 next** (Push-to-talk streaming STT/TTS, self-hosted, transcript in
-chat). See `PLAN.md` §12.
+**Day 19 complete** (2026-11-23) — push-to-talk voice: one transcript in the
+chat, a short local read-aloud and an explicit consent; gate passed (ALAN-1
+Day 19). The fixture STT sends `“How many students are in Grade 8?”` through the
+real chat spine and the answer is spoken locally, with the live LiveKit/Pipecat
+stack **BLOCKED** on `MSOE_VOICE_LIVEKIT_URL` + `MSOE_VOICE_STT_MODEL` (and
+`MSOE_VOICE_TTS_VOICE` for self-hosted TTS). No audio is stored: the turn
+discards the clip after the 256 KB check, `voice_sessions` has no audio column,
+and the transcript is PII-scrubbed before storage or speech. Consent is explicit
+and recording is refused; mute, barge-in and “Read this answer” work, and the
+text fallback is always available. A session belongs to one person in one
+tenant; there is no voice approval path and zero approval/outbox rows. Days 1–18
+were not re-planned; Day 20 (hands-free/call assist) was not started.
+**Day 20 next** (Hands-free/wake word and call assist: listen + suggest, no
+recording by default). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -239,7 +251,7 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 18 is complete. Start Day 19 from `PLAN.md` §12 (push-to-talk streaming
-STT/TTS, self-hosted; one voice round-trip with the text fallback always
-available). `/alan-kickoff` remains the historical Day 1 entry point; it is not
+Day 19 is complete. Start Day 20 from `PLAN.md` §12 (hands-free/wake word and
+call assist: listen and suggest, no recording by default, no voice approval
+path). `/alan-kickoff` remains the historical Day 1 entry point; it is not
 re-run.
