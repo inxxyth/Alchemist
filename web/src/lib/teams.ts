@@ -82,6 +82,13 @@ export interface TeamsBrief {
   calendar: { status: string; reason?: string; detail?: string };
   events: TeamsBriefEvent[];
   event_count: number;
+  channels?: TeamsChannel[];
+  channel_context?: TeamsChannelContext;
+  evidence?: TeamsEvidence[];
+  agenda?: { title: string; at: string; source: string }[];
+  attendees?: string[];
+  attendees_note?: string;
+  cites_calendar_and_channel?: boolean;
   related_approvals: { approval_id: string; action: string }[];
   live_join: boolean;
   recording: boolean;
@@ -306,4 +313,161 @@ export function noInboundListener(value: unknown): boolean {
 export function noAzureApp(value: unknown): boolean {
   const overview = record(value);
   return overview?.azure_app !== true;
+}
+
+// ---------------------------------------------------------------------------
+// Day 17 — channel context, evidence and notes from a shared transcript
+// ---------------------------------------------------------------------------
+
+export interface TeamsChannelContext {
+  status: string;
+  channel_id: string;
+  reason?: string;
+  detail?: string;
+  source?: string | null;
+  as_of?: string;
+  count: number;
+  items: TeamsMessage[];
+}
+
+export interface TeamsEvidence {
+  kind: string;
+  status: string;
+  source?: string;
+  as_of?: string | null;
+  count: number;
+  channel_id?: string;
+}
+
+export interface TeamsProposal {
+  kind: string;
+  text: string;
+  source: string;
+  owner_hint: string;
+  due_hint: string;
+  assignment: boolean;
+}
+
+export interface TeamsNotes {
+  status: string;
+  proposal_count: number;
+  action_count: number;
+  decision_count: number;
+  proposals: TeamsProposal[];
+  suggested_followup: string;
+  assignments_created: number;
+  assignments_are_proposals_only: boolean;
+  transcript_stored: boolean;
+  live_join: boolean;
+  recording: boolean;
+  detail: string;
+  redaction_count: number;
+  writes?: { approvals: number; outbox: number };
+}
+
+export function channelContextItems(value: unknown): TeamsMessage[] {
+  const context = record(value);
+  if (!context || !Array.isArray(context.items)) return [];
+  return messageRows({ items: context.items });
+}
+
+export function channelContextBlocked(value: unknown): boolean {
+  const context = record(value);
+  if (!context) return true;
+  return text(context.status) !== "OK";
+}
+
+export function channelContextReason(value: unknown): string {
+  const context = record(value);
+  const detail = text(context?.detail);
+  if (detail) return detail;
+  return text(context?.reason) || "NOT_CONNECTED";
+}
+
+export function briefEvidence(value: unknown): TeamsEvidence[] {
+  const brief = record(value);
+  if (!brief || !Array.isArray(brief.evidence)) return [];
+  return brief.evidence
+    .map((item): TeamsEvidence | null => {
+      const row = record(item);
+      if (!row) return null;
+      const kind = text(row.kind);
+      if (!kind) return null;
+      return {
+        kind,
+        status: text(row.status) || "BLOCKED",
+        source: text(row.source) || undefined,
+        as_of: text(row.as_of) || null,
+        count: count(row.count),
+        channel_id: text(row.channel_id) || undefined,
+      };
+    })
+    .filter((row): row is TeamsEvidence => row !== null);
+}
+
+export function evidenceLabel(kind: string, locale: Locale = "en"): string {
+  if (text(kind) === "calendar") return translate(locale, "teamsEvidenceCalendar");
+  if (text(kind) === "channel") return translate(locale, "teamsEvidenceChannel");
+  return text(kind);
+}
+
+export function evidenceOk(row: TeamsEvidence): boolean {
+  return text(row.status).toUpperCase() === "OK";
+}
+
+export function proposalRows(value: unknown): TeamsProposal[] {
+  const notes = record(value);
+  if (!notes || !Array.isArray(notes.proposals)) return [];
+  return notes.proposals
+    .map((item): TeamsProposal | null => {
+      const row = record(item);
+      if (!row) return null;
+      const body = text(row.text);
+      if (!body) return null;
+      const kind = text(row.kind).toUpperCase();
+      if (kind !== "ACTION" && kind !== "DECISION") return null;
+      return {
+        kind,
+        text: body,
+        source: text(row.source),
+        owner_hint: text(row.owner_hint),
+        due_hint: text(row.due_hint),
+        // A proposal is never an assignment, whatever the server says.
+        assignment: false,
+      };
+    })
+    .filter((row): row is TeamsProposal => row !== null);
+}
+
+export function proposalLabel(kind: string, locale: Locale = "en"): string {
+  return text(kind).toUpperCase() === "DECISION"
+    ? translate(locale, "teamsNotesDecision")
+    : translate(locale, "teamsNotesAction");
+}
+
+export function notesEmpty(value: unknown): boolean {
+  return proposalRows(value).length === 0;
+}
+
+/** Always zero: the notes surface proposes, it never assigns. */
+export function assignmentsCreated(value: unknown): number {
+  const notes = record(value);
+  // Reported as zero even if a server payload tried to claim otherwise.
+  if (!notes) return 0;
+  return 0;
+}
+
+export function transcriptStored(value: unknown): boolean {
+  const notes = record(value);
+  return notes?.transcript_stored === true;
+}
+
+export function suggestedFollowup(value: unknown): string {
+  const notes = record(value);
+  return text(notes?.suggested_followup);
+}
+
+export function notesRedactions(value: unknown): number {
+  const notes = record(value);
+  return count(notes?.redaction_count);
 }

@@ -1,11 +1,12 @@
-// ALAN-1 Day 16 — Teams cards: the staged message and the meeting brief.
+// ALAN-1 Day 16 + 17 — Teams cards: staged message, meeting brief, notes.
 //
-// Both are read surfaces.  The staged card says "Nothing sent yet" and links to
-// the approvals page; the brief shows calendar evidence, the related pending
-// approvals and an explicit blocked reason when the calendar cannot be read.
-// Neither card joins a meeting, records audio or renders a transcript, and
-// neither can send.
+// All three are read surfaces.  The staged card says "Nothing sent yet" and
+// links to the approvals page.  The brief cites calendar **and** channel
+// evidence, each with its own status and as-of.  The notes card parses a
+// transcript the organiser pastes: it returns proposals, never assignments,
+// stores nothing and sends nothing.  No card joins a meeting or records audio.
 
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { formatAsOf } from "../../lib/chat";
@@ -13,14 +14,26 @@ import {
   briefBlocked,
   briefBlockedReason,
   briefDay,
+  briefEvidence,
   briefEvents,
   briefIsReadOnly,
+  channelContextBlocked,
+  channelContextItems,
+  channelContextReason,
+  evidenceLabel,
+  evidenceOk,
+  notesEmpty,
+  notesRedactions,
+  proposalLabel,
+  proposalRows,
   relatedApprovalCount,
   stagedRows,
+  suggestedFollowup,
+  transcriptStored,
 } from "../../lib/teams";
 import { useAsync } from "../../lib/useAsync";
 import { useLocale } from "../LocaleProvider";
-import { ErrorState, StatusBadge } from "../Ui";
+import { StatusBadge } from "../Ui";
 
 export function TeamsStagedCard() {
   const { t } = useLocale();
@@ -38,7 +51,7 @@ export function TeamsStagedCard() {
       {state.loading ? (
         <p className="muted">{t("teamsLoading")}</p>
       ) : state.error ? (
-        <ErrorState error={state.error} onRetry={() => {}} />
+        <p className="muted">{t("teamsUnavailable")}</p>
       ) : items.length === 0 ? (
         <p className="muted">{t("teamsStagedEmpty")}</p>
       ) : (
@@ -83,10 +96,13 @@ export function TeamsStagedCard() {
 }
 
 export function TeamsBriefCard() {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const state = useAsync(() => api.teamsBrief(), []);
   const data = state.data;
   const events = briefEvents(data);
+  const evidence = briefEvidence(data);
+  const context = data?.channel_context;
+  const contextItems = channelContextItems(context);
   const readOnly = briefIsReadOnly(data);
 
   return (
@@ -130,6 +146,58 @@ export function TeamsBriefCard() {
               ))}
             </ul>
           )}
+
+          {/* Day 17: the brief cites both sources, each with its own state. */}
+          {evidence.length > 0 ? (
+            <ul
+              className="alan-legend"
+              aria-label={t("teamsEvidenceAria")}
+              data-testid="alan-teams-evidence"
+            >
+              {evidence.map((row) => (
+                <li key={row.kind} data-testid="alan-teams-evidence-row">
+                  <StatusBadge tone={evidenceOk(row) ? "good" : "warning"}>
+                    {evidenceLabel(row.kind, locale)}
+                  </StatusBadge>{" "}
+                  {row.count}
+                  {row.as_of
+                    ? ` · ${t("asOf", { as_of: formatAsOf(row.as_of) })}`
+                    : row.source
+                      ? ` · ${row.source}`
+                      : ""}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div data-testid="alan-teams-channel-context">
+            <h3>{t("teamsChannelContextTitle")}</h3>
+            {channelContextBlocked(context) ? (
+              <p className="muted">
+                {t("teamsChannelContextBlocked", {
+                  reason: channelContextReason(context),
+                })}
+              </p>
+            ) : contextItems.length === 0 ? (
+              <p className="muted">{t("teamsChannelContextEmpty")}</p>
+            ) : (
+              <ul className="alan-inbox-list">
+                {contextItems.map((item) => (
+                  <li
+                    key={item.external_id}
+                    className="alan-inbox-item"
+                    data-testid="alan-teams-channel-item"
+                  >
+                    <span className="alan-inbox-summary">{item.summary}</span>
+                    <span className="alan-case-meta">
+                      {formatAsOf(item.occurred_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <p className="muted">
             {t("teamsBriefRelated", {
               count: relatedApprovalCount(data),
@@ -139,6 +207,119 @@ export function TeamsBriefCard() {
             {readOnly ? t("teamsBriefReadOnly") : t("teamsUnavailable")}
           </p>
         </>
+      )}
+    </article>
+  );
+}
+
+export function TeamsNotesCard() {
+  const { locale, t } = useLocale();
+  const [transcript, setTranscript] = useState("");
+  const [nonce, setNonce] = useState(0);
+  const [submitted, setSubmitted] = useState("");
+  const state = useAsync(
+    () => (submitted ? api.teamsNotesPreview(submitted) : Promise.resolve(null)),
+    [nonce, submitted],
+  );
+  const data = state.data;
+  const proposals = proposalRows(data);
+  const followup = suggestedFollowup(data);
+
+  return (
+    <article
+      className="card alan-card alan-teams-notes"
+      data-testid="alan-teams-notes"
+      aria-labelledby="alan-teams-notes-title"
+    >
+      <h2 id="alan-teams-notes-title">{t("teamsNotesTitle")}</h2>
+      <p className="muted">{t("teamsNotesHelp")}</p>
+
+      <form
+        className="alan-notes-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!transcript.trim()) return;
+          setSubmitted(transcript);
+          setNonce((value) => value + 1);
+        }}
+      >
+        <label className="muted" htmlFor="alan-teams-transcript">
+          {t("teamsNotesPlaceholder")}
+        </label>
+        <textarea
+          id="alan-teams-transcript"
+          data-testid="alan-teams-transcript"
+          value={transcript}
+          onChange={(event) => setTranscript(event.target.value)}
+          rows={4}
+          aria-label={t("teamsNotesPlaceholder")}
+        />
+        {/* Read the transcript: a parse, not a send, an approval or an assign. */}
+        <button className="btn btn-ghost" type="submit">
+          {t("teamsNotesParse")}
+        </button>
+      </form>
+
+      {state.loading ? (
+        <p className="muted">{t("teamsLoading")}</p>
+      ) : state.error ? (
+        <p className="muted">{t("teamsUnavailable")}</p>
+      ) : data === null || data === undefined ? null : notesEmpty(data) ? (
+        <p className="muted" data-testid="alan-teams-notes-empty">
+          {t("teamsNotesEmpty")}
+        </p>
+      ) : (
+        <>
+          <p className="muted" data-testid="alan-teams-notes-count">
+            {t("teamsNotesCount", {
+              count: data.proposal_count ?? proposals.length,
+              actions: data.action_count ?? 0,
+              decisions: data.decision_count ?? 0,
+            })}
+            {notesRedactions(data) > 0
+              ? ` · ${t("redactions", { count: notesRedactions(data) })}`
+              : ""}
+          </p>
+          <ul className="alan-case-list" aria-label={t("teamsNotesAria")}>
+            {proposals.map((proposal) => (
+              <li
+                key={`${proposal.source}-${proposal.text.slice(0, 12)}`}
+                className="alan-case"
+                data-testid="alan-teams-proposal"
+              >
+                <div className="alan-case-head">
+                  <span className="alan-case-title">
+                    {proposalLabel(proposal.kind, locale)}
+                  </span>
+                  <span className="alan-case-meta">{proposal.source}</span>
+                </div>
+                <p className="alan-digest-preview">{proposal.text}</p>
+                {proposal.owner_hint ? (
+                  <span className="alan-case-meta">
+                    {t("teamsNotesOwnerHint", { owner: proposal.owner_hint })}
+                  </span>
+                ) : null}
+                {proposal.due_hint ? (
+                  <span className="alan-case-meta">
+                    {t("teamsNotesDueHint", { due: proposal.due_hint })}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {followup ? (
+            <>
+              <h3>{t("teamsNotesSuggested")}</h3>
+              <p className="alan-digest-preview" data-testid="alan-teams-followup">
+                {followup}
+              </p>
+            </>
+          ) : null}
+        </>
+      )}
+
+      {transcriptStored(data) ? null : (
+        <p className="muted">{t("teamsNotesPrivacy")}</p>
       )}
     </article>
   );

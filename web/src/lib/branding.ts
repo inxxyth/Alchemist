@@ -217,6 +217,28 @@ const en = {
     "Read-only brief from your calendar. No live join, no recording, no transcript.",
   teamsLoading: "Loading Teams…",
   teamsUnavailable: "The Teams summary is unavailable.",
+  teamsEvidenceCalendar: "Calendar",
+  teamsEvidenceChannel: "Channel",
+  teamsChannelContextTitle: "Channel context",
+  teamsChannelContextEmpty: "No recent messages in this channel.",
+  teamsChannelContextBlocked: "Channel unavailable: {reason}",
+  teamsNotesTitle: "Notes from a shared transcript",
+  teamsNotesHelp:
+    "Paste the transcript the organiser shared. Alan proposes; a human decides.",
+  teamsNotesPlaceholder: "Paste the shared transcript…",
+  teamsNotesParse: "Read transcript",
+  teamsNotesEmpty: "No action or decision line was found.",
+  teamsNotesCount:
+    "{count} proposal(s) · {actions} action(s) · {decisions} decision(s)",
+  teamsNotesSuggested: "Suggested follow-up",
+  teamsNotesPrivacy:
+    "Nothing is stored, sent or assigned. Proposals only; staging and sending stay behind the approval gate.",
+  teamsNotesAction: "Action",
+  teamsNotesDecision: "Decision",
+  teamsNotesAria: "Proposals from the shared transcript",
+  teamsNotesOwnerHint: "Owner hint: {owner}",
+  teamsNotesDueHint: "Due hint: {due}",
+  teamsEvidenceAria: "Brief evidence sources",
 
   // Overview.
   overviewAria: "Alan overview",
@@ -686,6 +708,28 @@ const ar: Record<MessageKey, string> = {
     "ملخص للقراءة فقط من تقويمك. لا انضمام مباشر ولا تسجيل ولا نص مكتوب.",
   teamsLoading: "جارٍ تحميل Teams…",
   teamsUnavailable: "ملخص Teams غير متاح.",
+  teamsEvidenceCalendar: "التقويم",
+  teamsEvidenceChannel: "القناة",
+  teamsChannelContextTitle: "سياق القناة",
+  teamsChannelContextEmpty: "لا توجد رسائل حديثة في هذه القناة.",
+  teamsChannelContextBlocked: "القناة غير متاحة: {reason}",
+  teamsNotesTitle: "ملاحظات من نص مشترك",
+  teamsNotesHelp:
+    "ألصق النص الذي شاركه المنظِّم. يقترح آلان؛ ويقرر الإنسان.",
+  teamsNotesPlaceholder: "ألصق النص المشترك…",
+  teamsNotesParse: "قراءة النص",
+  teamsNotesEmpty: "لم يُعثر على سطر إجراء أو قرار.",
+  teamsNotesCount:
+    "{count} مقترح · {actions} إجراء · {decisions} قرار",
+  teamsNotesSuggested: "متابعة مقترحة",
+  teamsNotesPrivacy:
+    "لا يُخزَّن شيء ولا يُرسل ولا يُسند. مقترحات فقط؛ التجهيز والإرسال خلف بوابة الاعتماد.",
+  teamsNotesAction: "إجراء",
+  teamsNotesDecision: "قرار",
+  teamsNotesAria: "مقترحات من النص المشترك",
+  teamsNotesOwnerHint: "تلميح المسؤول: {owner}",
+  teamsNotesDueHint: "تلميح الموعد: {due}",
+  teamsEvidenceAria: "مصادر أدلة الملخص",
 
   overviewAria: "نظرة عامة على آلان",
   greeting: "صباح الخير. هذا ما يحتاجك اليوم.",

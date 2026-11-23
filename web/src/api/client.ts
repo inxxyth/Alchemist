@@ -25,7 +25,12 @@ import type {
   WhatsAppPreview,
   WhatsAppReceiptSummary,
 } from "../lib/whatsapp";
-import type { TeamsBrief, TeamsOverview, TeamsStaged } from "../lib/teams";
+import type {
+  TeamsBrief,
+  TeamsNotes as TeamsNotesPreview,
+  TeamsOverview,
+  TeamsStaged,
+} from "../lib/teams";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -742,8 +747,23 @@ export const api = {
   teamsOverview: () => request<TeamsOverview>("/api/v1/plugin/teams"),
   teamsStaged: (limit = 5) =>
     request<TeamsStaged>(`/api/v1/plugin/teams/staged${query({ limit })}`),
-  teamsBrief: (day?: string) =>
-    request<TeamsBrief>(`/api/v1/plugin/teams/meeting-brief${query({ day })}`),
+  teamsBrief: (day?: string, channelId?: string) =>
+    request<TeamsBrief>(
+      `/api/v1/plugin/teams/meeting-brief${query({ day, channel_id: channelId })}`,
+    ),
+  teamsChannelContext: (channelId: string, limit = 5) =>
+    request<{ status: string; count: number; items: unknown[] }>(
+      `/api/v1/plugin/teams/channel-context${query({
+        channel_id: channelId,
+        limit,
+      })}`,
+    ),
+  // Parses a shared transcript into proposals. Writes nothing, assigns nothing.
+  teamsNotesPreview: (transcript: string, channelId?: string) =>
+    request<TeamsNotesPreview>("/api/v1/plugin/teams/notes/preview", {
+      method: "POST",
+      body: JSON.stringify({ transcript, channel_id: channelId }),
+    }),
   stageTeamsMessage: (payload: {
     channel_id: string;
     channel_name?: string;
