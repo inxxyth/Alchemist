@@ -19,6 +19,7 @@ from typing import Any, Optional, Protocol, runtime_checkable
 from auth_gibbon import ALL_PERMISSIONS
 from connectors.base import CanonicalBatch
 from connectors.manifest import ENV_NAME_RE, ManifestError, load_manifest
+from integrations.host_roles import merged_role_map
 
 HOST_ACTIONS = ("CREATE_LEAVE_REQUEST", "ASSIGN_SUBSTITUTE",
                 "SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST")
@@ -29,10 +30,20 @@ _ADAPTER_REGISTRY = {
 _PARAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 _PRIMARY_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _URL_RE = re.compile(r"^https?://[^\s]+$")
+#: A bare web origin: scheme, host, optional port, no path, no wildcard.
+_ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$")
 
 
 class HostAdapterError(ValueError):
-    """The host configuration or adapter is invalid."""
+    """The host configuration or adapter is invalid.
+
+    ``code`` is a stable refusal the launch endpoint can return and audit
+    (``BAD_SIGNATURE``, ``EXPIRED_ASSERTION``, ...).  It is never the token.
+    """
+
+    def __init__(self, message: str, *, code: str = "HOST_ERROR") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @runtime_checkable
@@ -86,6 +97,7 @@ class HostAdapter(Protocol):
 @dataclass
 class HostConfig:
     adapter: str = "gibbon"
+    host_id: str = "gibbon"
     display_name: str = "Gibbon"
     base_url: str = ""
     launch_param: str = "gibbon"
@@ -96,12 +108,18 @@ class HostConfig:
     branding: dict[str, Any] = field(default_factory=dict)
     policy_pack_path: str = ""
     manifest_path: str = ""
+    # PLUGIN §2.1/§2.2: iframe launch and the extension fallback.
+    plugin_embed_url: str = "/app/plugin"
+    frame_ancestors: tuple[str, ...] = ()
+    bridge_origins: tuple[str, ...] = ()
+    plugin_fallback: str = "extension"
     raw: dict[str, Any] = field(default_factory=dict)
 
     def public_payload(self) -> dict[str, Any]:
         """Safe host settings for the SPA — never a secret name or value."""
         return {
             "adapter": self.adapter,
+            "host_id": self.host_id,
             "display_name": self.display_name,
             "base_url": self.base_url,
             "launch": {
@@ -112,6 +130,15 @@ class HostConfig:
             "theme": dict(self.theme),
             "branding": dict(self.branding),
             "policy_pack": {"path": self.policy_pack_path},
+            # Public on purpose: the browser needs the embed URL and the
+            # postMessage allowlist, and CSP already advertises the ancestors.
+            # Never the secret env name or value.
+            "plugin": {
+                "embed_url": self.plugin_embed_url,
+                "frame_ancestors": list(self.frame_ancestors),
+                "bridge_origins": list(self.bridge_origins),
+                "fallback": self.plugin_fallback,
+            },
         }
 
 
@@ -164,6 +191,29 @@ def _host_validation(data: dict[str, Any], source: str) -> list[str]:
         bad("host.theme must be a mapping")
     elif theme.get("primary") and not _PRIMARY_RE.match(str(theme["primary"])):
         bad("host.theme.primary must be a #rrggbb colour")
+    plugin = host.get("plugin", {})
+    if plugin is None:
+        plugin = {}
+    if not isinstance(plugin, dict):
+        bad("host.plugin must be a mapping")
+    else:
+        embed = plugin.get("embed_url", "/app/plugin")
+        if (not isinstance(embed, str) or not embed.startswith("/")
+                or ".." in embed or any(ch.isspace() for ch in embed)):
+            bad("host.plugin.embed_url must be an absolute app path")
+        fallback = plugin.get("fallback", "extension")
+        if fallback not in {"extension", "none"}:
+            bad("host.plugin.fallback must be 'extension' or 'none'")
+        for key in ("frame_ancestors", "bridge_origins"):
+            value = plugin.get(key, [])
+            if value is None:
+                continue
+            if not isinstance(value, list):
+                bad(f"host.plugin.{key} must be a list of origins")
+                continue
+            for origin in value:
+                if not isinstance(origin, str) or not _ORIGIN_RE.match(origin):
+                    bad(f"host.plugin.{key} entry must be a bare http(s) origin")
     return problems
 
 
@@ -180,18 +230,30 @@ def host_config_from_manifest(data: dict[str, Any], source: str = "<manifest>",
     if "primary" not in theme and isinstance(colors, dict) and colors.get("primary"):
         theme["primary"] = colors["primary"]
     pack = data.get("policy_pack") or {}
+    plugin = host.get("plugin") or {}
+    adapter = str(host.get("adapter", "gibbon"))
+    host_id = str(host.get("id") or adapter)
+    frame_ancestors = tuple(str(origin) for origin in
+                            (plugin.get("frame_ancestors") or []))
+    bridge_origins = tuple(str(origin) for origin in
+                           (plugin.get("bridge_origins") or frame_ancestors))
     return HostConfig(
-        adapter=str(host.get("adapter", "gibbon")),
+        adapter=adapter,
+        host_id=host_id,
         display_name=str(host.get("display_name", "Gibbon")),
         base_url=str(host.get("base_url") or ""),
         launch_param=str(launch.get("param", "launch")),
         launch_secret_env=str(launch.get("secret_env", "")),
         exchange_path=str(launch.get("exchange_path", "/api/v1/auth/launch")),
-        role_map={str(k): str(v) for k, v in (host.get("role_map") or {}).items()},
+        role_map=merged_role_map(host_id, host.get("role_map") or {}),
         theme=theme,
         branding=dict(branding) if isinstance(branding, dict) else {},
         policy_pack_path=str(pack.get("path") or ""),
         manifest_path=manifest_path,
+        plugin_embed_url=str(plugin.get("embed_url", "/app/plugin")),
+        frame_ancestors=frame_ancestors,
+        bridge_origins=bridge_origins,
+        plugin_fallback=str(plugin.get("fallback", "extension")),
         raw=data,
     )
 

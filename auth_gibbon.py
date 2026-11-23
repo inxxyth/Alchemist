@@ -83,7 +83,19 @@ _SEEN_NONCES: dict[str, int] = {}
 
 
 class AuthError(ValueError):
-    """A token is malformed, forged, expired, or replayed."""
+    """A token is malformed, forged, expired, or replayed.
+
+    ``code`` is a stable, typed refusal the API can return and audit without
+    echoing the token or any claim.  It defaults to a generic value so existing
+    callers that only raise ``AuthError("...")`` keep working.
+    """
+
+    code = "AUTH_ERROR"
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        if code:
+            self.code = code
 
 
 def _secret(secret: Optional[str] = None) -> str:
@@ -101,11 +113,13 @@ def b64url_encode(raw: bytes) -> str:
 
 def b64url_decode(text: str) -> bytes:
     if not text or not _B64URL_RE.match(text):
-        raise AuthError("Malformed base64url segment")
+        raise AuthError("Malformed base64url segment",
+                        code="MALFORMED_ASSERTION")
     try:
         return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     except Exception as exc:  # binascii.Error is not stable across Python versions
-        raise AuthError("Malformed base64url segment") from exc
+        raise AuthError("Malformed base64url segment",
+                        code="MALFORMED_ASSERTION") from exc
 
 
 def sign_payload(payload: dict[str, Any], secret: Optional[str] = None) -> str:
@@ -120,20 +134,22 @@ def sign_payload(payload: dict[str, Any], secret: Optional[str] = None) -> str:
 
 def _decode_verified(token: str, secret: Optional[str] = None) -> dict[str, Any]:
     if not isinstance(token, str) or token.count(".") != 1:
-        raise AuthError("Malformed token")
+        raise AuthError("Malformed token", code="MALFORMED_ASSERTION")
     payload_b64, signature_b64 = token.split(".", 1)
     signature = b64url_decode(signature_b64)
     expected = hmac.new(
         _secret(secret).encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256
     ).digest()
     if not hmac.compare_digest(signature, expected):
-        raise AuthError("Invalid token signature")
+        raise AuthError("Invalid token signature", code="BAD_SIGNATURE")
     try:
         claims = json.loads(b64url_decode(payload_b64).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise AuthError("Malformed token payload") from exc
+        raise AuthError("Malformed token payload",
+                        code="MALFORMED_ASSERTION") from exc
     if not isinstance(claims, dict):
-        raise AuthError("Malformed token payload")
+        raise AuthError("Malformed token payload",
+                        code="MALFORMED_ASSERTION")
     return claims
 
 
@@ -171,17 +187,48 @@ def permissions_for_role(role: Any) -> tuple[str, ...]:
     return ROLE_PERMISSIONS.get(normalize_role(role), ROLE_PERMISSIONS[DEFAULT_ROLE])
 
 
+#: Roles a host assertion may name directly.  ``service`` is deliberately
+#: excluded: only the API-key exchange issues it, never a host token.
+_HOST_ROLE_NAMES: frozenset[str] = frozenset(ROLE_PERMISSIONS) - {"service"}
+
+
+def resolve_host_role(
+    host_role: Any, role_map: Optional[dict[str, str]] = None,
+) -> tuple[str, str]:
+    """Resolve a host role string to ``(alan_role, role_source)``.
+
+    The manifest map is authoritative.  A role that is already an Alan role
+    name (``teacher``, ``principal``, ``nurse``, ...) is accepted as-is because
+    it arrived in a signed host token.  Anything else is **unmapped** and gets
+    least privilege: ``guest`` with ``role_source="default"``.  It never falls
+    back to :func:`normalize_role`'s teacher default and never to admin.
+    """
+    text = str(host_role or "").strip()
+    if not text:
+        return "guest", "default"
+    for key in (text, text.lower()):
+        mapped = (role_map or {}).get(key)
+        if mapped:
+            role = normalize_role(mapped)
+            return (role, "host") if role in ROLE_PERMISSIONS else ("guest", "default")
+    canonical = text.lower().replace("-", "_").replace(" ", "_")
+    if canonical in _HOST_ROLE_NAMES:
+        return canonical, "host"
+    return "guest", "default"
+
+
 def _purge_nonces(now: int) -> None:
     expired = [nonce for nonce, expires in _SEEN_NONCES.items() if expires <= now]
     for nonce in expired:
         _SEEN_NONCES.pop(nonce, None)
 
 
-def _consume_nonce(nonce: str, expires: int, now: int) -> None:
+def _consume_nonce(nonce: str, expires: int, now: int, *,
+                   replay_code: str = "REPLAYED_ASSERTION") -> None:
     with _LOCK:
         _purge_nonces(now)
         if nonce in _SEEN_NONCES:
-            raise AuthError("Assertion replay detected")
+            raise AuthError("Assertion replay detected", code=replay_code)
         _SEEN_NONCES[nonce] = expires
 
 
@@ -202,29 +249,40 @@ def verify_assertion(
 ) -> dict[str, Any]:
     """Verify a single-use Gibbon assertion and consume its nonce."""
     current = int(time.time() if now is None else now)
+    if not isinstance(token, str) or not token.strip():
+        raise AuthError("Launch assertion is required",
+                        code="UNSIGNED_ASSERTION")
     claims = _decode_verified(token, secret)
     missing = [field for field in ASSERTION_FIELDS if not claims.get(field)]
     if missing:
-        raise AuthError("Assertion missing fields: " + ", ".join(missing))
+        raise AuthError("Assertion missing fields: " + ", ".join(missing),
+                        code="MISSING_FIELDS")
     if claims.get("typ") not in (None, "assertion"):
-        raise AuthError("Wrong token type")
+        raise AuthError("Wrong token type", code="WRONG_TOKEN_TYPE")
     try:
         issued = int(claims["ts"])
     except (TypeError, ValueError) as exc:
-        raise AuthError("Assertion timestamp is invalid") from exc
+        raise AuthError("Assertion timestamp is invalid",
+                        code="INVALID_TIMESTAMP") from exc
     if issued > current + skew_s:
-        raise AuthError("Assertion timestamp is in the future")
+        raise AuthError("Assertion timestamp is in the future",
+                        code="FUTURE_ASSERTION")
     if current - issued > ttl_s:
-        raise AuthError("Assertion has expired")
+        raise AuthError("Assertion has expired", code="EXPIRED_ASSERTION")
     if not isinstance(claims["nonce"], str) or len(claims["nonce"]) < 8:
-        raise AuthError("Assertion nonce is invalid")
+        raise AuthError("Assertion nonce is invalid", code="INVALID_NONCE")
     raw_role = str(claims.get("role") or "").strip()
-    if role_map:
-        mapped = role_map.get(raw_role, role_map.get(raw_role.lower()))
-        if mapped:
-            claims["role"] = mapped
-    claims["role"] = normalize_role(claims["role"])
-    _consume_nonce(claims["nonce"], issued + ttl_s + skew_s, current)
+    if role_map is None:
+        # Legacy callers that verify a token without the manifest map keep the
+        # historical normalisation; the host adapters always pass the map.
+        claims["role"] = normalize_role(raw_role)
+        claims["role_source"] = "host"
+    else:
+        claims["role"], claims["role_source"] = resolve_host_role(
+            raw_role, role_map)
+    claims["host_role"] = raw_role
+    _consume_nonce(claims["nonce"], issued + ttl_s + skew_s, current,
+                   replay_code="REPLAYED_ASSERTION")
     return claims
 
 
@@ -245,10 +303,23 @@ def issue_session(
 ) -> str:
     current = int(time.time() if now is None else now)
     ttl = _session_ttl() if ttl_s is None else ttl_s
+    role_source = str(claims.get("role_source") or "session").strip()
+    if role_source not in {"host", "session", "default"}:
+        role_source = "default"
+    role = normalize_role(claims.get("role"))
+    if role_source == "default":
+        # An unmapped host role is least privilege.  Never persist a stronger
+        # role just because a caller paired it with the default source.
+        role = "guest"
     payload = {
         "typ": "session",
         "person_id": str(claims.get("person_id", "")),
-        "role": normalize_role(claims.get("role")),
+        "role": role,
+        # Provenance travels with the session so /me and the audit row can say
+        # whether the role came from the host map, the session itself, or the
+        # least-privilege default (PLAN §3.4).
+        "role_source": role_source,
+        "host_role": str(claims.get("host_role") or "")[:120],
         "school_id": str(claims.get("school_id") or "default"),
         "iat": current,
         "exp": current + ttl,
@@ -278,7 +349,14 @@ def verify_session(
     except (TypeError, ValueError) as exc:
         raise AuthError("Session expiry is invalid") from exc
     if expires <= current:
-        raise AuthError("Session has expired")
+        raise AuthError("Session has expired", code="EXPIRED_SESSION")
+    role_source = str(claims.get("role_source") or "session")
+    if role_source not in {"host", "session", "default"}:
+        role_source = "default"
+    claims["role_source"] = role_source
+    claims["host_role"] = str(claims.get("host_role") or "")[:120]
     claims["role"] = normalize_role(claims["role"])
+    if role_source == "default":
+        claims["role"] = "guest"
     claims["permissions"] = list(permissions_for_role(claims["role"]))
     return claims

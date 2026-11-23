@@ -37,20 +37,46 @@ branding:
 # `make demo-gibbon` and `MSOE_HOST_MANIFEST=fixtures/host/gibbon.manifest.yml`.
 host:
   adapter: "synthetic"
+  id: "synthetic"
   display_name: "Synthetic SIS"
   base_url: "https://sis.example.test"
   launch:
     param: "launch"
     secret_env: "MSOE_SYNTHETIC_SHARED_SECRET"
     exchange_path: "/api/v1/auth/launch"
+  # Day 18: the iframe contract. `frame_ancestors` is the CSP allow-list;
+  # `bridge_origins` is the postMessage allow-list and defaults to the same
+  # list. Never a wildcard, never a path.
+  plugin:
+    embed_url: "/app/plugin"
+    frame_ancestors:
+      - "http://127.0.0.1:8000"
+      - "http://localhost:8000"
+      - "https://sis.example.test"
+    bridge_origins:
+      - "http://127.0.0.1:8000"
+      - "http://localhost:8000"
+      - "https://sis.example.test"
+    fallback: "extension"
+  # Host role string -> Alan role -> permissions. The three shipped host
+  # families are pre-mapped in integrations/host_roles.py; entries here win.
+  # Anything else is unmapped and resolves to guest (least privilege).
   role_map:
     "admin": "principal"
     "System Administrator": "admin"
     "Head Teacher": "principal"
+    "Headmaster": "headmaster"
+    "Deputy Head": "vice_principal"
+    "Vice Principal": "vice_principal"
     "Safeguarding Lead": "compliance"
+    "Compliance Officer": "compliance"
+    "Front Office": "front_office"
+    "Registrar": "front_office"
+    "Teacher": "teacher"
+    "Head of Department": "teacher"
+    "PE Teacher": "pe_teacher"
     "School Nurse": "nurse"
     "Lead Nurse": "nurse"
   theme:
     primary: "#2a78d6"
     mode: "synthetic"
-

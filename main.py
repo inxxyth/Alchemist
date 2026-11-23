@@ -69,6 +69,7 @@ from alan.campaign_api import build_router as build_alan_campaign_router
 from alan.connector_api import build_router as build_alan_connector_router
 from alan.whatsapp_api import build_router as build_alan_whatsapp_router
 from alan.teams_api import build_router as build_alan_teams_router
+from alan.host_api import build_router as build_alan_host_router
 from alan import teams as alan_teams
 from alan import whatsapp as alan_whatsapp
 from alan.router import build_router as build_alan_chat_router
@@ -457,10 +458,16 @@ async def security_headers(request: Request, call_next):
     allow-list and never sends its own ``X-Frame-Options``.
     """
     response = await call_next(request)
+    # Manifest-listed ancestors are the default; MSOE_FRAME_ANCESTORS is the
+    # operational override (a proxy domain, a second school domain).  A
+    # non-listed ancestor is refused by the browser; docs/host-integration.md
+    # names that path so it is a support case, not a blank frame.
+    configured = os.environ.get("MSOE_FRAME_ANCESTORS", "").split()
+    candidates = configured or list(HOST_CONFIG.frame_ancestors)
+    if not candidates:
+        candidates = ["http://127.0.0.1:8080", "http://localhost:8080"]
     origins = []
-    for candidate in os.environ.get(
-        "MSOE_FRAME_ANCESTORS", "http://127.0.0.1:8080 http://localhost:8080"
-    ).split():
+    for candidate in candidates:
         if re.fullmatch(r"https?://[A-Za-z0-9.:-]+", candidate):
             origins.append(candidate)
     if origins:
@@ -1645,15 +1652,23 @@ async def generic_exception_handler(request: Request, exc: Exception):
 # ---------------------------------------------------------------------------
 
 class LaunchRequest(BaseModel):
-    assertion: str = Field(..., min_length=16, max_length=8192,
+    # Deliberately not ``min_length``: an absent or truncated assertion must
+    # reach the verifier so it can be refused with a typed code and an audit
+    # row, not a generic 422 that the host cannot display.
+    assertion: str = Field("", max_length=8192,
                            description="base64url(payload).base64url(HMAC-SHA256)")
+    # Optional host-declared tenant. The session tenant still comes from the
+    # signed assertion; a mismatch is an audited refusal, never an override.
+    school_id: Optional[str] = Field(None, max_length=64)
 
 
 def _cookie_secure() -> bool:
     return os.environ.get("MSOE_COOKIE_SECURE", "").strip().lower() in {"1", "true", "yes"}
 
 
-def _session_payload(claims: dict[str, Any], response: Response) -> dict[str, Any]:
+def _session_payload(claims: dict[str, Any], response: Response, *,
+                     action: str = "POST /api/v1/auth/launch"
+                     ) -> dict[str, Any]:
     secret = HOST_ADAPTER.signing_secret()
     token = HOST_ADAPTER.issue_session(claims)
     session = HOST_ADAPTER.verify_session(token)
@@ -1667,6 +1682,21 @@ def _session_payload(claims: dict[str, Any], response: Response) -> dict[str, An
         secure=_cookie_secure(),
         path="/",
     )
+    # The role provenance is auditable without a PII field: no email, no name,
+    # no token, only the host role string and how it was resolved.
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=action,
+        outcome="session_issued",
+        actor=str(session["person_id"]),
+        school_id=str(session["school_id"]),
+        detail={
+            "role": session["role"],
+            "role_source": session.get("role_source", "session"),
+            "host_role": session.get("host_role", ""),
+            "host": HOST_CONFIG.host_id,
+        },
+    )
     return {
         "status": "OK",
         "token": token,
@@ -1674,6 +1704,10 @@ def _session_payload(claims: dict[str, Any], response: Response) -> dict[str, An
         "expires_in": ttl,
         "expires_at": session["exp"],
         "csrf_token": security.csrf_token(secret, token),
+        "role_source": session.get("role_source", "session"),
+        "host_role": session.get("host_role", ""),
+        "host": {"adapter": HOST_CONFIG.adapter,
+                 "display_name": HOST_CONFIG.display_name},
         "user": {
             "person_id": session["person_id"],
             "name": session.get("name") or session["person_id"],
@@ -1691,25 +1725,59 @@ def host_config() -> dict[str, Any]:
     return {"status": "OK", **HOST_CONFIG.public_payload()}
 
 
+def _launch_refusal(request: Request, code: str, detail: str, *,
+                    school_id: str = audit_log.UNAUTHENTICATED,
+                    actor: str = "unknown") -> HTTPException:
+    """Audit a typed launch refusal and return the 401/403 it maps to.
+
+    The code is stable (``UNSIGNED_ASSERTION``, ``BAD_SIGNATURE``, ...) so the
+    host page and the plugin can render a sentence instead of a blank frame.
+    Neither the assertion nor any claim is written to the audit row.
+    """
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=f"{request.method} {request.url.path}",
+        outcome="launch_refused",
+        actor=actor,
+        school_id=school_id,
+        detail={"path": request.url.path, "code": code, "reason": detail[:200]},
+    )
+    status = 403 if code in {"SCHOOL_MISMATCH", "UNKNOWN_SCHOOL"} else 401
+    return HTTPException(
+        status_code=status,
+        detail={"status": "REFUSED", "code": code, "detail": detail},
+    )
+
+
 @app.post(_AUTH_EXCHANGE_PATH)
 @app.post("/api/v1/auth/gibbon")
 def auth_launch_exchange(body: LaunchRequest, response: Response,
                          request: Request) -> dict[str, Any]:
-    """Verify a single-use host assertion and issue a browser session."""
+    """Verify a single-use host assertion and issue a browser session.
+
+    The one launch endpoint for every host.  Refusals are typed and audited:
+    unsigned, bad signature, expired, replayed, malformed, a future timestamp,
+    a body tenant that disagrees with the signed token, and a tenant the
+    manifest does not know.  A refusal never issues a cookie.
+    """
     try:
         claims = HOST_ADAPTER.verify_launch_token(body.assertion)
     except HostAdapterError as exc:
-        audit_log.record(
-            audit_log.EVENT_AUTH,
-            action=f"{request.method} {request.url.path}",
-            outcome="invalid_launch_assertion",
-            actor="unknown",
-            school_id=audit_log.UNAUTHENTICATED,
-            detail={"path": request.url.path, "reason": str(exc)},
+        raise _launch_refusal(
+            request, getattr(exc, "code", "INVALID_ASSERTION"), str(exc)
+        ) from exc
+    school_id = str(claims.get("school_id") or "")
+    if body.school_id is not None and str(body.school_id) != school_id:
+        raise _launch_refusal(
+            request, "SCHOOL_MISMATCH",
+            "The signed assertion names a different school.",
+            school_id=school_id or audit_log.UNAUTHENTICATED,
+            actor=str(claims.get("person_id") or "unknown"),
         )
-        raise HTTPException(status_code=401,
-                            detail=f"Invalid launch assertion: {exc}") from exc
-    return _session_payload(claims, response)
+    # The tenant is the signed claim.  A body value is only ever compared, and
+    # a difference is refused above; the manifest's school_id_map is connector
+    # configuration, not an allow-list of runtime tenants.
+    return _session_payload(claims, response, action=f"{request.method} {request.url.path}")
 
 
 @app.post("/api/v1/auth/session")
@@ -1724,9 +1792,10 @@ def auth_service_session(request: Request, response: Response) -> dict[str, Any]
         "person_id": "service",
         "name": "Service integration",
         "role": "service",
+        "role_source": "session",
         "school_id": request.state.school_id,
     }
-    return _session_payload(claims, response)
+    return _session_payload(claims, response, action="POST /api/v1/auth/session")
 
 
 @app.post("/api/v1/auth/logout")
@@ -1751,6 +1820,8 @@ def whoami(request: Request) -> dict[str, Any]:
         }
         permissions = list(request.state.permissions)
         expires_at = None
+        role_source = "session"
+        host_role = ""
     else:
         session = getattr(request.state, "session", None) or {}
         user = {
@@ -1762,6 +1833,8 @@ def whoami(request: Request) -> dict[str, Any]:
         }
         permissions = list(getattr(request.state, "permissions", []))
         expires_at = session.get("exp")
+        role_source = session.get("role_source", "session")
+        host_role = session.get("host_role", "")
         token = getattr(request.state, "session_token", "")
         if token:
             csrf = security.csrf_token(HOST_ADAPTER.signing_secret(), token)
@@ -1770,6 +1843,11 @@ def whoami(request: Request) -> dict[str, Any]:
         "authenticated": True,
         "auth_kind": kind,
         "user": user,
+        # The client renders this and never derives a role itself (PLAN §11.11).
+        "role_source": role_source,
+        "host_role": host_role,
+        "host": {"adapter": HOST_CONFIG.adapter,
+                 "display_name": HOST_CONFIG.display_name},
         "permissions": permissions,
         "expires_at": expires_at,
         "csrf_token": csrf,
@@ -6113,6 +6191,9 @@ app.include_router(build_alan_whatsapp_router(lambda: approval_store))
 # ALAN-1 Day 16 — Teams via Composio: channel read, staged messages and the
 # calendar brief. Staging creates one approval; only the approval API sends.
 app.include_router(build_alan_teams_router(lambda: approval_store))
+# ALAN-1 Day 18 — host integration card and the bridge-refusal audit. Read-only
+# for the card; the only write is an audit row. No launch endpoint lives here.
+app.include_router(build_alan_host_router(HOST_CONFIG))
 
 
 @app.post("/api/v1/agent/run")

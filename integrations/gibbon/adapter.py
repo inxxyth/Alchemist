@@ -62,7 +62,8 @@ class GibbonHostAdapter:
                 role_map=self.config.role_map,
             )
         except auth_gibbon.AuthError as exc:
-            raise HostAdapterError(str(exc)) from exc
+            raise HostAdapterError(
+                str(exc), code=getattr(exc, "code", "HOST_ERROR")) from exc
 
     def issue_session(self, claims: dict[str, Any]) -> str:
         return auth_gibbon.issue_session(claims, self.signing_secret())
@@ -71,7 +72,8 @@ class GibbonHostAdapter:
         try:
             return auth_gibbon.verify_session(token, self.signing_secret())
         except auth_gibbon.AuthError as exc:
-            raise HostAdapterError(str(exc)) from exc
+            raise HostAdapterError(
+                str(exc), code=getattr(exc, "code", "HOST_ERROR")) from exc
 
     def read_roster(self, since: Optional[str] = None) -> CanonicalBatch:
         from connectors.gibbon.connector import GibbonConnector
