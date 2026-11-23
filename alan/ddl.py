@@ -287,6 +287,12 @@ CREATE INDEX IF NOT EXISTS idx_voice_sessions_school
     ON voice_sessions (school_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_voice_sessions_thread
     ON voice_sessions (thread_id, started_at DESC);
+-- Day 19: a push-to-talk session belongs to the authenticated staff member,
+-- not only to the tenant. Additive, with a safe default for old rows.
+ALTER TABLE voice_sessions ADD COLUMN IF NOT EXISTS person_id VARCHAR(128)
+    NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_voice_sessions_person
+    ON voice_sessions (school_id, person_id, started_at DESC);
 
 CREATE TABLE IF NOT EXISTS timetable_slots (
     slot_id      BIGSERIAL PRIMARY KEY,

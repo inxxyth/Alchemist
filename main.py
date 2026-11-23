@@ -70,6 +70,7 @@ from alan.connector_api import build_router as build_alan_connector_router
 from alan.whatsapp_api import build_router as build_alan_whatsapp_router
 from alan.teams_api import build_router as build_alan_teams_router
 from alan.host_api import build_router as build_alan_host_router
+from alan.voice_api import build_router as build_alan_voice_router
 from alan import teams as alan_teams
 from alan import whatsapp as alan_whatsapp
 from alan.router import build_router as build_alan_chat_router
@@ -6194,6 +6195,9 @@ app.include_router(build_alan_teams_router(lambda: approval_store))
 # ALAN-1 Day 18 — host integration card and the bridge-refusal audit. Read-only
 # for the card; the only write is an audit row. No launch endpoint lives here.
 app.include_router(build_alan_host_router(HOST_CONFIG))
+# ALAN-1 Day 19 — push-to-talk voice: status, session, fixture transcript turn
+# and end. No approval, outbox, send or recording route.
+app.include_router(build_alan_voice_router())
 
 
 @app.post("/api/v1/agent/run")

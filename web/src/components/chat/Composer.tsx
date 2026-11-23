@@ -1,6 +1,8 @@
-// Composer. Ctrl/Cmd+Enter sends; Enter adds a line. The microphone stays a
-// seam (voice ships on Days 19–21) and a running answer can be stopped.
+// Composer. Ctrl/Cmd+Enter sends; Enter adds a line. Push-to-talk is wired to
+// the Day 19 voice control; typing is always available, including while the
+// answer is being spoken.
 
+import type { ChatMessage } from "../../lib/chat";
 import { useLocale } from "../LocaleProvider";
 import { MicButton } from "../plugin/MicButton";
 
@@ -12,6 +14,11 @@ export function Composer({
   disabled = false,
   running = false,
   error = null,
+  voiceThreadId = null,
+  runStatus = null,
+  lastAnswer = null,
+  onVoiceTranscript,
+  onVoiceStop,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -20,6 +27,11 @@ export function Composer({
   disabled?: boolean;
   running?: boolean;
   error?: string | null;
+  voiceThreadId?: string | null;
+  runStatus?: string | null;
+  lastAnswer?: ChatMessage | null;
+  onVoiceTranscript?: (text: string) => Promise<void>;
+  onVoiceStop?: () => void;
 }) {
   const { t } = useLocale();
   const canSend = !disabled && value.trim().length > 0;
@@ -52,7 +64,14 @@ export function Composer({
         }}
       />
       <div className="alan-composer-actions">
-        <MicButton />
+        <MicButton
+          threadId={voiceThreadId}
+          runStatus={runStatus}
+          lastAnswer={lastAnswer}
+          disabled={disabled}
+          onTranscript={onVoiceTranscript ?? (async () => undefined)}
+          onStop={onVoiceStop ?? (() => undefined)}
+        />
         <button type="submit" className="btn" disabled={!canSend}>
           {t("send")}
         </button>

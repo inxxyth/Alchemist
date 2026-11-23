@@ -2,6 +2,7 @@
 // evidence pills, or the typed refusal / cancellation card. A refusal is never
 // rendered as prose that could be mistaken for an answer.
 
+import { useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../../lib/chat";
 import {
   cancelledOf,
@@ -10,6 +11,7 @@ import {
   refusalOf,
 } from "../../lib/chat";
 import type { MessageKey } from "../../lib/branding";
+import { speak } from "../../lib/voice";
 import { useLocale } from "../LocaleProvider";
 import { AnswerBlocks } from "./AnswerBlocks";
 
@@ -22,6 +24,31 @@ function speakerKey(role: string): MessageKey {
 
 export function MessageBubble({ message }: { message: ChatMessage }) {
   const { locale, t } = useLocale();
+  const [reading, setReading] = useState(false);
+  const stopReading = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      stopReading.current?.();
+      stopReading.current = null;
+    },
+    [],
+  );
+
+  function toggleReading() {
+    if (reading) {
+      stopReading.current?.();
+      stopReading.current = null;
+      setReading(false);
+      return;
+    }
+    if (!message.content) return;
+    setReading(true);
+    stopReading.current = speak(message.content, locale, () => {
+      stopReading.current = null;
+      setReading(false);
+    });
+  }
   const refusal = refusalOf(message);
   const cancelled = cancelledOf(message);
   const pills = message.evidence.filter(
@@ -60,6 +87,18 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
           ) : null}
         </>
       )}
+
+      {message.role === "assistant" && message.content ? (
+        <button
+          type="button"
+          className="btn btn-ghost alan-read-answer"
+          data-testid="alan-read-answer"
+          aria-pressed={reading}
+          onClick={toggleReading}
+        >
+          {reading ? t("stopReading") : t("readAnswer")}
+        </button>
+      ) : null}
 
       {pills.length > 0 ? (
         <ul className="alan-pills" aria-label={t("evidenceForAnswer")}>

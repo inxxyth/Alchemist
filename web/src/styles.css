@@ -2764,3 +2764,44 @@ tr:target {
     margin-block-start: 0.4rem;
   }
 }
+
+/* Day 19 — push-to-talk consent, mute, status and read-answer. */
+.alan-voice-consent {
+  flex-basis: 100%;
+  border: 1px solid var(--alan-rule);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  background: var(--alan-surface, #fff);
+}
+
+.alan-voice-consent p {
+  margin: 0.4rem 0;
+}
+
+.alan-voice-consent-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-block-start: 0.5rem;
+}
+
+.alan-mic-mute {
+  font-size: 0.8rem;
+}
+
+.alan-voice-note {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.alan-read-answer {
+  font-size: 0.75rem;
+  margin-block-start: 0.4rem;
+}
+
+@media (max-width: 480px) {
+  .alan-voice-consent-actions .btn {
+    inline-size: 100%;
+  }
+}

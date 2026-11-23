@@ -61,12 +61,13 @@ TIMETABLE_GENERATE_ROLES: frozenset[str] = frozenset(
 EVENT_CHAT = "chat_event"
 EVENT_ARTIFACT = "artifact_event"
 EVENT_MEMORY = "memory_event"
+EVENT_VOICE = audit_log.EVENT_VOICE
 
 # The names must be registered in ``audit_log.EVENT_TYPES`` or ``record()``
 # refuses the row.  This is an explicit check, not an ``assert``: assertions
 # disappear under ``python -O`` and a silently unregistered event would only
 # surface as a swallowed audit failure at runtime.
-for _event_name in (EVENT_CHAT, EVENT_ARTIFACT, EVENT_MEMORY):
+for _event_name in (EVENT_CHAT, EVENT_ARTIFACT, EVENT_MEMORY, EVENT_VOICE):
     if _event_name not in audit_log.EVENT_TYPES:
         raise RuntimeError(
             f"audit event {_event_name!r} is not registered in audit_log.EVENT_TYPES"
@@ -155,6 +156,16 @@ VOICE_STATUSES: tuple[str, ...] = ("ACTIVE", "ENDED", "FAILED")
 # The UI contract: the plugin renders exactly these labels.
 VOICE_STATES: tuple[str, ...] = ("IDLE", "LISTENING", "THINKING", "SPEAKING", "MUTED")
 VOICE_LOCAL_STACK_ENV = "MSOE_VOICE_LIVEKIT_URL"
+# Day 19: the self-hosted STT/TTS inputs. The fixture path never reads a
+# cloud key; these env names are what a sovereign deployment still needs.
+VOICE_STT_MODEL_ENV = "MSOE_VOICE_STT_MODEL"
+VOICE_TTS_VOICE_ENV = "MSOE_VOICE_TTS_VOICE"
+VOICE_FIXTURE_PROVIDER = "fixture-stt"
+VOICE_TTS_FALLBACK = "browser-speech-synthesis"
+VOICE_MAX_AUDIO_BYTES = 256 * 1024
+VOICE_MAX_TRANSCRIPT_CHARS = 2000
+VOICE_MAX_TURNS = 20
+VOICE_CONSENT_VERSION = "2026-11-23"
 
 # --- tools -----------------------------------------------------------------
 TOOL_EFFECTS: tuple[str, ...] = ("read", "propose")

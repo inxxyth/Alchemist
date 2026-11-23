@@ -304,7 +304,24 @@ const en = {
   send: "Send",
   stop: "Stop",
   voiceNote:
-    "Push-to-talk arrives with the voice slice; voice cannot approve anything.",
+    "Push-to-talk is available; voice can never approve anything, and typing always works.",
+  voiceConsentTitle: "Voice consent",
+  voiceConsentBody:
+    "Alan turns your speech into text and stores the transcript with this conversation. No audio is stored, and you can stop and type instead at any time.",
+  voiceConsentFixture:
+    "The live voice stack is not configured ({missing}), so this build uses a synthetic transcript and never opens the microphone.",
+  voiceConsentAllow: "Allow voice",
+  voiceConsentDeny: "Not now",
+  voiceMute: "Mute",
+  voiceUnmute: "Unmute",
+  voiceUnavailable: "Voice status is unavailable. The text composer still works.",
+  voiceFixtureNote: "Synthetic transcript. Live voice needs {missing}.",
+  voiceReadyNote: "Live voice is configured.",
+  voiceLoading: "Checking the voice stack…",
+  voiceError: "Voice stopped: {detail}. The text composer still works.",
+  voiceStopReading: "Stop reading",
+  readAnswer: "Read this answer",
+  stopReading: "Stop reading",
   evidenceForAnswer: "Evidence for this answer",
   noEvidenceTitle: "No evidence to show yet.",
   noEvidenceDetail:
@@ -523,8 +540,8 @@ const en = {
   micSpeaking: "Speaking",
   micMuted: "Muted",
   micAria:
-    "Microphone: {state}. Cycles the push-to-talk state.",
-  micStatus: "Voice: {state}. No audio is captured in this build.",
+    "Push to talk: {state}. Hold to speak, release to send.",
+  micStatus: "Voice: {state}. Synthetic transcript; no audio is stored.",
   // Day 18 — host integration.
   hostTitle: "School integration",
   hostDetail:
@@ -822,7 +839,24 @@ const ar: Record<MessageKey, string> = {
   send: "إرسال",
   stop: "إيقاف",
   voiceNote:
-    "الضغط للتحدث يأتي مع شريحة الصوت؛ لا يستطيع الصوت اعتماد أي شيء.",
+    "الضغط للتحدث متاح؛ لا يستطيع الصوت اعتماد أي شيء، والكتابة تعمل دائمًا.",
+  voiceConsentTitle: "موافقة الصوت",
+  voiceConsentBody:
+    "يحوّل آلان كلامك إلى نص ويحفظ النص مع هذه المحادثة. لا يُحفظ أي صوت، ويمكنك التوقف والكتابة في أي وقت.",
+  voiceConsentFixture:
+    "لم يتم تهيئة حزمة الصوت المباشر ({missing})، لذلك يستخدم هذا الإصدار نصًا تجريبيًا ولا يفتح الميكروفون.",
+  voiceConsentAllow: "السماح بالصوت",
+  voiceConsentDeny: "ليس الآن",
+  voiceMute: "كتم",
+  voiceUnmute: "إلغاء الكتم",
+  voiceUnavailable: "حالة الصوت غير متاحة. محرر النص يعمل.",
+  voiceFixtureNote: "نص تجريبي. الصوت المباشر يحتاج {missing}.",
+  voiceReadyNote: "الصوت المباشر مُهيّأ.",
+  voiceLoading: "جارٍ فحص حزمة الصوت…",
+  voiceError: "توقف الصوت: {detail}. محرر النص يعمل.",
+  voiceStopReading: "إيقاف القراءة",
+  readAnswer: "إقرأ هذا الجواب",
+  stopReading: "إيقاف القراءة",
   evidenceForAnswer: "أدلة هذه الإجابة",
   noEvidenceTitle: "لا توجد أدلة لعرضها بعد.",
   noEvidenceDetail:
@@ -1028,8 +1062,8 @@ const ar: Record<MessageKey, string> = {
   micThinking: "يفكر",
   micSpeaking: "يتحدث",
   micMuted: "مكتوم",
-  micAria: "الميكروفون: {state}. يبدّل حالة الضغط للتحدث.",
-  micStatus: "الصوت: {state}. لا يُسجَّل أي صوت في هذا الإصدار.",
+  micAria: "اضغط للتحدث: {state}. استمر للكلام وأفلت للإرسال.",
+  micStatus: "الصوت: {state}. نص تجريبي؛ لا يُحفظ أي صوت.",
   hostTitle: "تكامل المدرسة",
   hostDetail:
     "للقراءة فقط. لا يغيّر آلان نظام مدرستك، ولا تستطيع هذه البطاقة الإرسال أو الاعتماد.",

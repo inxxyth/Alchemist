@@ -229,6 +229,33 @@ export const api = {
       clearSession();
     }
   },
+  voiceStatus: () =>
+    request<import("../lib/voice").VoiceStatus>("/api/v1/plugin/voice/status"),
+  voiceStart: (threadId?: string | null) =>
+    request<import("../lib/voice").VoiceSession>(
+      "/api/v1/plugin/voice/sessions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "push_to_talk",
+          thread_id: threadId ?? null,
+          consent: { transcription: true },
+        }),
+      },
+    ),
+  voiceTurn: (
+    voiceId: string,
+    payload: { audio_b64?: string; transcript?: string },
+  ) =>
+    request<import("../lib/voice").VoiceTurn>(
+      `/api/v1/plugin/voice/sessions/${encodeURIComponent(voiceId)}/turns`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  voiceEnd: (voiceId: string) =>
+    request<{ status: string; voice_id: string; state: string; turns: number }>(
+      `/api/v1/plugin/voice/sessions/${encodeURIComponent(voiceId)}/end`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
   pluginHost: () =>
     request<import("./types").HostIntegrationCard>("/api/v1/plugin/host"),
   reportBridgeEvent: (payload: {

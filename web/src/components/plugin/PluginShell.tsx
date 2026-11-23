@@ -212,14 +212,14 @@ function AlanPanel() {
   const running =
     chat.run?.status === "PLANNING" || chat.run?.status === "RUNNING";
 
-  async function send() {
-    const content = draft.trim();
+  async function sendContent(raw: string, clearDraft = false) {
+    const content = raw.trim();
     if (!content || !activeId || busy || running) return;
     setBusy(true);
     setError(null);
     try {
       const body = await api.chatSend(activeId, content);
-      setDraft("");
+      if (clearDraft) setDraft("");
       dispatch({ type: "message", message: body.message });
       dispatch({ type: "run", run: body.run });
       setThreads((previous) =>
@@ -233,6 +233,10 @@ function AlanPanel() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function send() {
+    await sendContent(draft, true);
   }
 
   async function cancel() {
@@ -342,6 +346,11 @@ function AlanPanel() {
           disabled={!activeId || busy}
           running={running}
           error={error}
+          voiceThreadId={activeId}
+          runStatus={chat.run?.status ?? null}
+          lastAnswer={lastAnswer}
+          onVoiceTranscript={(text) => sendContent(text)}
+          onVoiceStop={() => void cancel()}
         />
       </section>
     </div>

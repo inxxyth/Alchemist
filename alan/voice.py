@@ -15,9 +15,12 @@ downgrade.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional, Protocol
+
+import pii_guard
 
 from . import constants
 
@@ -28,10 +31,21 @@ OFFLINE_ECHO_PROVIDER = "offline-echo"
 OFFLINE_ECHO_TRANSCRIPT = (
     "Synthetic push-to-talk transcript: summarize what needs my attention today."
 )
+#: The Day 19 fixture STT transcript.  It is a real sentence sent through the
+#: real chat spine; only the audio→text step is synthetic because no
+#: faster-whisper/LiveKit endpoint exists in this environment.
+FIXTURE_TRANSCRIPT = "How many students are in Grade 8?"
 
 
 class VoiceError(ValueError):
     """An illegal state transition or an unavailable backend."""
+
+    code = "VOICE_ERROR"
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        if code:
+            self.code = code
 
 
 @dataclass(frozen=True)
@@ -70,6 +84,18 @@ class EchoVoiceBackend:
 
     def transcribe(self, audio: bytes, prompt: str = "") -> str:
         return prompt.strip() or OFFLINE_ECHO_TRANSCRIPT
+
+
+class FixtureSTTBackend:
+    """Day 19 STT fixture: a fixed sentence, no audio inspected or stored."""
+
+    id = constants.VOICE_FIXTURE_PROVIDER
+
+    def available(self) -> bool:
+        return True
+
+    def transcribe(self, audio: bytes, prompt: str = "") -> str:
+        return prompt.strip() or FIXTURE_TRANSCRIPT
 
 
 def _now() -> str:
@@ -192,6 +218,95 @@ class PushToTalkSession:
         }
 
 
+def voice_stack_status() -> dict[str, Any]:
+    """What this build can prove, and the exact input the live stack needs.
+
+    The fixture STT and the browser TTS are the supported offline path.  A
+    self-hosted deployment turns ``stt.status`` to ``READY`` only when both the
+    LiveKit/Pipecat endpoint *and* the faster-whisper model are configured; no
+    cloud voice key is read.  TTS stays a browser fallback until a Piper voice
+    is configured, and the status names that env var.
+    """
+    live = livekit_probe()
+    stt_model = os.environ.get(constants.VOICE_STT_MODEL_ENV, "").strip()
+    tts_voice = os.environ.get(constants.VOICE_TTS_VOICE_ENV, "").strip()
+    stt_ready = live["status"] == "AVAILABLE" and bool(stt_model)
+    return {
+        "provider": constants.VOICE_FIXTURE_PROVIDER,
+        "mode": "push_to_talk",
+        "live_stack": live,
+        "stt": {
+            "provider": constants.VOICE_FIXTURE_PROVIDER,
+            "status": "READY" if stt_ready else "FIXTURE",
+            "audio_stored": False,
+            "missing_input": None if stt_ready else (
+                f"{constants.VOICE_LOCAL_STACK_ENV} and "
+                f"{constants.VOICE_STT_MODEL_ENV}"),
+        },
+        "tts": {
+            "provider": constants.VOICE_TTS_FALLBACK,
+            "status": "READY" if tts_voice else "BROWSER_FALLBACK",
+            "audio_stored": False,
+            "missing_input": None if tts_voice else constants.VOICE_TTS_VOICE_ENV,
+        },
+        "consent_version": constants.VOICE_CONSENT_VERSION,
+        "consent_required": True,
+        "audio_retained": False,
+        "can_approve": False,
+        "text_fallback": True,
+        "max_audio_bytes": constants.VOICE_MAX_AUDIO_BYTES,
+        "max_turns": constants.VOICE_MAX_TURNS,
+    }
+
+
+def consent_record(consent: Any) -> dict[str, Any]:
+    """Validate the first-use consent and return the stored record.
+
+    Transcription must be explicitly true.  Recording is refused in this build:
+    no audio is retained by default, so accepting a recording request would be
+    a lie.
+    """
+    if not isinstance(consent, dict) or consent.get("transcription") is not True:
+        raise VoiceError("voice consent is required", code="VOICE_CONSENT_REQUIRED")
+    if consent.get("recording"):
+        raise VoiceError("recording is not supported in this build",
+                         code="RECORDING_NOT_SUPPORTED")
+    return {
+        "explicit": True,
+        "transcription": True,
+        "recording": False,
+        "audio_retained": False,
+        "version": constants.VOICE_CONSENT_VERSION,
+        "at": _now(),
+    }
+
+
+def scrub_transcript(text: str) -> tuple[str, int]:
+    """Remove hard identifiers before a transcript is stored or spoken."""
+    return pii_guard.redact_free_text(str(text or ""))
+
+
+def speakable_reply(text: str, *, max_sentences: int = 3,
+                    max_chars: int = 400) -> dict[str, Any]:
+    """A short, PII-safe spoken form of an answer (1–3 sentences).
+
+    Voice never reads a parent phone, EID or e-mail aloud; it also never reads
+    a full record.  The text is redacted first, then trimmed to the sentence
+    budget and the character cap.
+    """
+    redacted, count = pii_guard.redact_free_text(str(text or ""))
+    plain = re.sub(r"[*_`#>|]+", " ", redacted)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    if not plain:
+        return {"text": "", "redactions": count, "sentences": 0}
+    parts = re.split(r"(?<=[.!?])\s+", plain)
+    kept = [part.strip() for part in parts if part.strip()][:max_sentences]
+    spoken = " ".join(kept)
+    if len(spoken) > max_chars:
+        spoken = spoken[:max_chars].rsplit(" ", 1)[0] + "…"
+    return {"text": spoken, "redactions": count, "sentences": len(kept)}
+
+
 def livekit_probe() -> dict[str, Any]:
     """Report whether the self-hosted voice stack is reachable.
 
@@ -248,6 +363,8 @@ def push_to_talk_round_trip(
 
 __all__ = [
     "EchoVoiceBackend",
+    "FIXTURE_TRANSCRIPT",
+    "FixtureSTTBackend",
     "OFFLINE_ECHO_PROVIDER",
     "PushToTalkSession",
     "TranscriptTurn",
@@ -256,6 +373,10 @@ __all__ = [
     "VoiceBackend",
     "VoiceError",
     "VoiceTurnResult",
+    "consent_record",
     "livekit_probe",
     "push_to_talk_round_trip",
+    "scrub_transcript",
+    "speakable_reply",
+    "voice_stack_status",
 ]
