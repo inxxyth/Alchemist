@@ -704,6 +704,81 @@ live join, `@mention` listening and recording stay out.
 
 ---
 
+## ALAN-1 — Day 17 (2026-11-22)
+
+Teams depth: channel context for briefs, meeting prep and notes from a
+**shared transcript**. **No DDL change** — no new table, column, index,
+dependency, container or UI library. No live join, no meeting bot, no
+recording, no live transcription and no new inbound route.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D17.1 | Channel context and a two-source brief | DONE | `alan/teams.py` | `pytest test_alan_teams.py` **23 passed**; `evidence` carries `calendar` **and** `channel`, each with status/source/as-of; `cites_calendar_and_channel: true` | `meeting_brief()` now reads the person's channels and the selected channel's recent messages in addition to the calendar. Each half keeps its own status: a missing account is `BLOCKED` / `NOT_CONNECTED`, a readable account with no channel is `NO_CHANNEL`, and a provider refusal keeps its detail — never an empty agenda dressed as success. The agenda is built from calendar lines; the attendee list is empty with `attendees_note` naming why, because the calendar read does not expose attendees in this build. New `GET /api/v1/plugin/teams/channel-context`; `GET /meeting-brief` gains `channel_id`. |
+| ALAN-1 D17.2 | Notes from a shared transcript | DONE | `alan/teams.py`, `alan/teams_api.py` | **3 proposals** (1 decision, 2 actions) from the synthetic transcript, `assignments_created: 0`, `writes: {approvals: 0, outbox: 0}`; unmaked text → `NO_ACTIONS` | `notes_from_transcript()` is deterministic (`MSOE_LLM_EXTERNAL=off` is the same path) and obeys three rules: **proposals, never assignments** (every item `assignment: false`; an owner is only an `owner_hint` copied from an explicit `owner:`/`assigned to` phrase); **no invention** (a line without an action or decision marker is not turned into one, so chit-chat never becomes a task); **nothing stored** (`transcript_stored: false`, no persistence, zero approval/outbox rows). The whole transcript is PII-scrubbed before parsing and the redaction count is returned. `POST /api/v1/plugin/teams/notes/preview` is the only new POST and it writes nothing; a follow-up is suggested as text and staged later by a human through the existing `/stage`. |
+| ALAN-1 D17.3 | Brief and notes UI, tests and localization | DONE | `web/src/lib/teams.ts`, `web/src/lib/teams.test.ts`, `web/src/components/plugin/TeamsCards.tsx`, `web/src/components/plugin/Overview.tsx`, `web/src/api/client.ts`, `web/src/lib/branding.ts`, `web/e2e/teams.spec.ts` | `npm --prefix web test` **222**; build **154.92 kB gzip**; ALAN Playwright **29** | The brief card cites both evidence rows with a status badge and an as-of, and shows the channel context or its exact blocked reason. A third card, `alan-teams-notes`, takes a pasted transcript and returns proposals with `Action`/`Decision` labels, owner/due hints, the proposal count and a suggested follow-up. It has no send, approve or assign control; `assignmentsCreated()` returns zero even if a payload claimed otherwise. 16 new EN + AR keys. |
+| ALAN-1 D17.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 17 complete … Day 18 next”; PLAN §12 Day 17 **DONE** | Records the second time-dependent test fix below and the buffer decision. |
+
+**Day 17 gate evidence (2026-11-22/23, image rebuilt, `msoe_api` recreated):**
+
+- **Brief cites both sources**: `evidence` contains a `calendar` row and a
+  `channel` row; on the connected fixture the channel row is `OK` with a count
+  and an as-of, and the calendar row is `OK` or `BLOCKED`/`NOT_CONNECTED` with
+  its own reason. `cites_calendar_and_channel` is `true`.
+- **No invented attendees or agenda**: the agenda comes from calendar lines; the
+  attendee list is empty with a sentence naming the missing source.
+- **Channel context**: one channel's messages are returned scrubbed and
+  channel-scoped; a person without a Teams account gets `BLOCKED` /
+  `NOT_CONNECTED` with zero items, never an empty channel presented as success.
+- **Notes are proposals**: three proposals from the synthetic transcript (1
+  decision, 2 actions), every one `assignment: false`; the chit-chat line is not
+  proposed; the owner appears only as `owner_hint`; the immediate deadline only
+  as `due_hint`.
+- **Notes write nothing**: `writes: {approvals: 0, outbox: 0}` verified against
+  the tables; `transcript_stored: false`; `assignments_created: 0`.
+- **Notes refuse an empty transcript** (`TRANSCRIPT_REQUIRED`) and scrub PII
+  before proposing (phone and address removed, redaction count reported).
+- **No meeting bot**: no route contains `join`, `record`, `live` or
+  `transcribe`; there is still no webhook or events route; the brief reports
+  `live_join: false`, `recording: false`, `transcript: null`.
+- **Tenant isolation**: a second school's brief reports the channel half as
+  `BLOCKED`, `event_count` is 0, and its notes parse writes nothing.
+- **UI**: the brief card cites both evidence rows with a status badge and an
+  as-of; the notes card parses a pasted transcript, shows the proposals and the
+  “Nothing is stored, sent or assigned” sentence, and offers no send/approve/
+  assign control before or after parsing.
+- `make test` exit 0 — 37 + 105 + 38 + **387 = 567 pytest**, live **14/14**;
+  `pytest --collect-only -q` **751**; `npm --prefix web test` **222**;
+  `npm --prefix web run build` PASS (**154.92 kB gzip**, cap 200 kB);
+  ALAN Playwright **29** (19 existing + 4 Day 13 + 1 Day 14 + 2 Day 15
+  + 2 Day 16 + 1 Day 17); `git diff --check` clean.
+- Zero real PII: the transcript, channels, messages and people in the tests are
+  synthetic (`Synthetic meeting transcript`, `chan-syn-*`, `parent@example.test`);
+  the parser scrubs before it proposes.
+
+**Second time-dependent test fixed (this day):**
+
+`test_alan_whatsapp.py::test_preview_writes_no_approval_and_no_outbox` called
+the preview through the API without freezing the clock, and asserted
+`curfew.allowed_now is True`. It passed during the day and failed once the wall
+clock crossed 20:00 GST, because the preview reads the real curfew window. The
+test now uses the existing `open_curfew` fixture — the clock is frozen, the rule
+is untouched — and additionally asserts `sendable: true`. This is the same class
+of defect as the Day 16 welfare seed: a test that depended on the time of day.
+Both are recorded so the pattern is not repeated.
+
+**Buffer decision:** Days 14–16 landed clean, so the Day 17 buffer was not
+needed to absorb slippage. No Phase C work was pulled forward: the campaign
+composer UI and the Phase B UI pass remain open and are not part of Day 17.
+
+**Delta for the next reviewer:** the calendar read in this build does not expose
+attendees, so the brief names that gap instead of filling it. Notes are parsed
+deterministically from explicit markers; a real transcript with implicit actions
+will yield fewer proposals rather than invented ones. Live join, `@mention`
+listening, recording and live transcription remain out, and Day 18 is host
+integration only.
+
+---
+
 ## ALAN-1 — Day 13 (2026-11-18)
 
 M6 Arabic staff mode: RTL shell, bilingual clause captions and Arabic intents.

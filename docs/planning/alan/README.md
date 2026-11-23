@@ -61,8 +61,17 @@ account blocks the send even with `force`. The brief reports `live_join: false`,
 `recording: false` and `transcript: null`. There is no inbound listener, no
 `@mention` subscription and no Azure application: Composio supplies the OAuth
 app and the school's tenant admin consents once.
-**Day 17 next** (Teams depth: channel context for briefs, meeting prep and notes
-from a shared transcript — no live join). See `PLAN.md` §12.
+**Day 17 complete** (2026-11-22) — Teams depth: the meeting brief now cites
+calendar **and** channel evidence with a status and an as-of for each, and notes
+are parsed from a transcript the organiser pastes; gate passed (ALAN-1 Day 17).
+The notes parser returns **proposals only** (every item `assignment: false`,
+owners only as an explicit hint), turns no unmaked line into a task, writes zero
+approval and zero outbox rows, and stores no transcript. There is no join,
+record, live-transcription or webhook route; the digest stays deterministic
+under `MSOE_LLM_EXTERNAL=off`. Days 14–16 landed clean, so the buffer was not
+needed for slippage and no Phase C work was pulled forward.
+**Day 18 next** (Host integration: iframe launch for iSAMS/PowerSchool/Gibbon,
+extension fallback and the role map). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -217,7 +226,7 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 16 is complete. Start Day 17 from `PLAN.md` §12 (Teams depth: channel
-context for briefs, meeting prep and notes from a shared transcript; no live
-join, no meeting bot, and the buffer absorbs any slippage from Days 14–16).
+Day 17 is complete. Start Day 18 from `PLAN.md` §12 (host integration: iframe
+launch for iSAMS/PowerSchool/Gibbon, extension fallback and the role map; the
+plugin runs inside a mock host and the role comes from the signed token).
 `/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.
