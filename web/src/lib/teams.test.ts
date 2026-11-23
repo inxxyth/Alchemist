@@ -9,7 +9,18 @@
 import { describe, expect, it } from "vitest";
 import { messageKeys, translations } from "./branding";
 import {
+  assignmentsCreated,
   briefBlocked,
+  briefEvidence,
+  channelContextBlocked,
+  channelContextItems,
+  channelContextReason,
+  evidenceLabel,
+  evidenceOk,
+  notesEmpty,
+  proposalLabel,
+  proposalRows,
+  transcriptStored,
   briefBlockedReason,
   briefDay,
   briefEventCount,
@@ -214,6 +225,108 @@ describe("localization", () => {
   it("renders health labels in Arabic", () => {
     for (const status of ["FIXTURE", "PROVEN", "BLOCKED", "ERROR", "REVOKED"]) {
       expect(ARABIC.test(healthLabel(status, "ar")), status).toBe(true);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Day 17 — channel context, evidence and transcript proposals
+// ---------------------------------------------------------------------------
+
+describe("channel context and evidence", () => {
+  it("keeps only describable channel items", () => {
+    const items = channelContextItems({
+      status: "OK",
+      items: [
+        { external_id: "m1", summary: "Synthetic", pii_scrubbed: true },
+        { summary: "no id" },
+      ],
+    });
+    expect(items.map((item) => item.external_id)).toEqual(["m1"]);
+  });
+
+  it("treats a blocked context as blocked and keeps its reason", () => {
+    expect(channelContextBlocked({ status: "BLOCKED" })).toBe(true);
+    expect(channelContextBlocked({ status: "OK" })).toBe(false);
+    expect(channelContextBlocked(null)).toBe(true);
+    expect(channelContextReason({ reason: "NOT_CONNECTED" })).toBe(
+      "NOT_CONNECTED",
+    );
+    expect(channelContextReason({ detail: "Connect Microsoft Teams." })).toBe(
+      "Connect Microsoft Teams.",
+    );
+  });
+
+  it("reads both evidence kinds and their status", () => {
+    const rows = briefEvidence(overview().brief);
+    expect(rows.length).toBeGreaterThanOrEqual(0);
+    const sample = briefEvidence({
+      evidence: [
+        { kind: "calendar", status: "BLOCKED", source: "NOT_CONNECTED",
+          count: 0 },
+        { kind: "channel", status: "OK", source: "fixture", count: 2,
+          channel_id: "c1" },
+      ],
+    });
+    expect(sample.map((row) => row.kind)).toEqual(["calendar", "channel"]);
+    expect(evidenceOk(sample[0])).toBe(false);
+    expect(evidenceOk(sample[1])).toBe(true);
+    expect(evidenceLabel("calendar", "en")).toBe("Calendar");
+    expect(evidenceLabel("channel", "en")).toBe("Channel");
+  });
+});
+
+describe("transcript proposals", () => {
+  const notes = {
+    proposals: [
+      { kind: "DECISION", text: "Decision: approved.", source: "transcript:1",
+        owner_hint: "", due_hint: "", assignment: false },
+      { kind: "ACTION", text: "Action: send the form.", source: "transcript:2",
+        owner_hint: "Facilities", due_hint: "Friday", assignment: true },
+      { kind: "CHATTER", text: "Not a proposal.", source: "transcript:3" },
+    ],
+    assignments_created: 3,
+    transcript_stored: false,
+  };
+
+  it("keeps only ACTION and DECISION rows", () => {
+    const rows = proposalRows(notes);
+    expect(rows.map((row) => row.kind)).toEqual(["DECISION", "ACTION"]);
+  });
+
+  it("never carries an assignment, even if the payload claims one", () => {
+    const rows = proposalRows(notes);
+    expect(rows.every((row) => row.assignment === false)).toBe(true);
+    expect(assignmentsCreated(notes)).toBe(0);
+  });
+
+  it("labels proposals and reports emptiness", () => {
+    expect(proposalLabel("ACTION", "en")).toBe("Action");
+    expect(proposalLabel("DECISION", "en")).toBe("Decision");
+    expect(notesEmpty({ proposals: [] })).toBe(true);
+    expect(notesEmpty(notes)).toBe(false);
+  });
+
+  it("never claims the transcript was stored", () => {
+    expect(transcriptStored({ transcript_stored: false })).toBe(false);
+    expect(transcriptStored({ transcript_stored: true })).toBe(true);
+  });
+});
+
+describe("Day 17 localization", () => {
+  it("has Arabic for every new Teams key", () => {
+    const keys = messageKeys().filter((key) =>
+      key.startsWith("teamsEvidence") ||
+      key.startsWith("teamsChannelContext") ||
+      key.startsWith("teamsNotes"),
+    );
+    expect(keys.length).toBeGreaterThan(10);
+    for (const key of keys) {
+      const arabic = translations.ar[key];
+      expect(typeof arabic, key).toBe("string");
+      const prose = arabic.replace(/\{[a-z_]+\}/gi, "");
+      if (!/[A-Za-z\u0600-\u06FF]/.test(prose)) continue;
+      expect(ARABIC.test(arabic), key).toBe(true);
     }
   });
 });

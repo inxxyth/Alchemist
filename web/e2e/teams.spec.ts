@@ -103,3 +103,40 @@ test("the Teams cards mirror under Arabic", async ({ page }) => {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("the notes card proposes and never assigns", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await openOverview(page);
+
+  const notes = page.getByTestId("alan-teams-notes");
+  await expect(notes).toBeVisible();
+  await expect(notes).toContainText("Notes from a shared transcript");
+
+  // No control that could send, approve or assign.
+  await expect(
+    notes.getByRole("button", { name: /send|approve|assign|submit/i }),
+  ).toHaveCount(0);
+
+  await notes.getByTestId("alan-teams-transcript").fill(
+    "Decision: the synthetic trip is approved.\n" +
+      "Action: the coordinator will send the consent form by Friday.\n",
+  );
+  await notes.getByRole("button", { name: "Read transcript" }).click();
+
+  await expect(notes.getByTestId("alan-teams-proposal").first()).toBeVisible();
+  await expect(notes.getByTestId("alan-teams-notes-count")).toContainText(
+    "proposal",
+  );
+  await expect(notes).toContainText("Nothing is stored, sent or assigned.");
+
+  // Still no send/approve control after parsing.
+  await expect(
+    notes.getByRole("button", { name: /send|approve|assign/i }),
+  ).toHaveCount(0);
+
+  // The brief cites both sources.
+  const brief = page.getByTestId("alan-teams-brief");
+  const evidence = brief.getByTestId("alan-teams-evidence-row");
+  expect(await evidence.count()).toBeGreaterThanOrEqual(2);
+});

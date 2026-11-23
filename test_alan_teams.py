@@ -509,3 +509,190 @@ def test_offline_mode_and_tenant_isolation(school) -> None:
 
     # The connected person's own school still reads.
     assert teams.channels(school, "T-A")["count"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Day 17 — channel context for briefs, and notes from a shared transcript
+# ---------------------------------------------------------------------------
+
+TRANSCRIPT = """Synthetic meeting transcript. All names and details are invented.
+
+Decision: the synthetic trip is approved.
+Action: the synthetic coordinator will send the consent form by Friday.
+Action: owner: Facilities - update the synthetic rota.
+Chit-chat that carries no decision and no action.
+"""
+
+
+def test_the_brief_cites_calendar_and_channel_evidence(school) -> None:
+    _connect_teams(school, "T-A")
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+
+    body = client.get("/api/v1/plugin/teams/meeting-brief",
+                      headers=headers).json()
+    assert body["status"] == "OK"
+    assert body["cites_calendar_and_channel"] is True
+    kinds = {row["kind"]: row for row in body["evidence"]}
+    assert set(kinds) == {"calendar", "channel"}
+    # The channel half is proven on the fixture; the calendar half names its
+    # own blocked reason rather than disappearing.
+    assert kinds["channel"]["status"] == "OK"
+    assert kinds["channel"]["count"] >= 1
+    assert kinds["channel"]["channel_id"]
+    assert kinds["channel"]["as_of"]
+    assert kinds["calendar"]["status"] in {"OK", "BLOCKED"}
+    if kinds["calendar"]["status"] == "BLOCKED":
+        assert kinds["calendar"]["source"] == "NOT_CONNECTED"
+
+    # Meeting prep: an agenda built from calendar lines, and the channel context
+    # travels with the brief.
+    assert isinstance(body["agenda"], list)
+    assert body["channel_context"]["status"] == "OK"
+    assert body["channels"]
+    assert body["attendees"] == []
+    assert body["attendees_note"]
+    # Still no bot.
+    assert body["live_join"] is False
+    assert body["recording"] is False
+    assert body["transcript"] is None
+
+
+def test_channel_context_is_scrubbed_and_tenant_scoped(school) -> None:
+    _connect_teams(school, "T-A")
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+
+    body = client.get(
+        "/api/v1/plugin/teams/channel-context",
+        params={"channel_id": "chan-syn-1"}, headers=headers).json()
+    assert body["status"] == "OK"
+    assert body["count"] == 1
+    assert body["items"][0]["external_id"] == "msg-syn-1"
+    assert body["items"][0]["pii_scrubbed"] is True
+    assert "parent@example.test" not in json.dumps(body)
+    assert body["alan_can_write"] is False
+
+    # A person with no Teams account gets a named blocked context, not an
+    # empty channel.
+    other_person = _session(client, "T-B", school=school)
+    blocked = client.get(
+        "/api/v1/plugin/teams/channel-context",
+        params={"channel_id": "chan-syn-1"}, headers=other_person).json()
+    assert blocked["status"] == "BLOCKED"
+    assert blocked["reason"] == "NOT_CONNECTED"
+    assert blocked["count"] == 0
+
+
+def test_notes_are_proposals_and_never_assignments(school) -> None:
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+
+    body = client.post(
+        "/api/v1/plugin/teams/notes/preview",
+        json={"transcript": TRANSCRIPT, "channel_id": "chan-syn-1"},
+        headers=headers).json()
+    assert body["status"] == "OK"
+    assert body["proposal_count"] == 3
+    assert body["action_count"] == 2
+    assert body["decision_count"] == 1
+    assert body["assignments_created"] == 0
+    assert body["assignments_are_proposals_only"] is True
+    for proposal in body["proposals"]:
+        assert proposal["kind"] in {"ACTION", "DECISION"}
+        assert proposal["assignment"] is False
+        assert proposal["source"].startswith("transcript:")
+    # The owner is only ever a hint copied from the text.
+    owner = [p for p in body["proposals"] if p["owner_hint"]]
+    assert owner and "Facilities" in owner[0]["owner_hint"]
+    # The chit-chat line is not turned into an action.
+    assert all("Chit-chat" not in p["text"] for p in body["proposals"])
+    # A follow-up body is suggested, and nothing is sent.
+    assert body["suggested_followup"].startswith("Follow-up")
+    assert _approvals(school) == 0
+    assert _outbox(school) == 0
+
+
+def test_notes_write_nothing_and_store_no_transcript(school) -> None:
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+    body = client.post(
+        "/api/v1/plugin/teams/notes/preview",
+        json={"transcript": TRANSCRIPT}, headers=headers).json()
+    assert body["writes"] == {"approvals": 0, "outbox": 0}
+    assert body["transcript_stored"] is False
+    assert body["live_join"] is False
+    assert body["recording"] is False
+    assert _approvals(school) == 0
+    assert _outbox(school) == 0
+
+
+def test_notes_redact_pii_before_proposing(school) -> None:
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+    body = client.post(
+        "/api/v1/plugin/teams/notes/preview",
+        json={"transcript":
+              "Action: call the parent on +971 50 111 2233 or "
+              "parent@example.test by Friday."},
+        headers=headers).json()
+    assert body["redaction_count"] >= 2
+    serialized = json.dumps(body)
+    assert "+971" not in serialized
+    assert "parent@example.test" not in serialized
+    assert body["proposals"][0]["assignment"] is False
+
+
+def test_notes_without_action_or_decision_markers_propose_nothing(school) -> None:
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+    body = client.post(
+        "/api/v1/plugin/teams/notes/preview",
+        json={"transcript": "We talked about the weather and the traffic."},
+        headers=headers).json()
+    assert body["status"] == "NO_ACTIONS"
+    assert body["proposals"] == []
+    assert body["assignments_created"] == 0
+    assert body["detail"].startswith("No action or decision line")
+
+
+def test_an_empty_transcript_is_refused(school) -> None:
+    client = _client()
+    headers = _session(client, "T-A", school=school)
+    response = client.post(
+        "/api/v1/plugin/teams/notes/preview",
+        json={"transcript": " "}, headers=headers)
+    assert response.status_code in {422}, response.text
+
+
+def test_there_is_no_join_record_or_live_transcription_endpoint() -> None:
+    from alan.teams_api import build_router
+    paths = [route.path for route in build_router(lambda: None).routes]
+    for forbidden in ("join", "record", "live", "transcribe"):
+        assert not any(forbidden in path for path in paths), forbidden
+    assert not any("webhook" in path or "events" in path for path in paths)
+
+
+def test_a_second_school_cannot_read_or_parse(school) -> None:
+    _connect_teams(school, "T-A")
+    other = _new_school("day17_other")
+    main.API_KEYS[other] = "other-key"
+    try:
+        client = _client()
+        headers = _session(client, "T-A", school=other)
+        brief = client.get("/api/v1/plugin/teams/meeting-brief",
+                           headers=headers).json()
+        kinds = {row["kind"]: row for row in brief["evidence"]}
+        assert kinds["channel"]["status"] == "BLOCKED"
+        assert brief["event_count"] == 0
+        # The notes parser is tenant-scoped: it never sees the other school's
+        # rows, and it writes nothing anywhere.
+        notes = client.post("/api/v1/plugin/teams/notes/preview",
+                            json={"transcript": TRANSCRIPT},
+                            headers=headers).json()
+        assert notes["assignments_created"] == 0
+        assert _approvals(other) == 0
+        assert _outbox(other) == 0
+    finally:
+        main.API_KEYS.pop(other, None)
+        _cleanup(other)
