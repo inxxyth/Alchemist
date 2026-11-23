@@ -2709,3 +2709,58 @@ tr:target {
     inline-size: 100%;
   }
 }
+
+/* Day 18 — iframe host bridge and the read-only host card. */
+.alan-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.alan-host-grid {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.alan-host-row {
+  display: contents;
+}
+
+.alan-host-row dt {
+  color: var(--alan-ink-2);
+  font-size: 0.85rem;
+}
+
+.alan-host-row dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.alan-host-unmapped {
+  border-inline-start: 3px solid var(--alan-warning, #c6a15b);
+  padding-inline-start: 0.6rem;
+}
+
+.alan-host-refusal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem 1rem;
+  border-block-end: 1px solid var(--alan-rule);
+  background: color-mix(in srgb, #b8674b 12%, transparent);
+  color: var(--alan-ink);
+}
+
+@media (max-width: 480px) {
+  .alan-host-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .alan-host-row dt {
+    margin-block-start: 0.4rem;
+  }
+}

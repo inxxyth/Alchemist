@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<!--
+  ALAN-1 Day 18 — synthetic host for the iframe gate.
+
+  This is a *fixture*, not a product page. It plays the part of a school SIS:
+  it frames /app/plugin?embed=1, posts a signed launch assertion it was handed
+  (never a URL token), applies a host role, sends a resize and handles close.
+
+  There is no credential in this file. Playwright injects the signed assertion
+  with an init script (`window.__ALCHEMIST_LAUNCH__`); the page never writes it
+  to storage or to the URL. The role shown here is display text only — the
+  actual role travels inside the signed assertion.
+-->
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mock host — Alan plugin</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0;
+      font: 15px/1.5 system-ui, sans-serif;
+      background: #f7f4ee;
+      color: #1e2420;
+    }
+    header {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      border-block-end: 1px solid #d8d2c6;
+      background: #fff;
+    }
+    header h1 { font-size: 1rem; margin: 0; }
+    .role { font-size: 0.8rem; color: #5e6a62; }
+    main { padding: 0.75rem 1rem 1.5rem; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-block-end: 0.75rem; }
+    button {
+      font: inherit;
+      padding: 0.35rem 0.8rem;
+      border: 1px solid #b9b2a4;
+      border-radius: 8px;
+      background: #fff;
+      cursor: pointer;
+    }
+    #frame {
+      inline-size: 100%;
+      block-size: 720px;
+      border: 1px solid #d8d2c6;
+      border-radius: 12px;
+      background: #fff;
+      overflow: hidden;
+    }
+    #log { font-size: 0.8rem; color: #5e6a62; margin-block-start: 0.5rem; }
+    #closed { display: none; padding: 1rem; border: 1px dashed #b9b2a4; border-radius: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Mock school system</h1>
+    <span class="role" id="role">host role: unknown</span>
+  </header>
+  <main>
+    <div class="row">
+      <button id="launch" type="button">Launch Alan</button>
+      <button id="resize-small" type="button">Resize 360</button>
+      <button id="resize-large" type="button">Resize 1024</button>
+      <button id="open-attendance" type="button">Open attendance (host)</button>
+    </div>
+    <iframe
+      id="frame"
+      title="Alan — Alchemist"
+      src=""
+      allow="clipboard-write"
+    ></iframe>
+    <div id="closed">Alan asked the host to close. The frame is gone.</div>
+    <p id="log" role="status" aria-live="polite">waiting for the plugin…</p>
+  </main>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const origin = params.get("origin") || window.location.origin;
+      const frame = document.getElementById("frame");
+      const log = document.getElementById("log");
+      const closed = document.getElementById("closed");
+      const roleLabel = document.getElementById("role");
+
+      // The assertion is injected by the test harness. It is never written to
+      // storage, history or the URL; this page is the synthetic "host backend".
+      const launch = window.__ALCHEMIST_LAUNCH__ || "";
+      const hostRole = window.__ALCHEMIST_ROLE__ || "unmapped";
+      roleLabel.textContent = "host role: " + hostRole;
+
+      const events = [];
+      window.__ALCHEMIST_EVENTS__ = events;
+
+      function post(message) {
+        if (!launch) {
+          log.textContent = "no signed assertion was injected";
+          return;
+        }
+        // The plugin is framed from `origin`; post only to that origin.
+        frame.contentWindow.postMessage(
+          { type: "alchemist:launch", assertion: launch },
+          origin
+        );
+        frame.contentWindow.postMessage(
+          { type: "alchemist:theme", theme: { primary: "#5e7a68", mode: "light" } },
+          origin
+        );
+      }
+
+      frame.addEventListener("load", function () {
+        log.textContent = "plugin framed; sending the signed launch";
+        post();
+      });
+
+      window.addEventListener("message", function (event) {
+        if (event.origin !== origin) return;
+        const data = event.data;
+        if (!data || typeof data !== "object") return;
+        events.push(data);
+        if (data.type === "alchemist:resize" && Number.isFinite(data.height)) {
+          frame.style.blockSize = Math.max(240, Math.min(4000, data.height)) + "px";
+          log.textContent = "resize → " + data.height;
+        } else if (data.type === "alchemist:close") {
+          frame.hidden = true;
+          closed.style.display = "block";
+          log.textContent = "close → frame removed";
+        } else if (data.type === "alchemist:open") {
+          log.textContent = "open → " + String(data.path || "");
+        }
+      });
+
+      document.getElementById("launch").addEventListener("click", post);
+      document.getElementById("resize-small").addEventListener("click", function () {
+        frame.style.blockSize = "360px";
+      });
+      document.getElementById("resize-large").addEventListener("click", function () {
+        frame.style.blockSize = "1024px";
+      });
+      document.getElementById("open-attendance").addEventListener("click", function () {
+        log.textContent = "host would navigate to /app/attendance";
+      });
+
+      frame.src = origin + "/app/plugin?embed=1";
+    })();
+  </script>
+</body>
+</html>

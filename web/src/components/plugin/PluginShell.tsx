@@ -32,6 +32,7 @@ import { MessageBubble } from "../chat/MessageBubble";
 import { ThreadList } from "../chat/ThreadList";
 import { useLocale } from "../LocaleProvider";
 import { Overview } from "./Overview";
+import { useHostBridge } from "./HostBridge";
 
 const TAB_KEYS: Record<PluginTabId, MessageKey> = {
   overview: "tabOverview",
@@ -349,15 +350,31 @@ function AlanPanel() {
 
 function Workbench() {
   const { t } = useLocale();
+  const { embedded, open } = useHostBridge();
   return (
     <div className="grid-2 alan-workbench">
       {WORKBENCH_LABEL_KEYS &&
-        Object.entries(WORKBENCH_LABEL_KEYS).map(([to, labelKey]) => (
-          <Link key={to} className="card alan-card alan-workbench-card" to={to}>
-            <strong>{t(labelKey)}</strong>
-            <span className="muted">{t(WORKBENCH_DETAIL_KEYS[to])}</span>
-          </Link>
-        ))}
+        Object.entries(WORKBENCH_LABEL_KEYS).map(([to, labelKey]) => {
+          const detail = t(WORKBENCH_DETAIL_KEYS[to]);
+          // Embedded: the host owns navigation (PLAN §2.1), so the card asks
+          // the host to open the page instead of routing inside the frame.
+          return embedded ? (
+            <button
+              key={to}
+              type="button"
+              className="card alan-card alan-workbench-card"
+              onClick={() => open(to)}
+            >
+              <strong>{t(labelKey)}</strong>
+              <span className="muted">{detail}</span>
+            </button>
+          ) : (
+            <Link key={to} className="card alan-card alan-workbench-card" to={to}>
+              <strong>{t(labelKey)}</strong>
+              <span className="muted">{detail}</span>
+            </Link>
+          );
+        })}
     </div>
   );
 }
@@ -375,6 +392,7 @@ function panelFor(tab: PluginTabId) {
 
 export function PluginShell({ variant }: { variant: PluginVariant }) {
   const { t } = useLocale();
+  const { embedded, close } = useHostBridge();
   const tabs = tabsFor(variant);
   const [active, setActive] = useState<PluginTabId>(DEFAULT_TAB);
   const activeTab = tabs.some((tab) => tab.id === active) ? active : DEFAULT_TAB;
@@ -387,9 +405,21 @@ export function PluginShell({ variant }: { variant: PluginVariant }) {
           <h1>{t("pluginTitle")}</h1>
           <p className="muted">{t("alanGuardrail")}</p>
         </div>
-        <span className="alan-badge" aria-label={t("humanApprovalRequired")}>
-          {t("humanApprovalRequired")}
-        </span>
+        <div className="alan-header-actions">
+          <span className="alan-badge" aria-label={t("humanApprovalRequired")}>
+            {t("humanApprovalRequired")}
+          </span>
+          {embedded ? (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="alan-host-close"
+              onClick={close}
+            >
+              {t("hostClose")}
+            </button>
+          ) : null}
+        </div>
       </header>
 
       <div className="alan-tabs" role="tablist" aria-label={t("alanSections")}>

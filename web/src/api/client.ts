@@ -229,6 +229,17 @@ export const api = {
       clearSession();
     }
   },
+  pluginHost: () =>
+    request<import("./types").HostIntegrationCard>("/api/v1/plugin/host"),
+  reportBridgeEvent: (payload: {
+    kind: "origin_rejected" | "message_refused";
+    origin: string;
+    reason: string;
+  }) =>
+    request<{ status: string; audited: boolean }>(
+      "/api/v1/plugin/host/bridge-event",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
   me: async (): Promise<MeResponse> => {
     const me = await request<MeResponse>("/api/v1/me");
     if (me.csrf_token) csrfToken = me.csrf_token;

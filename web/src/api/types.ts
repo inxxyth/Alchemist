@@ -24,9 +24,41 @@ export interface MeResponse {
   authenticated: boolean;
   auth_kind: string;
   user: AuthUser;
+  /** How the role was resolved: signed host token, session, or least privilege. */
+  role_source?: "host" | "session" | "default" | string;
+  host_role?: string;
+  host?: { adapter: string; display_name: string };
   permissions: string[];
   expires_at: number | null;
   csrf_token?: string | null;
+}
+
+export interface HostPluginConfig {
+  embed_url: string;
+  frame_ancestors: string[];
+  bridge_origins: string[];
+  fallback: "extension" | "none";
+}
+
+export interface HostIntegrationCard {
+  status: string;
+  adapter: string;
+  host_id: string;
+  display_name: string;
+  host_status: "FIXTURE" | "CONFIGURED" | string;
+  missing_input: string | null;
+  missing_input_code?: string | null;
+  role_source: string;
+  host_role: string;
+  mapped_role: string;
+  role_mapped: boolean;
+  embed_url: string;
+  frame_ancestors: string[];
+  bridge_origins: string[];
+  fallback: string;
+  can_write: boolean;
+  approval_required: boolean;
+  available_roles: string[];
 }
 
 export interface HostConfig {
@@ -38,10 +70,12 @@ export interface HostConfig {
     param: string;
     exchange_path: string;
   };
+  host_id?: string;
   role_map?: Record<string, string>;
   theme?: Record<string, string>;
   branding?: Record<string, unknown>;
   policy_pack?: { path?: string };
+  plugin?: HostPluginConfig;
 }
 
 export interface Health {

@@ -89,6 +89,9 @@ def build_router(host_config: Any) -> APIRouter:
             "display_name": host_config.display_name,
             "host_status": "FIXTURE" if synthetic else "CONFIGURED",
             "missing_input": _SYNTHETIC_MISSING_INPUT if synthetic else None,
+            # A code so the SPA can localize the sentence without translating
+            # the server text. The text stays exact for the ledger/runbook.
+            "missing_input_code": "REAL_HOST_PROFILE" if synthetic else None,
             "role_source": role_source,
             "host_role": host_role,
             "mapped_role": role,

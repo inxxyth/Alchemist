@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Alan by Alchemist",
+  "version": "0.1.0",
+  "description": "Opens the standalone Alan surface beside a school system that refuses framing.",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Open Alan"
+  },
+  "minimum_chrome_version": "102"
+}

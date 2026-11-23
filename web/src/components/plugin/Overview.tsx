@@ -28,6 +28,7 @@ import { useLocale } from "../LocaleProvider";
 import { ErrorState, Loading, StatTile } from "../Ui";
 import { BarChart, Donut, Sparkline } from "./Infographic";
 import { ConnectorHealthCard, InboxCard } from "./ConnectorCards";
+import { HostIntegrationCard } from "./HostIntegrationCard";
 import { WhatsAppCard } from "./WhatsAppCard";
 import {
   TeamsBriefCard,
@@ -243,6 +244,7 @@ export function Overview() {
         <WelfareCard />
         <DataHealthCard />
         <ConnectorHealthCard rows={data.connectors} />
+        <HostIntegrationCard />
         <InboxCard />
         <WhatsAppCard />
         <TeamsStagedCard />

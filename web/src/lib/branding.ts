@@ -525,6 +525,37 @@ const en = {
   micAria:
     "Microphone: {state}. Cycles the push-to-talk state.",
   micStatus: "Voice: {state}. No audio is captured in this build.",
+  // Day 18 — host integration.
+  hostTitle: "School integration",
+  hostDetail:
+    "Read-only. Alan never changes your school system, and this card cannot send or approve anything.",
+  hostStatusLabel: "Host status",
+  hostStatusFixture: "Fixture host",
+  hostStatusConfigured: "Configured host",
+  hostAdapter: "Adapter",
+  hostName: "Host",
+  hostRoleSource: "Role source",
+  hostRoleSourceHost: "Signed host token",
+  hostRoleSourceSession: "Session",
+  hostRoleSourceDefault: "Least privilege (unmapped)",
+  hostHostRole: "Host role",
+  hostMappedRole: "Mapped role",
+  hostRoleUnmapped:
+    "Your school role is not mapped yet. Ask your administrator. Alan stays at least privilege until it is.",
+  hostEmbed: "Embed URL",
+  hostAncestors: "Allowed host origins",
+  hostFallback: "If your school blocks framing",
+  hostFallbackExtension: "Extension opens the standalone surface",
+  hostFallbackNone: "No fallback configured",
+  hostMissing: "Still missing",
+  hostMissingRealProfile:
+    "A real host profile (iSAMS, PowerSchool or Gibbon) with MSOE_HOST_MANIFEST set and its launch secret in the host environment.",
+  hostNoOrigins: "No origin is listed yet.",
+  hostReadOnly: "No secret, token or parent contact is shown on this card.",
+  hostLaunchRefused: "The school sign-in was refused ({code}).",
+  hostLaunchRefusedDetail:
+    "Nothing was opened. Ask your administrator to launch Alan again from the school system.",
+  hostClose: "Close",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -999,6 +1030,36 @@ const ar: Record<MessageKey, string> = {
   micMuted: "مكتوم",
   micAria: "الميكروفون: {state}. يبدّل حالة الضغط للتحدث.",
   micStatus: "الصوت: {state}. لا يُسجَّل أي صوت في هذا الإصدار.",
+  hostTitle: "تكامل المدرسة",
+  hostDetail:
+    "للقراءة فقط. لا يغيّر آلان نظام مدرستك، ولا تستطيع هذه البطاقة الإرسال أو الاعتماد.",
+  hostStatusLabel: "حالة المضيف",
+  hostStatusFixture: "مضيف تجريبي",
+  hostStatusConfigured: "مضيف مُهيّأ",
+  hostAdapter: "الموصّل",
+  hostName: "المضيف",
+  hostRoleSource: "مصدر الدور",
+  hostRoleSourceHost: "رمز مضيف موقّع",
+  hostRoleSourceSession: "جلسة",
+  hostRoleSourceDefault: "أقل صلاحية (دور غير معيّن)",
+  hostHostRole: "دور المضيف",
+  hostMappedRole: "الدور المعيّن",
+  hostRoleUnmapped:
+    "دورك المدرسي غير معيّن بعد. اطلب من مدير المدرسة تعيينه. يبقى آلان على أقل صلاحية حتى ذلك الحين.",
+  hostEmbed: "رابط التضمين",
+  hostAncestors: "أصول المضيف المسموح بها",
+  hostFallback: "إذا كانت مدرستك تمنع التضمين",
+  hostFallbackExtension: "الإضافة تفتح الواجهة المستقلة",
+  hostFallbackNone: "لا يوجد بديل مُهيّأ",
+  hostMissing: "المدخل المفقود",
+  hostMissingRealProfile:
+    "ملف مضيف حقيقي (iSAMS أو PowerSchool أو Gibbon) مع ضبط MSOE_HOST_MANIFEST وسر الإطلاق في بيئة المضيف.",
+  hostNoOrigins: "لا يوجد أصل مُدرج بعد.",
+  hostReadOnly: "لا يظهر في هذه البطاقة أي سر أو رمز أو جهة اتصال ولي أمر.",
+  hostLaunchRefused: "تم رفض تسجيل دخول المدرسة ({code}).",
+  hostLaunchRefusedDetail:
+    "لم يُفتح شيء. اطلب من مدير المدرسة إطلاق آلان مرة أخرى من نظام المدرسة.",
+  hostClose: "إغلاق",
 };
 
 export const translations: Record<Locale, Record<MessageKey, string>> = {
