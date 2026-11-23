@@ -1104,3 +1104,77 @@ zero approval and outbox rows.
 team-sheet screen are the Phase B UI pass, due by the end of Day 9 per the
 frontend definition of done (`PLAN.md` §12). Day 8's gate is the backend
 acceptance above; no UI was claimed.
+
+## ALAN-1 — Day 18 (2026-11-23)
+
+Host integration: the plugin runs inside a host iframe with the existing signed
+launch, the role comes from the signed token through the manifest role map, and
+the postMessage bridge is origin-checked. **No DDL change** — no new table,
+column, index, dependency, container or UI library. No second launch endpoint,
+no second secret, no token in a URL, storage, log, analytics event or
+screenshot. Source stays closed: the bundle is served from our origin.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D18.1 | Signed launch inside the iframe with typed refusals | DONE | `auth_gibbon.py`, `main.py`, `integrations/{host,gibbon/adapter,synthetic}.py`, `alan/host_api.py` (new) | `pytest test_alan_host.py` **12 passed**; unsigned → `UNSIGNED_ASSERTION`, forged → `BAD_SIGNATURE`, expired → `EXPIRED_ASSERTION`, replay → `REPLAYED_ASSERTION`, malformed/future → typed; body tenant mismatch → `403 SCHOOL_MISMATCH`; each writes one audit row and no cookie | Reuses `POST /api/v1/auth/launch` (alias `/api/v1/auth/gibbon`) and its HMAC assertion. `AuthError`/`HostAdapterError` carry a stable `code`; the audit row records `{role, role_source, host_role, host}` and never the assertion, token or a claim. The plugin renders `alan-host-refusal` with the code — a refused launch is never a blank frame. |
+| ALAN-1 D18.2 | Host role map and role audit | DONE | `auth_gibbon.py` (`resolve_host_role`), `integrations/host_roles.py` (new), `integrations/host.py`, both manifests | Teacher → `teacher` + `timetable.self`; principal → `timetable.generate` + `campaigns.manage`; `Counselor` → `guest` + `role_source=default` + `["chat"]`; iSAMS/PowerSchool/Gibbon keys resolve | Resolution order: manifest map → canonical Alan role named in the signed token → `guest`/`default`. Never the teacher default, never admin. Shipped baselines for the three host families; manifest entries win. `role_source` (`host`/`session`/`default`) and `host_role` travel on the session, `/api/v1/me`, and the audit row. `/me` cannot be overridden from a body, query or header. |
+| ALAN-1 D18.3 | Iframe host bridge and role gate | DONE | `web/src/lib/hostBridge.ts` (new), `web/src/components/plugin/HostBridge.tsx` (new), `PluginShell.tsx`, `App.tsx`, `api/{types,client}.ts` | `npm --prefix web test` **236 passed**; Playwright host **5 passed**; teacher is `403` on `timetable.repair` and `campaigns.preview`, principal is not | Bridge mounted above the router. `event.origin` is matched exactly against `host.plugin.bridge_origins` (defaults to `frame_ancestors`); wildcard is rejected at manifest load. `resize`/`close`/`open` go out with the verified origin as `targetOrigin`; `launch`/`theme`/`locale` come in. A message carrying `role`, `roles`, `permission`, `permissions`, `school_id`, `tenant`, `tenant_id` or `token` is discarded. Theme/locale apply as CSS variables and locale state, never inline script or HTML. A launch that races the initial `/me` is queued and dropped once authenticated, so a reload never exchanges the nonce twice. Refusals post a code + bare origin to `POST /api/v1/plugin/host/bridge-event` (capped at 5), which writes one audit row and zero approval/outbox rows. |
+| ALAN-1 D18.4 | CSP, framing and the extension fallback | DONE (extension runtime BLOCKED) | `main.py` (`security_headers`), `docker-compose.yml`, `client.manifest.yml`, `fixtures/host/gibbon.manifest.yml`, `extension/` (new), `docs/host-integration.md` (new) | Live header: `frame-ancestors http://127.0.0.1:8000 https://sis.example.test`; a `localhost:8000` parent is refused by the browser and drives no bridge message | `frame-ancestors` comes from the active manifest; `MSOE_FRAME_ANCESTORS` remains the explicit operator override and is no longer a compose default. Non-listed-ancestor path named in the runbook (read the violation, add the origin, recreate, reload) — never wildcard. The extension opens the standalone `/app/chat` surface, reads no host page, carries no token and adds no auth path. Runtime proof is **BLOCKED** on: no Chrome/Edge extension host in this environment, no real framing-refusing tenant, no store/enterprise distribution. |
+| ALAN-1 D18.5 | Mock host, host card and localization | DONE | `fixtures/host/mock_host.html` (new), `web/src/components/plugin/HostIntegrationCard.tsx` (new), `Overview.tsx`, `styles.css`, `web/src/lib/branding.ts` | Playwright host **5 passed** (launch, embed, unmapped, resize, hostile ancestor); `alan-host-card` is read-only; EN + AR keys added; `test_host_adapter.py::test_web_source_has_no_host_specific_copy` green | The synthetic host frames `/app/plugin?embed=1`, posts the signed assertion from an init script (never the URL), applies a display role, resizes and closes. The card states adapter, host name, role source, host role, mapped role, embed URL, ancestors, fallback, and the exact missing input for the synthetic host. It has no connect/send/approve control and carries no secret, secret value, token or parent contact. |
+| ALAN-1 D18.6 | Day 18 test suites | DONE | `test_alan_host.py` (new), `web/src/lib/hostBridge.test.ts` (new), `web/e2e/host.spec.ts` (new), `Makefile`, `test_gibbon_sso.py`, `client.manifest.yml` | `make test` exit 0 — 37 + 105 + 38 + **399 = 579 pytest**, live **14/14**; `pytest --collect-only -q` **763**; web **236**; build **158.32 kB gzip**; ALAN Playwright **34** (29 existing + 5 Day 18) | Python also pins: no secret/token/parent contact in the public payload or card; tenant isolation; `MSOE_LLM_EXTERNAL=off`; zero approval and zero outbox rows. `test_gibbon_sso.py`'s CSP assertion now follows the active profile (`:8000` synthetic, `:8080` Gibbon). |
+| ALAN-1 D18.7 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/host-integration.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 18 complete … Day 19 next”; PLAN §12 Day 18 **DONE** | No Day 19 voice, no Teams/WhatsApp change, no campaign composer, no Phase B/C UI pass, no sinker change, no new container. |
+
+**Day 18 gate evidence (2026-11-23, API image rebuilt and `msoe_api` recreated; `web/dist` rebuilt):**
+
+- **Signed launch inside the mock host**: a host-shaped assertion exchanged at
+  the existing endpoint issues the HttpOnly session; the plugin renders inside
+  the iframe with no console error and no frame escape (the parent has no
+  `alan-plugin`). `/api/v1/me` reports `role_source=host`, `host_role=Teacher`.
+- **Refusals are typed and audited**: unsigned, forged, expired, future,
+  malformed and replayed assertions are refused without a cookie; each writes
+  one `launch_refused` audit row with a code and a short reason, never the
+  token, nonce or `person_id`. A body tenant that disagrees with the signed
+  claim is `403 SCHOOL_MISMATCH`.
+- **Role comes from the signed token**: `Teacher` → `teacher` with
+  `timetable.self` and no `timetable.generate`; `Principal` →
+  `timetable.generate` + `campaigns.manage`; an unmapped `Counselor` →
+  `guest` with `role_source=default` and `["chat"]`. `/me` ignores
+  `?role=admin`, `X-Alan-Role`, `X-Role`, `X-MSOE-Role` and a body/query
+  `school_id`.
+- **Role gate proven**: a teacher assertion gets `403` on
+  `POST /api/v1/chat/timetable/repair` and
+  `POST /api/v1/plugin/campaigns/preview`; a principal does not.
+- **Role audit**: the `session_issued` row carries
+  `{role, role_source, host_role, host}`; the card reports the same and marks
+  `role_mapped: false` for an unmapped role.
+- **Bridge origin check**: the allow-list is exact (scheme + host + port);
+  `*`, paths and unknown origins are rejected. A `localhost:8000` parent is
+  refused by `frame-ancestors` before our code runs, so it delivers no bridge
+  message. A message carrying a role, tenant or permission is discarded in the
+  validator and never reaches React state.
+- **Theme/locale as values**: the host theme lands as `--accent` /
+  `--host-mode` CSS variables and the locale as locale state; no inline script,
+  no HTML string, no `eval`.
+- **Resize keeps state**: at 360 px and 1024 px the composer keeps its draft
+  and the document does not scroll horizontally; `embed=1` hides `.sidebar`
+  and `.topbar`; close hands control back and removes the frame.
+- **CSP**: the live header is
+  `frame-ancestors http://127.0.0.1:8000 https://sis.example.test` (synthetic
+  profile), no wildcard, no `X-Frame-Options`; the Gibbon profile lists
+  `:8080`. The non-listed-ancestor path is named in
+  `docs/host-integration.md` §4.
+- **Extension fallback**: shipped and statically validated (MV3, no host
+  permissions, no content script, no `eval`, no token); runtime **BLOCKED**
+  with the exact inputs named in `extension/README.md`.
+- **Write gate**: every Day 18 operation writes **zero** approval and **zero**
+  outbox rows; the only new write is one audit row for a refusal.
+- **Tenant isolation**: two schools get separate cards and person ids; a
+  bridge event is audited under the caller's school only.
+- **Offline**: `MSOE_LLM_EXTERNAL=off` throughout; `/health` reports the
+  offline profile active.
+- `make test` exit 0 — 37 + 105 + 38 + **399 = 579 pytest**, live **14/14**;
+  `pytest --collect-only -q` **763**; `npm --prefix web test` **236**;
+  `npm --prefix web run build` PASS (**158.32 kB gzip**, cap 200 kB);
+  ALAN Playwright **34** (29 existing + 5 Day 18); `git diff --check` clean.
+- Zero real PII: every person, school, channel and origin in the tests is
+  synthetic; the fixture parent email never appears in a Day 18 payload.

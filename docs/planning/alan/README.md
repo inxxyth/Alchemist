@@ -70,8 +70,21 @@ approval and zero outbox rows, and stores no transcript. There is no join,
 record, live-transcription or webhook route; the digest stays deterministic
 under `MSOE_LLM_EXTERNAL=off`. Days 14–16 landed clean, so the buffer was not
 needed for slippage and no Phase C work was pulled forward.
-**Day 18 next** (Host integration: iframe launch for iSAMS/PowerSchool/Gibbon,
-extension fallback and the role map). See `PLAN.md` §12.
+**Day 18 complete** (2026-11-23) — host integration: the plugin runs inside a
+mock host iframe using the existing signed launch; gate passed (ALAN-1 Day 18).
+Unsigned, forged, expired, replayed and cross-school assertions are typed,
+audited refusals. The role comes from the signed token through the manifest map
+for Gibbon, iSAMS and PowerSchool; an unmapped role is `guest` with
+`role_source=default`, never teacher and never admin. The postMessage bridge
+checks the exact origin, never carries a role/tenant/permission, applies theme
+and locale as CSS variables, and keeps the composer through a resize.
+`frame-ancestors` follows the manifest and a non-listed ancestor is refused.
+The extension fallback ships but its runtime is **BLOCKED** on a Chrome/Edge
+extension host, a real framing-refusing tenant and a store/enterprise
+distribution; the exact inputs are in `extension/README.md`. Days 1–17 were
+not re-planned; Day 19 (voice) was not started.
+**Day 19 next** (Push-to-talk streaming STT/TTS, self-hosted, transcript in
+chat). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -226,7 +239,7 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 17 is complete. Start Day 18 from `PLAN.md` §12 (host integration: iframe
-launch for iSAMS/PowerSchool/Gibbon, extension fallback and the role map; the
-plugin runs inside a mock host and the role comes from the signed token).
-`/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.
+Day 18 is complete. Start Day 19 from `PLAN.md` §12 (push-to-talk streaming
+STT/TTS, self-hosted; one voice round-trip with the text fallback always
+available). `/alan-kickoff` remains the historical Day 1 entry point; it is not
+re-run.
