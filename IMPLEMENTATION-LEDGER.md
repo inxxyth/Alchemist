@@ -1236,3 +1236,47 @@ full-suite run (`chat.answer.refused` missing from the audit set) and passed
 `make test` re-run. It is a timing-sensitive audit read under load, in the same
 class as the Day 17 `test_alan_brief.py` flake. No product change was made for
 it.
+
+## ALAN-1 — Day 20 (2026-11-24)
+
+Hands-free/wake word and call assist. These are the last two v1 voice modes
+before polish. **No DDL change** — the Day 19 `voice_sessions` columns already
+carry `mode`, `transcript` and `consent`; no new container, dependency or UI
+library. No live listening without an explicit start, no recording, no
+automatic TTS in call assist and no voice approval path.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D20.1 | Hands-free/wake word | DONE | `alan/voice.py`, `alan/voice_api.py`, `alan/constants.py`, `web/src/components/plugin/MicButton.tsx`, `web/src/lib/{voice,branding}.ts`, `web/src/api/client.ts`, `web/src/styles.css` | Python: start `hands_free` → 201; a turn without `wake_word` → **400 `WAKE_WORD_REQUIRED`**; with it → transcript `“How many students are in Grade 9?”`. Playwright hands-free **passed** | The mode starts only from the explicit mode button, then shows a visible indicator (`alan-voice-indicator`, `data-mode=hands_free`). Each turn requires the wake word; the fixture button simulates `“Hey Alan”` because `MSOE_VOICE_WAKE_MODEL` is not configured. Mute and End work; the answer is spoken locally. Nothing listens before Start. |
+| ALAN-1 D20.2 | Call assist/whisper | DONE | `alan/voice.py`, `alan/voice_api.py`, `web/src/components/plugin/MicButton.tsx`, `web/src/lib/{voice,branding}.ts`, `web/src/api/client.ts` | Python: start without `call_assist` consent → **403 `CALL_ASSIST_CONSENT_REQUIRED`**; with it → 201, `speaks_by_default:false`; turn → `speak:false`, `suggestion:true`, transcript `“What does the attendance policy say about a third absence?”`. Playwright call assist **passed** | Its own consent names the call context; only the staff member's side is transcribed. The grounded answer, policy citation and next steps render in chat (policy pill). No automatic TTS; the explicit “Read this answer” is the only speech. No recording; the indicator is visible; End closes the session. |
+| ALAN-1 D20.3 | Day 20 test suites | DONE | `test_alan_voice.py`, `test_alan_voice_api.py`, `web/e2e/voice.spec.ts` | `make test` exit 0 — 37 + 105 + 38 + **417 = 597 pytest**, live **14/14**; `--collect-only` **781**; web **246**; build **162.23 kB gzip**; ALAN Playwright **37** (29 existing + 5 Day 18 + 3 Day 19/20) | Python adds per-mode fixture transcripts, hands-free wake-word gate, call-assist consent/`speak:false`, status `modes` with the exact missing input, and the zero approval/outbox proof. Playwright adds hands-free and call-assist flows on top of the Day 19 push-to-talk test. |
+| ALAN-1 D20.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/voice.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 20 complete … Day 21 next”; PLAN §12 Day 20 **DONE** | No Day 21 polish (acoustic Arabic, live barge-in), no phone/Twilio, no Teams/WhatsApp change, no campaign composer, no Phase B/C UI pass. |
+
+**Day 20 gate evidence (2026-11-24, image rebuilt and `msoe_api` recreated; `web/dist` rebuilt):**
+
+- **Hands-free is explicit and wake-gated**: the mode starts only from its
+  button, shows a visible indicator, and a turn without `wake_word` is refused
+  with `400 WAKE_WORD_REQUIRED`. With the fixture wake phrase the transcript
+  `“How many students are in Grade 9?”` reaches the chat, the answer is spoken
+  locally, and End removes the indicator.
+- **Call assist has its own consent**: starting it without `call_assist: true`
+  is `403 CALL_ASSIST_CONSENT_REQUIRED`. With consent, `speaks_by_default` is
+  false, the turn returns `speak:false` / `suggestion:true`, and the policy
+  question produces a clause-backed answer with a policy pill.
+- **No automatic TTS in call assist**: the Playwright stub records zero spoken
+  utterances until the user clicks “Read this answer”.
+- **No recording**: consent is `recording:false`; no audio is stored; no audio
+  column exists.
+- **No approval path**: zero approval and zero outbox rows; the voice routes
+  contain no approve/send/record/execute segment.
+- **Person/tenant scope** and `MSOE_LLM_EXTERNAL=off` hold for both new modes.
+- **Live stack**: `BLOCKED` with `MSOE_VOICE_LIVEKIT_URL` +
+  `MSOE_VOICE_STT_MODEL` for STT, `MSOE_VOICE_WAKE_MODEL` for hands-free, and
+  `MSOE_VOICE_TTS_VOICE` for self-hosted TTS. No cloud voice key is read.
+- `make test` exit 0 — 37 + 105 + 38 + **417 = 597 pytest**, live **14/14**;
+  `pytest --collect-only -q` **781**; `npm --prefix web test` **246**;
+  `npm --prefix web run build` PASS (**162.23 kB gzip**, cap 200 kB);
+  ALAN Playwright **37** (29 existing + 5 Day 18 + 3 Day 19/20);
+  `git diff --check` clean.
+- Zero real PII: the fixture transcripts, answers, person and school are
+  synthetic.

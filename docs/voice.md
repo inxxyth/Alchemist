@@ -1,8 +1,8 @@
-# Voice — push-to-talk, consent and the offline fallback
+# Voice — push-to-talk, hands-free, call assist and the offline fallback
 
-ALAN-1 Day 19. This is the operator guide for the Alan voice surface. It covers
-what ships, what the API guarantees, and the exact input the self-hosted voice
-stack still needs.
+ALAN-1 Days 19–20. This is the operator guide for the Alan voice surface. It
+covers what ships, what the API guarantees, and the exact input the self-hosted
+voice stack still needs.
 
 ## 1. What ships
 
@@ -19,6 +19,13 @@ stack still needs.
   typing untouched.
 - **First-use consent** explains transcription and retention. Declining leaves
   the mic idle and the composer usable.
+- **Hands-free** (Day 20): explicitly started from the mode selector; a
+  visible indicator; each turn needs a wake word (`“Hey Alan”`); mute/end at
+  any time. Nothing listens before Start.
+- **Call assist** (Day 20): explicitly started with its own consent;
+  transcribes only the staff member's side of the call; shows the grounded
+  answer, policy citations and next steps in chat; **never speaks by default**
+  and never records. The explicit “Read this answer” button is the only TTS.
 - **No approval path.** Voice can produce text; it cannot approve, execute or
   send. There is no voice approval route in the API or the UI.
 
@@ -44,8 +51,8 @@ belong to the same person.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/plugin/voice/status` | fixture/live state and the exact missing input |
-| `POST` | `/api/v1/plugin/voice/sessions` | start a push-to-talk session (consent required) |
-| `POST` | `/api/v1/plugin/voice/sessions/{id}/turns` | one release: audio or text → transcript |
+| `POST` | `/api/v1/plugin/voice/sessions` | start a `push_to_talk`, `hands_free` or `call_assist` session (consent required) |
+| `POST` | `/api/v1/plugin/voice/sessions/{id}/turns` | one turn: audio or text → transcript; `wake_word` is required for hands-free |
 | `POST` | `/api/v1/plugin/voice/sessions/{id}/end` | close the session |
 | `GET` | `/api/v1/plugin/voice/sessions/{id}` | the caller's own session and turns |
 
@@ -55,7 +62,9 @@ Typed refusals (audited, no approval/outbox row):
 |---|---|
 | `VOICE_CONSENT_REQUIRED` | transcription consent was not explicit |
 | `RECORDING_NOT_SUPPORTED` | recording is not part of this build |
-| `VOICE_MODE_UNAVAILABLE` | only `push_to_talk` is available today |
+| `VOICE_MODE_UNAVAILABLE` | `phone`/unknown mode; the three staff modes are available |
+| `WAKE_WORD_REQUIRED` | a hands-free turn without the wake word |
+| `CALL_ASSIST_CONSENT_REQUIRED` | call assist started without its own acknowledgement |
 | `THREAD_NOT_FOUND` | the conversation does not belong to the caller |
 | `VOICE_SESSION_NOT_FOUND` | no such session in this tenant |
 | `VOICE_SESSION_NOT_YOURS` | the session belongs to another staff member |
@@ -88,6 +97,9 @@ is **not configured** in this environment. The status endpoint reports:
 - `stt.status = "FIXTURE"`, missing input
   `MSOE_VOICE_LIVEKIT_URL` and `MSOE_VOICE_STT_MODEL`;
 - `tts.status = "BROWSER_FALLBACK"`, missing input `MSOE_VOICE_TTS_VOICE`;
+- `modes.hands_free.status = "FIXTURE"`, missing input the same two plus
+  `MSOE_VOICE_WAKE_MODEL`;
+- `modes.call_assist.status = "FIXTURE"`, `speaks_by_default: false`;
 - `live_stack.status = "BLOCKED"`.
 
 With the LiveKit endpoint and the model configured, the STT half flips to
@@ -95,18 +107,25 @@ With the LiveKit endpoint and the model configured, the STT half flips to
 No cloud voice key is read, and `MSOE_LLM_EXTERNAL=off` keeps the whole path
 offline.
 
-What is **proven** today: one full round-trip through the real endpoint and the
-real chat spine with the fixture STT (`“How many students are in Grade 8?”` →
-`“Grade 8 has 12 active student(s).”`), spoken through a local
-`speechSynthesis`. What is **not** proven: streaming ASR/TTS over WebRTC,
-barge-in against a real audio stream, and Arabic acoustic quality. Those need
-the missing inputs above.
+What is **proven** today:
+
+- push-to-talk: `“How many students are in Grade 8?”` → `“Grade 8 has 12
+  active student(s).”`, spoken locally;
+- hands-free: explicit start, wake-word-gated turn, `“How many students are in
+  Grade 9?”` → `“Grade 9 has 19 active student(s).”`, spoken locally;
+- call assist: explicit consent, the policy question `“What does the attendance
+  policy say about a third absence?”` → a clause-backed answer with a policy
+  pill, **not spoken automatically**, plus an explicit read-aloud.
+
+What is **not** proven: streaming ASR/TTS over WebRTC, a real wake-word/VAD
+engine, barge-in against a real audio stream, and Arabic acoustic quality.
+Those need the missing inputs above.
 
 ## 6. Proof commands
 
 ```bash
 python3 -m pytest -q test_alan_voice.py test_alan_voice_api.py   # 26
 npm --prefix web test                                            # 246
-cd web && npx playwright test e2e/voice.spec.ts                  # 1
+cd web && npx playwright test e2e/voice.spec.ts                  # 3
 make test
 ```

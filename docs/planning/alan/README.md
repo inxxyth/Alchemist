@@ -95,8 +95,21 @@ and recording is refused; mute, barge-in and “Read this answer” work, and th
 text fallback is always available. A session belongs to one person in one
 tenant; there is no voice approval path and zero approval/outbox rows. Days 1–18
 were not re-planned; Day 20 (hands-free/call assist) was not started.
-**Day 20 next** (Hands-free/wake word and call assist: listen + suggest, no
-recording by default). See `PLAN.md` §12.
+**Day 20 complete** (2026-11-24) — hands-free/wake word and call assist; gate
+passed (ALAN-1 Day 20). Hands-free starts only from its explicit mode button,
+shows a visible indicator, and every turn requires the wake word
+(`WAKE_WORD_REQUIRED` otherwise); the fixture wake phrase sends
+`“How many students are in Grade 9?”` and the answer is spoken locally.
+Call assist has its own consent, transcribes only the staff member's side,
+returns a grounded policy answer with citations and next steps, **never speaks
+by default**, never records, and offers the explicit “Read this answer” for
+speech. Both modes are person/tenant-scoped, write zero approval/outbox rows,
+and report the live stack **BLOCKED** on `MSOE_VOICE_LIVEKIT_URL` +
+`MSOE_VOICE_STT_MODEL` (+ `MSOE_VOICE_WAKE_MODEL` for hands-free,
+`MSOE_VOICE_TTS_VOICE` for self-hosted TTS). Days 1–19 were not re-planned;
+Day 21 (voice polish) was not started.
+**Day 21 next** (Voice polish: barge-in, mute, Arabic, offline fallback). See
+`PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -251,7 +264,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 19 is complete. Start Day 20 from `PLAN.md` §12 (hands-free/wake word and
-call assist: listen and suggest, no recording by default, no voice approval
-path). `/alan-kickoff` remains the historical Day 1 entry point; it is not
-re-run.
+Day 20 is complete. Start Day 21 from `PLAN.md` §12 (voice polish: barge-in,
+mute, Arabic, offline fallback). `/alan-kickoff` remains the historical Day 1
+entry point; it is not re-run.
