@@ -2805,3 +2805,30 @@ tr:target {
     inline-size: 100%;
   }
 }
+
+/* Day 20 — hands-free and call-assist modes. */
+.alan-voice-modes {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+}
+
+.alan-voice-mode {
+  font-size: 0.8rem;
+}
+
+.alan-voice-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--alan-rule);
+  border-radius: 999px;
+}
+
+.alan-voice-indicator strong {
+  font-size: 0.85rem;
+}

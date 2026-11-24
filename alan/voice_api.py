@@ -34,6 +34,7 @@ from . import voice as voice_service
 
 class VoiceConsent(BaseModel):
     transcription: bool = False
+    call_assist: bool = False
     recording: bool = False
 
 
@@ -51,6 +52,9 @@ class VoiceTurnRequest(BaseModel):
     audio_b64: Optional[str] = Field(None, max_length=400_000)
     transcript: Optional[str] = Field(
         None, max_length=constants.VOICE_MAX_TRANSCRIPT_CHARS)
+    # Hands-free only: the wake word must have fired. The fixture UI sets it
+    # explicitly; a live VAD/wake-word engine would set it from the audio.
+    wake_word: bool = False
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
@@ -166,12 +170,13 @@ def build_router() -> APIRouter:
         school_id, person_id = _require_chat(
             request, "POST /api/v1/plugin/voice/sessions")
         mode = str(body.mode or "").strip()
-        if mode != "push_to_talk":
+        if mode not in constants.VOICE_ACTIVE_MODES:
             raise _refuse(request, 400, "VOICE_MODE_UNAVAILABLE",
-                          "Only push-to-talk is available in this build.",
+                          "This voice mode is not available in this build.",
                           school_id=school_id, person_id=person_id)
         try:
-            consent = voice_service.consent_record(body.consent.model_dump())
+            consent = voice_service.consent_record(
+                body.consent.model_dump(), mode)
         except voice_service.VoiceError as exc:
             raise _refuse(request, 403, exc.code, str(exc),
                           school_id=school_id, person_id=person_id) from exc
@@ -213,6 +218,7 @@ def build_router() -> APIRouter:
             "provider": provider,
             "state": "ACTIVE",
             "consent": consent,
+            "speaks_by_default": mode != "call_assist",
             "can_approve": False,
             "audio_retained": False,
             "text_fallback": True,
@@ -242,6 +248,11 @@ def build_router() -> APIRouter:
             raise _refuse(request, 409, "VOICE_SESSION_ENDED",
                           "This voice session has ended.",
                           school_id=school_id, person_id=person_id)
+        mode = str(row["mode"] or "push_to_talk")
+        if mode == "hands_free" and not body.wake_word:
+            raise _refuse(request, 400, "WAKE_WORD_REQUIRED",
+                          "Hands-free needs an explicit wake word.",
+                          school_id=school_id, person_id=person_id)
         turns = row["transcript"] if isinstance(row["transcript"], list) else []
         if len(turns) >= constants.VOICE_MAX_TURNS:
             raise _refuse(request, 429, "VOICE_TURN_LIMIT",
@@ -268,7 +279,10 @@ def build_router() -> APIRouter:
 
         backend = voice_service.FixtureSTTBackend()
         try:
-            raw = backend.transcribe(audio, prompt=supplied)
+            raw = backend.transcribe(
+                audio,
+                prompt=supplied or voice_service.fixture_transcript(mode),
+            )
         except voice_service.VoiceError as exc:
             raise _refuse(request, 422, exc.code, str(exc),
                           school_id=school_id, person_id=person_id) from exc
@@ -302,7 +316,8 @@ def build_router() -> APIRouter:
             outcome="voice_turn",
             actor=person_id,
             school_id=school_id,
-            detail={"provider": backend.id, "chars": len(text),
+            detail={"provider": backend.id, "mode": mode,
+                    "wake_word": body.wake_word, "chars": len(text),
                     "redactions": redactions, "audio_bytes": len(audio),
                     "audio_stored": False},
         )
@@ -311,8 +326,12 @@ def build_router() -> APIRouter:
             "voice_id": voice_id,
             "transcript": text,
             "provider": backend.id,
+            "mode": mode,
             "redactions": redactions,
             "audio_stored": False,
+            # Call assist shows a suggestion and never speaks by default.
+            "speak": mode != "call_assist",
+            "suggestion": mode == "call_assist",
             # The UI speaks the assistant answer, never this user text.
             "can_approve": False,
             "text_fallback": True,
@@ -375,6 +394,7 @@ def build_router() -> APIRouter:
             "provider": row["provider"],
             "state": row["status"],
             "thread_id": row["thread_id"],
+            "speaks_by_default": row["mode"] != "call_assist",
             "turns": row["transcript"],
             "consent": row["consent"],
             "audio_retained": False,

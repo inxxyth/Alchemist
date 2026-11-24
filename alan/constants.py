@@ -160,6 +160,9 @@ VOICE_LOCAL_STACK_ENV = "MSOE_VOICE_LIVEKIT_URL"
 # cloud key; these env names are what a sovereign deployment still needs.
 VOICE_STT_MODEL_ENV = "MSOE_VOICE_STT_MODEL"
 VOICE_TTS_VOICE_ENV = "MSOE_VOICE_TTS_VOICE"
+VOICE_WAKE_MODEL_ENV = "MSOE_VOICE_WAKE_MODEL"
+# Day 19/20: the modes this build can run. Phone stays out of the 25-day slice.
+VOICE_ACTIVE_MODES: tuple[str, ...] = ("push_to_talk", "hands_free", "call_assist")
 VOICE_FIXTURE_PROVIDER = "fixture-stt"
 VOICE_TTS_FALLBACK = "browser-speech-synthesis"
 VOICE_MAX_AUDIO_BYTES = 256 * 1024

@@ -231,21 +231,27 @@ export const api = {
   },
   voiceStatus: () =>
     request<import("../lib/voice").VoiceStatus>("/api/v1/plugin/voice/status"),
-  voiceStart: (threadId?: string | null) =>
+  voiceStart: (
+    threadId?: string | null,
+    mode: "push_to_talk" | "hands_free" | "call_assist" = "push_to_talk",
+  ) =>
     request<import("../lib/voice").VoiceSession>(
       "/api/v1/plugin/voice/sessions",
       {
         method: "POST",
         body: JSON.stringify({
-          mode: "push_to_talk",
+          mode,
           thread_id: threadId ?? null,
-          consent: { transcription: true },
+          consent: {
+            transcription: true,
+            call_assist: mode === "call_assist",
+          },
         }),
       },
     ),
   voiceTurn: (
     voiceId: string,
-    payload: { audio_b64?: string; transcript?: string },
+    payload: { audio_b64?: string; transcript?: string; wake_word?: boolean },
   ) =>
     request<import("../lib/voice").VoiceTurn>(
       `/api/v1/plugin/voice/sessions/${encodeURIComponent(voiceId)}/turns`,

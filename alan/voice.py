@@ -35,6 +35,16 @@ OFFLINE_ECHO_TRANSCRIPT = (
 #: real chat spine; only the audio→text step is synthetic because no
 #: faster-whisper/LiveKit endpoint exists in this environment.
 FIXTURE_TRANSCRIPT = "How many students are in Grade 8?"
+FIXTURE_TRANSCRIPTS: dict[str, str] = {
+    "push_to_talk": FIXTURE_TRANSCRIPT,
+    "hands_free": "How many students are in Grade 9?",
+    "call_assist": "What does the attendance policy say about a third absence?",
+}
+
+
+def fixture_transcript(mode: str = "push_to_talk") -> str:
+    """The deterministic transcript for one mode (the audio is ignored)."""
+    return FIXTURE_TRANSCRIPTS.get(mode, FIXTURE_TRANSCRIPT)
 
 
 class VoiceError(ValueError):
@@ -230,7 +240,9 @@ def voice_stack_status() -> dict[str, Any]:
     live = livekit_probe()
     stt_model = os.environ.get(constants.VOICE_STT_MODEL_ENV, "").strip()
     tts_voice = os.environ.get(constants.VOICE_TTS_VOICE_ENV, "").strip()
+    wake_model = os.environ.get(constants.VOICE_WAKE_MODEL_ENV, "").strip()
     stt_ready = live["status"] == "AVAILABLE" and bool(stt_model)
+    hands_ready = stt_ready and bool(wake_model)
     return {
         "provider": constants.VOICE_FIXTURE_PROVIDER,
         "mode": "push_to_talk",
@@ -249,6 +261,34 @@ def voice_stack_status() -> dict[str, Any]:
             "audio_stored": False,
             "missing_input": None if tts_voice else constants.VOICE_TTS_VOICE_ENV,
         },
+        "modes": {
+            "push_to_talk": {
+                "status": "READY",
+                "speaks_by_default": True,
+                "recording": False,
+                "missing_input": None,
+            },
+            "hands_free": {
+                "status": "READY" if hands_ready else "FIXTURE",
+                # Hands-free never listens until the user starts it.
+                "starts_on_explicit_action": True,
+                "speaks_by_default": True,
+                "recording": False,
+                "missing_input": None if hands_ready else (
+                    f"{constants.VOICE_LOCAL_STACK_ENV}, "
+                    f"{constants.VOICE_STT_MODEL_ENV} and "
+                    f"{constants.VOICE_WAKE_MODEL_ENV}"),
+            },
+            "call_assist": {
+                "status": "READY" if stt_ready else "FIXTURE",
+                "speaks_by_default": False,
+                "recording": False,
+                "explicit_consent": True,
+                "missing_input": None if stt_ready else (
+                    f"{constants.VOICE_LOCAL_STACK_ENV} and "
+                    f"{constants.VOICE_STT_MODEL_ENV}"),
+            },
+        },
         "consent_version": constants.VOICE_CONSENT_VERSION,
         "consent_required": True,
         "audio_retained": False,
@@ -259,23 +299,30 @@ def voice_stack_status() -> dict[str, Any]:
     }
 
 
-def consent_record(consent: Any) -> dict[str, Any]:
+def consent_record(consent: Any, mode: str = "push_to_talk") -> dict[str, Any]:
     """Validate the first-use consent and return the stored record.
 
-    Transcription must be explicitly true.  Recording is refused in this build:
-    no audio is retained by default, so accepting a recording request would be
-    a lie.
+    Transcription must be explicitly true.  Call assist needs its own
+    ``call_assist: true`` acknowledgement because it transcribes a call the
+    other party may not know is being assisted.  Recording is refused in this
+    build: no audio is retained by default, so accepting a recording request
+    would be a lie.
     """
     if not isinstance(consent, dict) or consent.get("transcription") is not True:
         raise VoiceError("voice consent is required", code="VOICE_CONSENT_REQUIRED")
     if consent.get("recording"):
         raise VoiceError("recording is not supported in this build",
                          code="RECORDING_NOT_SUPPORTED")
+    if mode == "call_assist" and consent.get("call_assist") is not True:
+        raise VoiceError("call-assist consent is required",
+                         code="CALL_ASSIST_CONSENT_REQUIRED")
     return {
         "explicit": True,
         "transcription": True,
+        "call_assist": mode == "call_assist",
         "recording": False,
         "audio_retained": False,
+        "mode": mode,
         "version": constants.VOICE_CONSENT_VERSION,
         "at": _now(),
     }
@@ -364,6 +411,7 @@ def push_to_talk_round_trip(
 __all__ = [
     "EchoVoiceBackend",
     "FIXTURE_TRANSCRIPT",
+    "FIXTURE_TRANSCRIPTS",
     "FixtureSTTBackend",
     "OFFLINE_ECHO_PROVIDER",
     "PushToTalkSession",
@@ -374,6 +422,7 @@ __all__ = [
     "VoiceError",
     "VoiceTurnResult",
     "consent_record",
+    "fixture_transcript",
     "livekit_probe",
     "push_to_talk_round_trip",
     "scrub_transcript",

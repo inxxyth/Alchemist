@@ -322,6 +322,22 @@ const en = {
   voiceStopReading: "Stop reading",
   readAnswer: "Read this answer",
   stopReading: "Stop reading",
+  voiceModes: "Voice modes",
+  voiceModePush: "Push to talk",
+  voiceModeHandsFree: "Hands-free",
+  voiceModeCallAssist: "Call assist",
+  voiceIndicatorActive: "active — no audio is recorded",
+  voiceEnd: "End",
+  voiceWakeFixture: "Say “Hey Alan” (fixture)",
+  voiceCallFixture: "Suggest from a call line (fixture)",
+  voiceHandsFreeNote:
+    "Hands-free fixture: needs {missing}. Nothing listens until you start it.",
+  voiceCallAssistNote:
+    "Call assist: only your side is transcribed, no audio is recorded, and suggestions are not spoken unless you ask.",
+  voiceConsentHandsFree:
+    "Hands-free starts only when you tap it. Nothing listens before that; mute or end at any time. No audio is stored.",
+  voiceConsentCallAssist:
+    "Call assist transcribes only your side of the call. No audio is recorded, nothing is sent, and suggestions are not spoken unless you ask.",
   evidenceForAnswer: "Evidence for this answer",
   noEvidenceTitle: "No evidence to show yet.",
   noEvidenceDetail:
@@ -857,6 +873,22 @@ const ar: Record<MessageKey, string> = {
   voiceStopReading: "إيقاف القراءة",
   readAnswer: "إقرأ هذا الجواب",
   stopReading: "إيقاف القراءة",
+  voiceModes: "أوضاع الصوت",
+  voiceModePush: "اضغط للتحدث",
+  voiceModeHandsFree: "بدون استخدام اليدين",
+  voiceModeCallAssist: "مساعدة المكالمة",
+  voiceIndicatorActive: "نشط — لا يُسجَّل أي صوت",
+  voiceEnd: "إنهاء",
+  voiceWakeFixture: "قل «يا آلان» (تجريبي)",
+  voiceCallFixture: "اقترح من سطر مكالمة (تجريبي)",
+  voiceHandsFreeNote:
+    "وضع بدون يدين تجريبي: يحتاج {missing}. لا يستمع قبل أن تبدأه.",
+  voiceCallAssistNote:
+    "مساعدة المكالمة: يُحوَّل جانبك فقط، ولا يُسجَّل صوت، ولا تُقرأ الاقتراحات إلا إذا طلبت.",
+  voiceConsentHandsFree:
+    "يبدأ وضع بدون يدين عند النقر فقط. لا يستمع قبل ذلك؛ ويمكنك الكتم أو الإنهاء في أي وقت. لا يُحفظ أي صوت.",
+  voiceConsentCallAssist:
+    "تحوّل مساعدة المكالمة جانبك فقط. لا يُسجَّل صوت، ولا يُرسل شيء، ولا تُقرأ الاقتراحات إلا إذا طلبت.",
   evidenceForAnswer: "أدلة هذه الإجابة",
   noEvidenceTitle: "لا توجد أدلة لعرضها بعد.",
   noEvidenceDetail:

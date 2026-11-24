@@ -28,6 +28,17 @@ export interface VoiceStatus {
   stt: VoiceStack;
   tts: VoiceStack;
   consent_version: string;
+  modes?: Record<
+    string,
+    {
+      status: string;
+      missing_input?: string | null;
+      speaks_by_default?: boolean;
+      starts_on_explicit_action?: boolean;
+      explicit_consent?: boolean;
+      recording?: boolean;
+    }
+  >;
   consent_required: boolean;
   audio_retained: boolean;
   can_approve: boolean;
@@ -53,8 +64,11 @@ export interface VoiceTurn {
   voice_id: string;
   transcript: string;
   provider: string;
+  mode: string;
   redactions: number;
   audio_stored: boolean;
+  speak: boolean;
+  suggestion: boolean;
   can_approve: boolean;
   text_fallback: boolean;
 }
