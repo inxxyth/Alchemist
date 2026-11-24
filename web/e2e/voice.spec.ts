@@ -137,3 +137,105 @@ test("push-to-talk sends a transcript, speaks the answer and keeps text working"
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(361);
 });
+
+test("hands-free starts explicitly, needs a wake word, and speaks the answer", async ({
+  page,
+}) => {
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("tab", { name: "Alan", exact: true }).click();
+  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+
+  await page.getByTestId("alan-voice-mode-hands-free").click();
+  await expect(page.getByTestId("alan-voice-consent")).toContainText(
+    "Hands-free starts only when you tap it",
+  );
+  await page.getByTestId("alan-voice-allow").click();
+
+  const indicator = page.getByTestId("alan-voice-indicator");
+  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveAttribute("data-mode", "hands_free");
+  await expect(page.getByTestId("alan-voice-status")).toContainText(
+    "Voice: Listening.",
+  );
+  await expect(page.getByTestId("alan-voice-note")).toContainText(
+    "Nothing listens until you start it",
+  );
+
+  await page.getByTestId("alan-wake-fixture").click();
+  await expect(page.getByTestId("alan-transcript")).toContainText(
+    "How many students are in Grade 9?",
+  );
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __SPOKEN__: string[] }).__SPOKEN__.length,
+        ),
+      { timeout: 120_000 },
+    )
+    .toBeGreaterThan(0);
+  const spoken = await page.evaluate(
+    () => (window as unknown as { __SPOKEN__: string[] }).__SPOKEN__,
+  );
+  expect(spoken.join(" ")).toMatch(/Grade 9/);
+
+  await page.getByTestId("alan-voice-end").click();
+  await expect(page.getByTestId("alan-voice-indicator")).toHaveCount(0);
+});
+
+test("call assist never speaks by default and shows a grounded suggestion", async ({
+  page,
+}) => {
+  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("tab", { name: "Alan", exact: true }).click();
+  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+
+  await page.getByTestId("alan-voice-mode-call-assist").click();
+  await expect(page.getByTestId("alan-voice-consent")).toContainText(
+    "transcribes only your side",
+  );
+  await page.getByTestId("alan-voice-allow").click();
+
+  const indicator = page.getByTestId("alan-voice-indicator");
+  await expect(indicator).toHaveAttribute("data-mode", "call_assist");
+  await expect(page.getByTestId("alan-voice-note")).toContainText(
+    "suggestions are not spoken unless you ask",
+  );
+
+  await page.getByTestId("alan-call-assist-fixture").click();
+  await expect(page.getByTestId("alan-transcript")).toContainText(
+    "What does the attendance policy say about a third absence?",
+  );
+  await expect(page.getByTestId("alan-status")).toContainText("Answered", {
+    timeout: 120_000,
+  });
+  await expect(page.locator(".alan-pill-policy").last()).toBeVisible();
+
+  // No automatic TTS in call assist.
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __SPOKEN__: string[] }).__SPOKEN__.length,
+    ),
+  ).toBe(0);
+
+  // The explicit read-aloud is allowed and PII-safe.
+  await page.getByTestId("alan-read-answer").last().click();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __SPOKEN__: string[] }).__SPOKEN__.length,
+        ),
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(0);
+  const spoken = await page.evaluate(
+    () => (window as unknown as { __SPOKEN__: string[] }).__SPOKEN__,
+  );
+  expect(spoken.join(" ")).toMatch(/attendance/i);
+
+  await page.getByTestId("alan-voice-end").click();
+  await expect(page.getByTestId("alan-voice-indicator")).toHaveCount(0);
+});

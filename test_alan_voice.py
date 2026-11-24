@@ -182,6 +182,16 @@ def test_fixture_stt_returns_the_day19_transcript_and_ignores_audio() -> None:
     assert backend.transcribe(b"RIFF", prompt="Typed fallback.") == "Typed fallback."
 
 
+def test_each_voice_mode_has_its_own_fixture_transcript() -> None:
+    assert voice.fixture_transcript("push_to_talk") == (
+        "How many students are in Grade 8?")
+    assert voice.fixture_transcript("hands_free") == (
+        "How many students are in Grade 9?")
+    assert voice.fixture_transcript("call_assist") == (
+        "What does the attendance policy say about a third absence?")
+    assert voice.fixture_transcript("unknown") == voice.FIXTURE_TRANSCRIPT
+
+
 def test_voice_status_names_the_exact_missing_input(monkeypatch) -> None:
     for name in (
         "MSOE_VOICE_LIVEKIT_URL",
@@ -198,15 +208,25 @@ def test_voice_status_names_the_exact_missing_input(monkeypatch) -> None:
     assert status["audio_retained"] is False
     assert status["can_approve"] is False
     assert status["text_fallback"] is True
+    assert status["modes"]["hands_free"]["status"] == "FIXTURE"
+    assert "MSOE_VOICE_WAKE_MODEL" in status["modes"]["hands_free"]["missing_input"]
+    assert status["modes"]["hands_free"]["starts_on_explicit_action"] is True
+    assert status["modes"]["call_assist"]["status"] == "FIXTURE"
+    assert status["modes"]["call_assist"]["speaks_by_default"] is False
+    assert status["modes"]["call_assist"]["explicit_consent"] is True
 
     monkeypatch.setenv("MSOE_VOICE_LIVEKIT_URL", "ws://127.0.0.1:7880")
     monkeypatch.setenv("MSOE_VOICE_STT_MODEL", "faster-whisper-small")
     monkeypatch.setenv("MSOE_VOICE_TTS_VOICE", "piper-en-gb")
+    monkeypatch.setenv("MSOE_VOICE_WAKE_MODEL", "hey-alan-v1")
     ready = voice.voice_stack_status()
     assert ready["stt"]["status"] == "READY"
     assert ready["tts"]["status"] == "READY"
     assert ready["stt"]["missing_input"] is None
     assert ready["tts"]["missing_input"] is None
+    assert ready["modes"]["hands_free"]["status"] == "READY"
+    assert ready["modes"]["hands_free"]["missing_input"] is None
+    assert ready["modes"]["call_assist"]["status"] == "READY"
 
 
 def test_consent_must_be_explicit_and_recording_is_refused() -> None:
@@ -226,7 +246,20 @@ def test_consent_must_be_explicit_and_recording_is_refused() -> None:
     assert record["explicit"] is True
     assert record["recording"] is False
     assert record["audio_retained"] is False
+    assert record["call_assist"] is False
     assert record["version"] == "2026-11-23"
+
+    try:
+        voice.consent_record({"transcription": True}, "call_assist")
+    except voice.VoiceError as exc:
+        assert exc.code == "CALL_ASSIST_CONSENT_REQUIRED"
+    else:  # pragma: no cover
+        raise AssertionError("call-assist consent must be explicit")
+    call = voice.consent_record(
+        {"transcription": True, "call_assist": True}, "call_assist")
+    assert call["call_assist"] is True
+    assert call["recording"] is False
+    assert call["mode"] == "call_assist"
 
 
 def test_transcript_scrub_removes_hard_identifiers() -> None:

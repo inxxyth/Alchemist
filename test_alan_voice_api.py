@@ -170,6 +170,10 @@ def test_status_is_honest_about_fixture_stt_and_browser_tts(client, school):
     assert body["can_approve"] is False
     assert body["text_fallback"] is True
     assert body["live_stack"]["status"] == "BLOCKED"
+    assert body["modes"]["push_to_talk"]["status"] == "READY"
+    assert body["modes"]["hands_free"]["status"] == "FIXTURE"
+    assert "MSOE_VOICE_WAKE_MODEL" in body["modes"]["hands_free"]["missing_input"]
+    assert body["modes"]["call_assist"]["speaks_by_default"] is False
 
 
 def test_consent_is_required_and_recording_is_refused(client, school):
@@ -316,14 +320,73 @@ def test_a_session_belongs_to_one_person_in_one_tenant(client, school):
                for row in rows)
 
 
-def test_only_push_to_talk_is_available_and_the_turn_limit_holds(
-        client, school, monkeypatch):
+def test_hands_free_needs_the_wake_word_and_phone_is_refused(client, school):
     headers = _session(client, school)
     refused = client.post("/api/v1/plugin/voice/sessions", headers=headers, json={
-        "mode": "hands_free", "consent": {"transcription": True}})
+        "mode": "phone", "consent": {"transcription": True}})
     assert refused.status_code == 400
     assert refused.json()["detail"]["code"] == "VOICE_MODE_UNAVAILABLE"
 
+    started = client.post("/api/v1/plugin/voice/sessions", headers=headers, json={
+        "mode": "hands_free", "consent": {"transcription": True}})
+    assert started.status_code == 201, started.text
+    voice_id = started.json()["voice_id"]
+    assert started.json()["speaks_by_default"] is True
+
+    no_wake = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"transcript": "A question without a wake word."})
+    assert no_wake.status_code == 400
+    assert no_wake.json()["detail"]["code"] == "WAKE_WORD_REQUIRED"
+
+    woken = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"audio_b64": base64.b64encode(b"RIFF").decode(),
+              "wake_word": True})
+    assert woken.status_code == 200, woken.text
+    assert woken.json()["transcript"] == "How many students are in Grade 9?"
+    assert woken.json()["mode"] == "hands_free"
+    assert woken.json()["speak"] is True
+
+
+def test_call_assist_needs_its_own_consent_and_never_speaks_by_default(
+        client, school):
+    headers = _session(client, school)
+    missing = client.post("/api/v1/plugin/voice/sessions", headers=headers, json={
+        "mode": "call_assist", "consent": {"transcription": True}})
+    assert missing.status_code == 403
+    assert missing.json()["detail"]["code"] == "CALL_ASSIST_CONSENT_REQUIRED"
+
+    started = client.post("/api/v1/plugin/voice/sessions", headers=headers, json={
+        "mode": "call_assist",
+        "consent": {"transcription": True, "call_assist": True}})
+    assert started.status_code == 201, started.text
+    body = started.json()
+    assert body["speaks_by_default"] is False
+    assert body["consent"]["call_assist"] is True
+    assert body["consent"]["recording"] is False
+    voice_id = body["voice_id"]
+
+    turn = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"audio_b64": base64.b64encode(b"RIFF").decode()})
+    assert turn.status_code == 200, turn.text
+    payload = turn.json()
+    assert payload["mode"] == "call_assist"
+    assert payload["speak"] is False
+    assert payload["suggestion"] is True
+    assert payload["transcript"] == (
+        "What does the attendance policy say about a third absence?")
+    assert payload["audio_stored"] is False
+
+    read = client.get(f"/api/v1/plugin/voice/sessions/{voice_id}", headers=headers)
+    assert read.json()["mode"] == "call_assist"
+    assert read.json()["speaks_by_default"] is False
+    assert _count("approval_actions", school) == 0
+
+
+def test_the_turn_limit_holds(client, school, monkeypatch):
+    headers = _session(client, school)
     monkeypatch.setattr(constants, "VOICE_MAX_TURNS", 1)
     voice_id = _start(client, headers).json()["voice_id"]
     first = client.post(
