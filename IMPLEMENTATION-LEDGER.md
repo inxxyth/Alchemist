@@ -1280,3 +1280,52 @@ automatic TTS in call assist and no voice approval path.
   `git diff --check` clean.
 - Zero real PII: the fixture transcripts, answers, person and school are
   synthetic.
+
+## ALAN-1 — Day 21 (2026-11-24)
+
+Voice polish: barge-in, mute, Arabic and the offline fallback. **No DDL and no
+new column** — `locale`/`rtl` live on the existing `voice_sessions.transcript`
+JSON. No new container, dependency or UI library. No audio is stored, no
+recording exists, and voice still cannot approve, send or execute anything.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D21.1 | Barge-in and mute across all three modes | DONE | `web/src/lib/voice.ts`, `web/src/components/plugin/MicButton.tsx`, `web/src/components/chat/MessageBubble.tsx`, `web/src/lib/branding.ts`, `web/src/styles.css` | `voice.spec.ts` **9 passed**; Playwright barge-in, mute-during-thinking and hands-free/call-assist mute flows; `npx tsc --noEmit` clean | One visible, keyboard-reachable **Stop voice** control plus mic/Escape barge-in stops TTS and the run in push-to-talk, hands-free and call assist, with no stuck `Speaking`. Mute is one tap in every mode, marks the indicator `data-muted="true"`, cancels an in-flight turn (a `turnSeq` guard prevents its transcript from posting), and never disables the text composer. Unmute returns `Idle` and never auto-resumes. End works from any state. The shared speech bus also stops an explicit “Read this answer”. No approval or send control appears. |
+| ALAN-1 D21.2 | Arabic voice and offline degradation | DONE | `alan/constants.py`, `alan/voice.py`, `alan/voice_api.py`, `web/src/api/client.ts`, `web/src/lib/branding.ts` | `pytest test_alan_voice.py test_alan_voice_api.py test_alan_arabic.py` **65 passed**; Arabic Playwright round-trip **passed**; missing-`speechSynthesis` Playwright **passed** | `VOICE_LOCALES = ("en","ar")`; the Arabic fixture uses existing offline routes (`“كم عدد الطلاب في الصف ٩؟”` → `roster.query` grade 9, `“الصف ١٠”` → grade 10, `“سياسة الغياب المزمن”` → policy clause). The turn body carries `locale`; the turn JSON and response carry `locale`/`rtl`; audit stores `locale` only. The transcript renders RTL and the read-aloud uses `ar-AE`. Missing, throwing or voiceless `speechSynthesis` keeps the transcript/answer readable, shows a localized note and returns to `Idle`. `MSOE_LLM_EXTERNAL=off` runs the full flow; the live stack stays **BLOCKED** on `MSOE_VOICE_LIVEKIT_URL` + `MSOE_VOICE_STT_MODEL` (+ `MSOE_VOICE_WAKE_MODEL`, `MSOE_VOICE_TTS_VOICE`). |
+| ALAN-1 D21.3 | Day 21 test suites | DONE | `test_alan_voice.py`, `test_alan_voice_api.py`, `test_alan_arabic.py`, `web/src/lib/voice.test.ts`, `web/e2e/voice.spec.ts` | `make test` exit 0 — 37 + 105 + 38 + **439 = 619 pytest**, live **14/14**; `--collect-only` **803**; web **253**; build **162.91 kB gzip**; ALAN Playwright **43** | Python adds mode-parametrised stop/mute transitions, Arabic fixture routing, locale normalisation, Arabic+landline redaction, offline end-to-end and zero approval/outbox proof. Vitest adds locale/barge-in helpers, Arabic redaction/sentence trimming, and no-voice/throwing/global-stop synthesis. Playwright adds Escape barge-in, mute during Thinking, hands-free indicator/mute, call-assist read-aloud stop, Arabic RTL/grounded/`ar-AE` at 360 px, and missing-`speechSynthesis` degradation. |
+| ALAN-1 D21.4 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/voice.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 21 complete … Day 22 next”; PLAN §12 Day 21 **DONE** | No Day 22 adversarial/role-matrix work, no phone/Twilio/SIP, no LiveKit/Pipecat deployment, no new container, no Teams/WhatsApp change, no campaign composer, no sinker, no Phase B/C UI pass. |
+
+**Day 21 gate evidence (2026-11-24/26, API image rebuilt and `msoe_api` recreated; `web/dist` rebuilt):**
+
+- **Barge-in**: mic/Escape/Stop stops TTS and the run in push-to-talk,
+  hands-free and call assist; push-to-talk lands on `Listening`, the explicit
+  modes land on `Idle`; no state remains `Speaking`.
+- **Mute**: one tap stops speech and listening, cancels an in-flight turn,
+  marks the indicator muted, and leaves the text composer enabled; unmute
+  returns `Idle`; End works from any state.
+- **Arabic**: `“كم عدد الطلاب في الصف ٩؟”` reaches the chat as RTL text, the
+  answer carries the roster evidence/metric (or a typed Arabic refusal), the
+  read-aloud language is `ar-AE`, and the panel has no horizontal scroll at
+  360 px.
+- **Offline**: `MSOE_LLM_EXTERNAL=off` covers session, turn, transcript, chat
+  answer/refusal and read-aloud. Missing `speechSynthesis` renders the text and
+  returns to `Idle` with a localized note.
+- **PII**: e-mail, EID, mobile and a spaced landline (`04 123 4567`) are
+  redacted before storage/return/speech in English and Arabic; TTS reads the
+  answer, not the raw user text, trimmed to 1–3 sentences / 400 chars; no audio
+  column and no audio stored.
+- **No approval path**: zero approval and zero outbox rows; no voice route
+  contains approve/send/record/execute; `can_approve` is `false`.
+- **Live stack**: still `BLOCKED` with `MSOE_VOICE_LIVEKIT_URL` +
+  `MSOE_VOICE_STT_MODEL` for STT, `MSOE_VOICE_WAKE_MODEL` for hands-free and
+  `MSOE_VOICE_TTS_VOICE` for self-hosted TTS. No cloud voice key is read.
+- `make test` exit 0 — 37 + 105 + 38 + **439 = 619 pytest**, live **14/14**;
+  `pytest --collect-only -q` **803**; `npm --prefix web test` **253**;
+  `npm --prefix web run build` PASS (**162.91 kB gzip**, cap 200 kB);
+  ALAN Playwright **43** (37 existing + 6 Day 21); `git diff --check` clean.
+- **Environment note**: the local stack dropped twice during the run
+  (`ERR_CONNECTION_REFUSED`) and was restarted with `make demo-fast`; the API
+  image was rebuilt and `msoe_api` recreated before the Playwright gate. Those
+  were environment failures, not product or guardrail failures.
+- Zero real PII: every school, person, transcript and identifier in the tests
+  is synthetic.

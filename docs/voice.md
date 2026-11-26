@@ -1,6 +1,6 @@
 # Voice — push-to-talk, hands-free, call assist and the offline fallback
 
-ALAN-1 Days 19–20. This is the operator guide for the Alan voice surface. It
+ALAN-1 Days 19–21. This is the operator guide for the Alan voice surface. It
 covers what ships, what the API guarantees, and the exact input the self-hosted
 voice stack still needs.
 
@@ -10,10 +10,24 @@ voice stack still needs.
   it is focused) and speak; release to send.
 - The transcript is an ordinary chat message. The assistant answers through the
   existing chat spine, and the answer is read aloud locally.
-- **Mute** is one tap. **Barge-in**: pressing while the answer is speaking
-  stops the speech; pressing while it is thinking cancels the run and listens
-  again.
-- **“Read this answer”** on any assistant message.
+- **Mute** is one tap in every mode. It stops speech and listening, cancels an
+  in-flight turn, marks the hands-free/call-assist indicator `Muted`, and never
+  disables the text composer. Unmute returns to `Idle`; it never auto-resumes a
+  listening mode.
+- **Barge-in** works in all three modes. Pressing the mic or pressing Escape
+  while an answer is speaking stops TTS and cancels the run (push-to-talk lands
+  on `Listening`; hands-free/call assist land on `Idle`). One visible,
+  keyboard-reachable **Stop voice** control is always in the voice status area
+  while the surface is active. A cancelled turn never posts its transcript.
+- **“Read this answer”** on any assistant message; Escape or mute stops it too.
+- **Arabic** uses the existing offline router. The fixture transcript
+  `“كم عدد الطلاب في الصف ٩؟”` reaches the chat as RTL text, the answer keeps
+  its citation/metric or typed Arabic refusal, and the local read-aloud uses
+  `lang="ar-AE"`. The English fixture is unchanged.
+- **Offline** (`MSOE_LLM_EXTERNAL=off`) runs the whole flow. When
+  `speechSynthesis` is missing, throws, or has no installed voice, the
+  transcript and answer stay readable, a localized note explains the missing
+  playback, and the state returns to `Idle`.
 - **Text fallback is always available.** The composer is never disabled by a
   voice failure; a missing stack, an empty transcript or a refused turn leaves
   typing untouched.
@@ -35,11 +49,12 @@ voice stack still needs.
 browser (Alan composer)
   ├─ press            → POST /api/v1/plugin/voice/sessions   (consent, person, thread)
   ├─ release          → POST /api/v1/plugin/voice/sessions/{id}/turns
-  │                        fixture STT (or a supplied transcript)
+  │                        locale + fixture STT (or a supplied transcript)
   │                        → PII-scrubbed text
   ├─ chat             → POST /api/v1/chat/threads/{id}/messages (existing spine)
   ├─ answer           → SSE run/message events
-  └─ speak            → local speechSynthesis (1–3 sentences, PII-safe)
+  └─ speak            → local speechSynthesis (1–3 sentences, PII-safe,
+                         `en-GB` or `ar-AE`)
 ```
 
 The transcript is stored on `voice_sessions.transcript` **and** in the chat
@@ -52,7 +67,7 @@ belong to the same person.
 |---|---|---|
 | `GET` | `/api/v1/plugin/voice/status` | fixture/live state and the exact missing input |
 | `POST` | `/api/v1/plugin/voice/sessions` | start a `push_to_talk`, `hands_free` or `call_assist` session (consent required) |
-| `POST` | `/api/v1/plugin/voice/sessions/{id}/turns` | one turn: audio or text → transcript; `wake_word` is required for hands-free |
+| `POST` | `/api/v1/plugin/voice/sessions/{id}/turns` | one turn: audio or text → transcript; `locale` (`en`/`ar`) selects the fixture; `wake_word` is required for hands-free |
 | `POST` | `/api/v1/plugin/voice/sessions/{id}/end` | close the session |
 | `GET` | `/api/v1/plugin/voice/sessions/{id}` | the caller's own session and turns |
 
@@ -78,11 +93,14 @@ Typed refusals (audited, no approval/outbox row):
 - **No audio is stored.** The request body is decoded only to check the size,
   then discarded. The `voice_sessions` table has **no audio column**; only the
   transcript and the consent record are persisted.
-- The transcript is scrubbed for e-mail, Emirates ID, mobile and landline
-  numbers **before** it is stored, returned or spoken. Numbers that are not
-  hard identifiers (a grade, a count) are preserved exactly.
+- The transcript is scrubbed for e-mail, Emirates ID, mobile and a spaced UAE
+  landline (e.g. `04 123 4567`) **before** it is stored, returned or spoken.
+  Arabic text is scrubbed by the same deterministic patterns; ordinary school
+  numbers (a grade, a count, a year) are preserved exactly.
+- The turn stores `locale`/`rtl` on the transcript JSON; there is **no new
+  column and no DDL** for Day 21.
 - TTS reads the assistant answer, not the raw user text, and trims it to three
-  sentences / 400 characters.
+  sentences / 400 characters. Arabic `؟`/`.` sentence boundaries are honoured.
 - Consent is stored with a version (`2026-11-23`), `explicit: true`,
   `recording: false`, `audio_retained: false`.
 - The audit row for a turn carries provider, character count, redaction count
@@ -115,7 +133,12 @@ What is **proven** today:
   Grade 9?”` → `“Grade 9 has 19 active student(s).”`, spoken locally;
 - call assist: explicit consent, the policy question `“What does the attendance
   policy say about a third absence?”` → a clause-backed answer with a policy
-  pill, **not spoken automatically**, plus an explicit read-aloud.
+  pill, **not spoken automatically**, plus an explicit read-aloud;
+- Arabic push-to-talk: `“كم عدد الطلاب في الصف ٩؟”` → the grounded Grade 9
+  answer with its evidence, RTL transcript and `ar-AE` read-aloud;
+- barge-in/mute/Stop in all three modes, including cancelling a turn that was
+  still `Thinking` and stopping an explicit “Read this answer” utterance;
+- missing `speechSynthesis`: readable transcript/answer, localized note, `Idle`.
 
 What is **not** proven: streaming ASR/TTS over WebRTC, a real wake-word/VAD
 engine, barge-in against a real audio stream, and Arabic acoustic quality.
@@ -124,8 +147,15 @@ Those need the missing inputs above.
 ## 6. Proof commands
 
 ```bash
-python3 -m pytest -q test_alan_voice.py test_alan_voice_api.py   # 26
-npm --prefix web test                                            # 246
-cd web && npx playwright test e2e/voice.spec.ts                  # 3
-make test
+python3 -m pytest -q test_alan_voice.py test_alan_voice_api.py \
+  test_alan_arabic.py                                           # 65
+make test                                                       # 619 pytest, 14/14 live
+python3 -m pytest --collect-only -q                             # 803
+npm --prefix web test                                           # 253
+npm --prefix web run build                                      # 162.91 kB gzip
+cd web && npx playwright test e2e/voice.spec.ts                 # 9
+cd web && npx playwright test e2e/plugin.spec.ts e2e/chat.spec.ts \
+  e2e/approvals.spec.ts e2e/artifact-viewer.spec.ts e2e/templates.spec.ts \
+  e2e/rtl-arabic.spec.ts e2e/connectors.spec.ts e2e/whatsapp.spec.ts \
+  e2e/teams.spec.ts e2e/host.spec.ts e2e/voice.spec.ts          # 43
 ```

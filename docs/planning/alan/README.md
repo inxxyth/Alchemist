@@ -108,8 +108,21 @@ and report the live stack **BLOCKED** on `MSOE_VOICE_LIVEKIT_URL` +
 `MSOE_VOICE_STT_MODEL` (+ `MSOE_VOICE_WAKE_MODEL` for hands-free,
 `MSOE_VOICE_TTS_VOICE` for self-hosted TTS). Days 1–19 were not re-planned;
 Day 21 (voice polish) was not started.
-**Day 21 next** (Voice polish: barge-in, mute, Arabic, offline fallback). See
-`PLAN.md` §12.
+**Day 21 complete** (2026-11-24/26) — voice polish: barge-in, mute, Arabic and
+the offline fallback; gate passed (ALAN-1 Day 21). One visible Stop control and
+Escape/mic barge-in stop TTS and the run in all three modes; mute is one tap in
+every mode, lands the indicator on a muted state, cancels an in-flight turn and
+never disables the text composer. The Arabic fixture uses the existing offline
+router (`“كم عدد الطلاب في الصف ٩؟”` → roster grade 9), the transcript renders
+RTL, the answer keeps its citation/refusal contract, and the read-aloud uses
+`ar-AE`. A missing or voiceless `speechSynthesis` degrades to readable text and
+Idle with a localized note. Transcripts are scrubbed for e-mail, EID, mobile and
+a spaced UAE landline in English and Arabic; no audio is stored and zero
+approval/outbox rows are written. The live stack stays **BLOCKED** on the same
+`MSOE_VOICE_*` inputs. Days 1–20 were not re-planned; Day 22 (adversarial/role
+matrix) was not started.
+**Day 22 next** (Adversarial: cross-tenant body spoof, curfew bypass, batch
+force, medication override, prompt injection, file paths). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -264,6 +277,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 20 is complete. Start Day 21 from `PLAN.md` §12 (voice polish: barge-in,
-mute, Arabic, offline fallback). `/alan-kickoff` remains the historical Day 1
-entry point; it is not re-run.
+Day 21 is complete. Do not start Day 22 (adversarial/role matrix) until the
+Day 21 close-out is committed and the tree is clean. `/alan-kickoff` remains the
+historical Day 1 entry point; it is not re-run.
