@@ -55,6 +55,9 @@ class VoiceTurnRequest(BaseModel):
     # Hands-free only: the wake word must have fired. The fixture UI sets it
     # explicitly; a live VAD/wake-word engine would set it from the audio.
     wake_word: bool = False
+    # Day 21: the UI locale. ``ar`` selects the Arabic fixture transcript and
+    # marks the turn RTL; it is stored on the turn JSON, not in a new column.
+    locale: str = Field("en", max_length=8)
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
@@ -278,10 +281,12 @@ def build_router() -> APIRouter:
                           school_id=school_id, person_id=person_id)
 
         backend = voice_service.FixtureSTTBackend()
+        locale = voice_service.normalize_locale(body.locale)
         try:
             raw = backend.transcribe(
                 audio,
-                prompt=supplied or voice_service.fixture_transcript(mode),
+                prompt=supplied or voice_service.fixture_transcript(
+                    mode, locale),
             )
         except voice_service.VoiceError as exc:
             raise _refuse(request, 422, exc.code, str(exc),
@@ -295,6 +300,8 @@ def build_router() -> APIRouter:
             "role": "user",
             "text": text[:constants.VOICE_MAX_TRANSCRIPT_CHARS],
             "provider": backend.id,
+            "locale": locale,
+            "rtl": locale == "ar",
             "redactions": redactions,
             "audio_stored": False,
             "at": voice_service._now(),
@@ -317,9 +324,9 @@ def build_router() -> APIRouter:
             actor=person_id,
             school_id=school_id,
             detail={"provider": backend.id, "mode": mode,
-                    "wake_word": body.wake_word, "chars": len(text),
-                    "redactions": redactions, "audio_bytes": len(audio),
-                    "audio_stored": False},
+                    "locale": locale, "wake_word": body.wake_word,
+                    "chars": len(text), "redactions": redactions,
+                    "audio_bytes": len(audio), "audio_stored": False},
         )
         return {
             "status": "OK",
@@ -327,6 +334,8 @@ def build_router() -> APIRouter:
             "transcript": text,
             "provider": backend.id,
             "mode": mode,
+            "locale": locale,
+            "rtl": locale == "ar",
             "redactions": redactions,
             "audio_stored": False,
             # Call assist shows a suggestion and never speaks by default.

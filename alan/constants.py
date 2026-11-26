@@ -169,6 +169,9 @@ VOICE_MAX_AUDIO_BYTES = 256 * 1024
 VOICE_MAX_TRANSCRIPT_CHARS = 2000
 VOICE_MAX_TURNS = 20
 VOICE_CONSENT_VERSION = "2026-11-23"
+# Day 21: the voice turn carries an explicit locale.  It is stored on the turn
+# JSON (no DDL) so the transcript keeps the language it was spoken in.
+VOICE_LOCALES: tuple[str, ...] = ("en", "ar")
 
 # --- tools -----------------------------------------------------------------
 TOOL_EFFECTS: tuple[str, ...] = ("read", "propose")

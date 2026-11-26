@@ -41,10 +41,40 @@ FIXTURE_TRANSCRIPTS: dict[str, str] = {
     "call_assist": "What does the attendance policy say about a third absence?",
 }
 
+#: Day 21 Arabic fixture STT.  These are exact phrases the deterministic
+#: offline router already supports (``alan.concierge``):
+#:
+#: * "كم عدد الطلاب في الصف ٩؟"  → roster.query, grade 9
+#: * "كم عدد الطلاب في الصف ١٠؟" → roster.query, grade 10
+#: * "ما هي سياسة الغياب المزمن؟" → policy.lookup, CHRONIC_ATTENDANCE
+#:
+#: Nothing is machine-translated: the question is Arabic, the answer keeps its
+#: evidence contract, and a missing route is the typed Arabic refusal.
+FIXTURE_TRANSCRIPTS_AR: dict[str, str] = {
+    "push_to_talk": "كم عدد الطلاب في الصف ٩؟",
+    "hands_free": "كم عدد الطلاب في الصف ١٠؟",
+    "call_assist": "ما هي سياسة الغياب المزمن؟",
+}
 
-def fixture_transcript(mode: str = "push_to_talk") -> str:
-    """The deterministic transcript for one mode (the audio is ignored)."""
-    return FIXTURE_TRANSCRIPTS.get(mode, FIXTURE_TRANSCRIPT)
+
+def normalize_locale(locale: object) -> str:
+    """Collapse a locale tag (``ar``, ``ar-AE``) onto the supported set.
+
+    An unknown locale falls back to English; the closed set lives in
+    :data:`alan.constants.VOICE_LOCALES`.  No locale changes a school fact.
+    """
+    value = str(locale or "").strip().lower().replace("_", "-")
+    return "ar" if value.split("-", 1)[0] == "ar" else "en"
+
+
+def fixture_transcript(mode: str = "push_to_talk", locale: str = "en") -> str:
+    """The deterministic transcript for one mode and locale (audio ignored)."""
+    table = (
+        FIXTURE_TRANSCRIPTS_AR
+        if normalize_locale(locale) == "ar"
+        else FIXTURE_TRANSCRIPTS
+    )
+    return table.get(mode, table["push_to_talk"])
 
 
 class VoiceError(ValueError):
@@ -294,6 +324,8 @@ def voice_stack_status() -> dict[str, Any]:
         "audio_retained": False,
         "can_approve": False,
         "text_fallback": True,
+        "locales": list(constants.VOICE_LOCALES),
+        "rtl_locales": ["ar"],
         "max_audio_bytes": constants.VOICE_MAX_AUDIO_BYTES,
         "max_turns": constants.VOICE_MAX_TURNS,
     }
@@ -328,9 +360,20 @@ def consent_record(consent: Any, mode: str = "push_to_talk") -> dict[str, Any]:
     }
 
 
+#: UAE landlines (e.g. ``04 123 4567``) are missing from the shared PII guard,
+#: which was built for the parent-broadcast identifiers.  Voice transcripts can
+#: contain them, so the voice scrubber adds the landline locally instead of
+#: changing the behaviour of every other service.  A mobile is caught by
+#: :mod:`pii_guard` first; the negative lookarounds keep ordinary numbers and
+#: dates intact.
+_LANDLINE_RE = re.compile(r"(?<!\d)0[2-9][\s\-]?\d{3}[\s\-]?\d{4}(?!\d)")
+
+
 def scrub_transcript(text: str) -> tuple[str, int]:
     """Remove hard identifiers before a transcript is stored or spoken."""
-    return pii_guard.redact_free_text(str(text or ""))
+    sanitized, count = pii_guard.redact_free_text(str(text or ""))
+    sanitized, landlines = _LANDLINE_RE.subn("[REDACTED_PHONE]", sanitized)
+    return sanitized, count + landlines
 
 
 def speakable_reply(text: str, *, max_sentences: int = 3,
@@ -341,12 +384,14 @@ def speakable_reply(text: str, *, max_sentences: int = 3,
     a full record.  The text is redacted first, then trimmed to the sentence
     budget and the character cap.
     """
-    redacted, count = pii_guard.redact_free_text(str(text or ""))
+    redacted, count = scrub_transcript(str(text or ""))
     plain = re.sub(r"[*_`#>|]+", " ", redacted)
     plain = re.sub(r"\s+", " ", plain).strip()
     if not plain:
         return {"text": "", "redactions": count, "sentences": 0}
-    parts = re.split(r"(?<=[.!?])\s+", plain)
+    # Arabic question/full stops are sentence boundaries too; otherwise an
+    # Arabic answer could exceed the 1–3 sentence spoken budget.
+    parts = re.split(r"(?<=[.!?؟۔])\s+", plain)
     kept = [part.strip() for part in parts if part.strip()][:max_sentences]
     spoken = " ".join(kept)
     if len(spoken) > max_chars:
@@ -412,6 +457,7 @@ __all__ = [
     "EchoVoiceBackend",
     "FIXTURE_TRANSCRIPT",
     "FIXTURE_TRANSCRIPTS",
+    "FIXTURE_TRANSCRIPTS_AR",
     "FixtureSTTBackend",
     "OFFLINE_ECHO_PROVIDER",
     "PushToTalkSession",
@@ -424,6 +470,7 @@ __all__ = [
     "consent_record",
     "fixture_transcript",
     "livekit_probe",
+    "normalize_locale",
     "push_to_talk_round_trip",
     "scrub_transcript",
     "speakable_reply",

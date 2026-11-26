@@ -251,7 +251,12 @@ export const api = {
     ),
   voiceTurn: (
     voiceId: string,
-    payload: { audio_b64?: string; transcript?: string; wake_word?: boolean },
+    payload: {
+      audio_b64?: string;
+      transcript?: string;
+      wake_word?: boolean;
+      locale?: "en" | "ar";
+    },
   ) =>
     request<import("../lib/voice").VoiceTurn>(
       `/api/v1/plugin/voice/sessions/${encodeURIComponent(voiceId)}/turns`,
