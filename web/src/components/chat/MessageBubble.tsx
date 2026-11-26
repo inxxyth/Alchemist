@@ -35,6 +35,21 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
     [],
   );
 
+  // Escape is the keyboard barge-in for the explicit read-aloud. Mute/Stop in
+  // the voice controls stop it through the shared speech bus.
+  useEffect(() => {
+    if (!reading) return undefined;
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      stopReading.current?.();
+      stopReading.current = null;
+      setReading(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [reading]);
+
   function toggleReading() {
     if (reading) {
       stopReading.current?.();
@@ -73,17 +88,19 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       {refusal ? (
         <div className="alan-refusal" data-testid="alan-refusal" role="note">
           <strong>{refusal.code ?? "NO_EVIDENCE"}</strong>
-          <span>{refusal.reason ?? t("refusalNoEvidence")}</span>
+          <span dir="auto">{refusal.reason ?? t("refusalNoEvidence")}</span>
         </div>
       ) : cancelled ? (
-        <p className="alan-cancelled" data-testid="alan-cancelled">
+        <p className="alan-cancelled" data-testid="alan-cancelled" dir="auto">
           {cancelled.reason ?? t("cancelledByYou")}
         </p>
       ) : (
         <>
           <AnswerBlocks message={message} />
           {message.content ? (
-            <p className="alan-message-caption">{message.content}</p>
+            <p className="alan-message-caption" dir="auto">
+              {message.content}
+            </p>
           ) : null}
         </>
       )}

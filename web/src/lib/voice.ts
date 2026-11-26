@@ -12,6 +12,7 @@
 import type { MessageKey } from "./branding";
 
 export type VoicePhase = "idle" | "listening" | "thinking" | "speaking" | "muted";
+export type VoiceMode = "push_to_talk" | "hands_free" | "call_assist";
 
 export interface VoiceStack {
   status: string;
@@ -65,6 +66,8 @@ export interface VoiceTurn {
   transcript: string;
   provider: string;
   mode: string;
+  locale?: "en" | "ar";
+  rtl?: boolean;
   redactions: number;
   audio_stored: boolean;
   speak: boolean;
@@ -111,8 +114,10 @@ export function speakable(
     .replace(/\s+/g, " ")
     .trim();
   if (!plain) return { text: "", redactions: redacted.redactions, sentences: 0 };
+  // Arabic question/full stops are sentence boundaries too; otherwise an
+  // Arabic answer could exceed the 1–3 sentence spoken budget.
   const parts = plain
-    .split(/(?<=[.!?])\s+/)
+    .split(/(?<=[.!?؟۔])\s+/)
     .map((part) => part.trim())
     .filter(Boolean)
     .slice(0, maxSentences);
@@ -138,13 +143,65 @@ export function voicePhaseKey(phase: VoicePhase): MessageKey {
   }
 }
 
-/** True when a local speech-synthesis voice is available. */
+/** Collapse a locale tag onto the supported voice set. */
+export function normalizeVoiceLocale(value: unknown): "en" | "ar" {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace("_", "-")
+    .split("-", 1)[0] === "ar"
+    ? "ar"
+    : "en";
+}
+
+/**
+ * The stable phase after a barge-in. Push-to-talk returns to Listening
+ * because the user is holding the mic; an explicitly started mode returns to
+ * Idle and waits for its next wake/assist turn.
+ */
+export function bargeInPhase(activeMode: VoiceMode | null): VoicePhase {
+  return activeMode ? "idle" : "listening";
+}
+
+/** True when the browser exposes the local speech synthesis API. */
 export function canSpeak(): boolean {
   return (
     typeof window !== "undefined" &&
     "speechSynthesis" in window &&
     typeof window.SpeechSynthesisUtterance !== "undefined"
   );
+}
+
+/**
+ * True when a local voice is actually usable. A browser can expose
+ * `speechSynthesis` yet report no installed voices; speaking then would leave
+ * the UI waiting forever, so that case degrades to text.
+ */
+export function hasSpeechVoice(): boolean {
+  if (!canSpeak()) return false;
+  const synth = window.speechSynthesis;
+  if (typeof synth.getVoices !== "function") return true;
+  try {
+    const voices = synth.getVoices();
+    return !Array.isArray(voices) || voices.length > 0;
+  } catch {
+    return true;
+  }
+}
+
+// One speech bus: mute, Stop and barge-in must stop *any* utterance, including
+// the explicit “Read this answer” in a message bubble, and that bubble must
+// leave its reading state rather than sticking. Every active utterance
+// registers a stop callback here.
+const activeSpeech = new Set<() => void>();
+
+function cancelSynthesis(): void {
+  if (!canSpeak()) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    /* A browser without a usable synth must not crash the transcript. */
+  }
 }
 
 /**
@@ -157,38 +214,48 @@ export function speak(
   onEnd: () => void,
 ): () => void {
   const spoken = speakable(text);
-  if (!spoken.text || !canSpeak()) {
+  if (!spoken.text || !hasSpeechVoice()) {
     onEnd();
     return () => undefined;
   }
   const synth = window.speechSynthesis;
-  synth.cancel();
-  const utterance = new SpeechSynthesisUtterance(spoken.text);
-  utterance.lang = locale === "ar" ? "ar-AE" : "en-GB";
-  utterance.rate = 1;
-  utterance.pitch = 1;
+  // Starting a new utterance ends any previous one deterministically.
+  stopSpeaking();
   let done = false;
   const finish = () => {
     if (done) return;
     done = true;
+    activeSpeech.delete(stop);
     onEnd();
   };
-  utterance.onend = finish;
-  utterance.onerror = finish;
+  const stop = () => {
+    if (done) return;
+    done = true;
+    activeSpeech.delete(stop);
+    cancelSynthesis();
+    onEnd();
+  };
+  activeSpeech.add(stop);
   try {
+    const utterance = new SpeechSynthesisUtterance(spoken.text);
+    utterance.lang = locale === "ar" ? "ar-AE" : "en-GB";
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    utterance.onend = finish;
+    utterance.onerror = finish;
     synth.speak(utterance);
   } catch {
     // A browser without a usable voice (or a test double) must never crash the
     // transcript; the answer stays readable and the state returns to idle.
     finish();
-    return () => undefined;
   }
-  return () => {
-    done = true;
-    synth.cancel();
-  };
+  return stop;
 }
 
+/** Stop every local utterance and release every waiting UI state. */
 export function stopSpeaking(): void {
-  if (canSpeak()) window.speechSynthesis.cancel();
+  cancelSynthesis();
+  const listeners = Array.from(activeSpeech);
+  activeSpeech.clear();
+  for (const stop of listeners) stop();
 }

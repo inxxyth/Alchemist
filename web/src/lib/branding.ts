@@ -320,6 +320,10 @@ const en = {
   voiceLoading: "Checking the voice stack…",
   voiceError: "Voice stopped: {detail}. The text composer still works.",
   voiceStopReading: "Stop reading",
+  voiceStop: "Stop voice",
+  voiceIndicatorMuted: "muted — not listening or speaking",
+  voiceNoSpeech:
+    "Speech playback is unavailable here; the answer stays in the chat and typing still works.",
   readAnswer: "Read this answer",
   stopReading: "Stop reading",
   voiceModes: "Voice modes",
@@ -871,6 +875,10 @@ const ar: Record<MessageKey, string> = {
   voiceLoading: "جارٍ فحص حزمة الصوت…",
   voiceError: "توقف الصوت: {detail}. محرر النص يعمل.",
   voiceStopReading: "إيقاف القراءة",
+  voiceStop: "إيقاف الصوت",
+  voiceIndicatorMuted: "مكتوم — لا يستمع ولا يتحدث",
+  voiceNoSpeech:
+    "تشغيل الصوت غير متاح هنا؛ تبقى الإجابة في المحادثة ويعمل محرر النص.",
   readAnswer: "إقرأ هذا الجواب",
   stopReading: "إيقاف القراءة",
   voiceModes: "أوضاع الصوت",

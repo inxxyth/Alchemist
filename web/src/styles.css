@@ -2294,6 +2294,8 @@ tr:target {
   color: var(--alan-ink-2);
   font-size: 0.88rem;
   white-space: pre-wrap;
+  /* Arabic answers and long identifiers must never widen the 360 px panel. */
+  overflow-wrap: anywhere;
 }
 
 .alan-pills {
@@ -2785,7 +2787,8 @@ tr:target {
   margin-block-start: 0.5rem;
 }
 
-.alan-mic-mute {
+.alan-mic-mute,
+.alan-voice-stop {
   font-size: 0.8rem;
 }
 

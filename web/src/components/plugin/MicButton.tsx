@@ -10,20 +10,23 @@
 // existing chat send path, and the only side effects are the voice session row,
 // its transcript turns and the ordinary chat message.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { ChatMessage } from "../../lib/chat";
 import type { MessageKey } from "../../lib/branding";
 import {
   VOICE_FIXTURE_AUDIO_B64,
+  bargeInPhase,
+  canSpeak,
+  hasSpeechVoice,
+  normalizeVoiceLocale,
   speak,
   stopSpeaking,
+  type VoiceMode,
   type VoicePhase,
   type VoiceStatus,
 } from "../../lib/voice";
 import { useLocale } from "../LocaleProvider";
-
-type VoiceMode = "push_to_talk" | "hands_free" | "call_assist";
 
 const PHASE_KEYS: Record<VoicePhase, MessageKey> = {
   idle: "micIdle",
@@ -73,6 +76,11 @@ export function MicButton({
   const [consentOpen, setConsentOpen] = useState(false);
   const [pendingMode, setPendingMode] = useState<VoiceMode | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A local voice can be absent even when `speechSynthesis` exists. The note
+  // is honest about that; the transcript and composer never depend on it.
+  const [speechReady, setSpeechReady] = useState(
+    () => canSpeak() && hasSpeechVoice(),
+  );
 
   const phaseRef = useRef(phase);
   const modeRef = useRef(mode);
@@ -85,11 +93,27 @@ export function MicButton({
   const speechStop = useRef<(() => void) | null>(null);
   const answerSeen = useRef<string | null>(null);
   const answerRef = useRef<ChatMessage | null>(lastAnswer);
+  // Every turn gets a sequence number. Mute, Stop, barge-in and End bump it,
+  // so a turn that was in flight when the user cancelled can never post its
+  // transcript afterwards.
+  const turnSeq = useRef(0);
 
   phaseRef.current = phase;
   modeRef.current = mode;
   activeModeRef.current = activeMode;
   answerRef.current = lastAnswer;
+
+  // Voices can arrive after the first render (and disappear entirely). Keep
+  // the availability note honest without gating the transcript on it.
+  useEffect(() => {
+    const update = () => setSpeechReady(canSpeak() && hasSpeechVoice());
+    update();
+    if (!canSpeak()) return undefined;
+    const synth = window.speechSynthesis;
+    if (typeof synth.addEventListener !== "function") return undefined;
+    synth.addEventListener("voiceschanged", update);
+    return () => synth.removeEventListener("voiceschanged", update);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -119,6 +143,41 @@ export function MicButton({
     [],
   );
 
+  /**
+   * One cancellation path for Stop, mute and barge-in: stop every local
+   * utterance, cancel the run, invalidate any in-flight turn and land on a
+   * stable phase. It never leaves the UI in `speaking`.
+   */
+  const cancelVoice = useCallback(
+    (target: VoicePhase = "idle") => {
+      turnSeq.current += 1;
+      speechStop.current?.();
+      speechStop.current = null;
+      stopSpeaking();
+      const current = phaseRef.current;
+      if (current === "thinking" || current === "speaking") {
+        onStop();
+      }
+      // Stop never silently unmutes; only the explicit Unmute does.
+      setPhase(current === "muted" ? "muted" : target);
+    },
+    [onStop],
+  );
+
+  // Escape is the keyboard barge-in. Push-to-talk returns to Listening;
+  // hands-free and call assist return to Idle. A “Read this answer” utterance
+  // has its own Escape handler in MessageBubble.
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (phaseRef.current !== "speaking") return;
+      event.preventDefault();
+      cancelVoice(bargeInPhase(activeModeRef.current));
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [cancelVoice]);
+
   // The assistant answer is spoken for push-to-talk and hands-free. Call assist
   // never speaks by default; the explicit “Read this answer” button does.
   useEffect(() => {
@@ -134,10 +193,15 @@ export function MicButton({
         return;
       }
       setPhase("speaking");
-      speechStop.current = speak(lastAnswer.content, locale, () => {
+      let ended = false;
+      const stop = speak(lastAnswer.content, locale, () => {
+        ended = true;
         speechStop.current = null;
         setPhase("idle");
       });
+      // `speak` calls back synchronously when there is no usable voice; do not
+      // re-install a stale stop function after that callback already cleared it.
+      if (!ended) speechStop.current = stop;
       return;
     }
     if (runStatus && RUN_ENDED.has(runStatus)) {
@@ -167,7 +231,10 @@ export function MicButton({
   async function sendTurn(wakeWord = false, force = false) {
     const id = voiceId.current;
     if (!id) return;
+    // Mute always blocks a new turn, even for a fixture button.
+    if (phaseRef.current === "muted") return;
     if (!force && phaseRef.current !== "listening") return;
+    const seq = ++turnSeq.current;
     setPhase("thinking");
     setError(null);
     answerSeen.current = answerRef.current?.message_id ?? null;
@@ -175,9 +242,14 @@ export function MicButton({
       const turn = await api.voiceTurn(id, {
         audio_b64: VOICE_FIXTURE_AUDIO_B64,
         wake_word: wakeWord,
+        locale: normalizeVoiceLocale(locale),
       });
+      // Mute/Stop/barge-in while the turn was in flight invalidates it. The
+      // transcript must not appear after the user cancelled.
+      if (seq !== turnSeq.current) return;
       await onTranscript(turn.transcript);
     } catch (problem) {
+      if (seq !== turnSeq.current) return;
       setError(messageOf(problem));
       setPhase("idle");
     }
@@ -207,8 +279,10 @@ export function MicButton({
   }
 
   async function endMode() {
+    turnSeq.current += 1;
     speechStop.current?.();
     speechStop.current = null;
+    stopSpeaking();
     const id = voiceId.current;
     voiceId.current = null;
     sessionMode.current = null;
@@ -226,11 +300,10 @@ export function MicButton({
       setConsentOpen(true);
       return;
     }
-    if (current === "speaking") {
-      speechStop.current?.();
-      speechStop.current = null;
-    } else if (current === "thinking") {
-      onStop();
+    // Barge-in: pressing the mic while an answer is speaking (or a turn is
+    // still thinking) stops speech, cancels the run and starts a fresh listen.
+    if (current === "speaking" || current === "thinking") {
+      cancelVoice("idle");
     }
     setError(null);
     try {
@@ -270,16 +343,30 @@ export function MicButton({
 
   function toggleMute() {
     if (phaseRef.current === "muted") {
+      // Unmute returns to Idle. It never auto-resumes a listening mode.
       setPhase("idle");
       return;
     }
+    // One tap stops any speech (including “Read this answer”), stops listening,
+    // and invalidates an in-flight turn. It never disables the text composer.
+    turnSeq.current += 1;
     speechStop.current?.();
     speechStop.current = null;
-    if (phaseRef.current === "thinking") onStop();
+    stopSpeaking();
+    if (
+      phaseRef.current === "thinking" ||
+      phaseRef.current === "speaking"
+    ) {
+      onStop();
+    }
     setPhase("muted");
   }
 
   const label = t(PHASE_KEYS[phase]);
+  const muted = phase === "muted";
+  // Recomputed every render so removing speechSynthesis after mount (or a
+  // browser that reports no voices) shows the honest note immediately.
+  const speechAvailable = speechReady && canSpeak() && hasSpeechVoice();
   const fixture = status?.stt.status === "FIXTURE";
   const missing = status?.stt.missing_input ?? "";
   const wakeMissing =
@@ -326,11 +413,17 @@ export function MicButton({
           className="alan-voice-indicator"
           data-testid="alan-voice-indicator"
           data-mode={activeMode}
+          data-muted={muted}
           role="status"
         >
-          <span className="alan-mic-dot alan-mic-dot-listening" aria-hidden="true" />
+          <span
+            className={`alan-mic-dot ${muted ? "alan-mic-dot-muted" : "alan-mic-dot-listening"}`}
+            aria-hidden="true"
+          />
           <strong>{t(MODE_KEYS[activeMode])}</strong>
-          <span className="muted">{t("voiceIndicatorActive")}</span>
+          <span className="muted">
+            {muted ? t("voiceIndicatorMuted") : t("voiceIndicatorActive")}
+          </span>
           <button
             type="button"
             className="btn btn-ghost"
@@ -413,7 +506,7 @@ export function MicButton({
           type="button"
           className="btn btn-ghost"
           data-testid="alan-wake-fixture"
-          onClick={() => void sendTurn(true)}
+          onClick={() => void sendTurn(true, true)}
         >
           {t("voiceWakeFixture")}
         </button>
@@ -424,7 +517,7 @@ export function MicButton({
           type="button"
           className="btn btn-ghost"
           data-testid="alan-call-assist-fixture"
-          onClick={() => void sendTurn(false)}
+          onClick={() => void sendTurn(false, true)}
         >
           {t("voiceCallFixture")}
         </button>
@@ -448,28 +541,31 @@ export function MicButton({
       >
         {t("micStatus", { state: label })}
       </span>
+      {phase !== "idle" || activeMode ? (
+        <button
+          type="button"
+          className="btn btn-ghost alan-voice-stop"
+          data-testid="alan-voice-stop"
+          onClick={() => cancelVoice("idle")}
+        >
+          {t("voiceStop")}
+        </button>
+      ) : null}
       <span className="muted alan-voice-note" data-testid="alan-voice-note">
         {note}
       </span>
+      {!speechAvailable ? (
+        <span
+          className="muted alan-voice-note"
+          data-testid="alan-voice-no-speech"
+        >
+          {t("voiceNoSpeech")}
+        </span>
+      ) : null}
       {error ? (
         <p className="alan-composer-error" role="alert" data-testid="alan-voice-error">
           {t("voiceError", { detail: error })}
         </p>
-      ) : null}
-      {phase === "speaking" ? (
-        <button
-          type="button"
-          className="btn btn-ghost"
-          data-testid="alan-voice-stop-speaking"
-          onClick={() => {
-            speechStop.current?.();
-            speechStop.current = null;
-            stopSpeaking();
-            setPhase("idle");
-          }}
-        >
-          {t("voiceStopReading")}
-        </button>
       ) : null}
     </div>
   );
