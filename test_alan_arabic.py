@@ -438,3 +438,37 @@ def test_arabic_ungrounded_question_is_a_localized_typed_refusal(school) -> None
 
     assert _count("approval_actions", school) == 0
     assert _count_outbox(school) == 0
+
+
+# ---------------------------------------------------------------------------
+# Day 21 — the Arabic voice fixtures use routes that already exist offline
+# ---------------------------------------------------------------------------
+
+from alan import voice as voice_service
+
+
+def test_arabic_voice_fixtures_route_to_grounded_tools() -> None:
+    push = voice_service.fixture_transcript("push_to_talk", "ar")
+    push_route = concierge.route(push)
+    assert push_route.intent == "roster"
+    assert push_route.steps[0].tool == "roster.query"
+    assert push_route.steps[0].args["grades"] == [9]
+
+    hands = voice_service.fixture_transcript("hands_free", "ar")
+    hands_route = concierge.route(hands)
+    assert hands_route.steps[0].tool == "roster.query"
+    assert hands_route.steps[0].args["grades"] == [10]
+
+    call = voice_service.fixture_transcript("call_assist", "ar")
+    call_route = concierge.route(call)
+    assert call_route.steps[0].tool == "policy.lookup"
+    assert call_route.steps[0].args["risk_type"] == "CHRONIC_ATTENDANCE"
+
+
+def test_arabic_voice_fixture_is_a_real_supported_phrase_not_a_new_intent() -> None:
+    push = voice_service.fixture_transcript("push_to_talk", "ar")
+    assert concierge.has_arabic(push)
+    # The existing Arabic router accepts the phrase; the voice layer adds no
+    # intent, no clause and no student fact of its own.
+    assert "الطلاب" in push
+    assert concierge.route(push).refused is False

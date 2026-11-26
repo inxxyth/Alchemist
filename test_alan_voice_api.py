@@ -437,3 +437,133 @@ def test_voice_has_no_approval_send_or_recording_route(client, school):
     assert _count("approval_actions", school) == 0
     assert _outbox_count() == outbox_before
     assert os.environ["MSOE_LLM_EXTERNAL"] == "off"
+
+
+# ---------------------------------------------------------------------------
+# Day 21 — Arabic voice, offline parity and the voice-local PII scrub
+# ---------------------------------------------------------------------------
+
+from alan import voice as voice_service
+
+
+def test_arabic_turn_uses_the_arabic_fixture_and_stores_locale(client, school):
+    headers = _session(client, school, person="P-arabic")
+    voice_id = _start(client, headers).json()["voice_id"]
+    turn = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"audio_b64": base64.b64encode(b"RIFF").decode(), "locale": "ar"},
+    )
+    assert turn.status_code == 200, turn.text
+    body = turn.json()
+    assert body["transcript"] == voice_service.fixture_transcript(
+        "push_to_talk", "ar")
+    assert body["locale"] == "ar"
+    assert body["rtl"] is True
+    assert body["audio_stored"] is False
+    assert body["can_approve"] is False
+
+    read = client.get(f"/api/v1/plugin/voice/sessions/{voice_id}", headers=headers)
+    stored = read.json()["turns"]
+    assert len(stored) == 1
+    assert stored[0]["locale"] == "ar"
+    assert stored[0]["rtl"] is True
+    assert stored[0]["text"] == body["transcript"]
+
+    rows = _audit("POST /api/v1/plugin/voice/turns", "voice_turn")
+    assert rows and rows[0]["detail"]["locale"] == "ar"
+    assert "كم" not in json.dumps(rows[0]["detail"])
+    assert _count("approval_actions", school) == 0
+
+
+def test_arabic_turn_redacts_phone_eid_and_a_spaced_landline(client, school):
+    headers = _session(client, school, person="P-arabic-pii")
+    voice_id = _start(client, headers).json()["voice_id"]
+    text = (
+        "اتصل على 0501234567 أو 04 123 4567، "
+        "البريد parent@example.test، الهوية 784-1990-1234567-1."
+    )
+    turn = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"transcript": text, "locale": "ar"},
+    )
+    assert turn.status_code == 200, turn.text
+    payload = turn.json()
+    assert payload["redactions"] >= 4
+    for secret in ("0501234567", "04 123 4567", "parent@example.test",
+                   "784-1990-1234567-1"):
+        assert secret not in payload["transcript"]
+
+    read = client.get(f"/api/v1/plugin/voice/sessions/{voice_id}", headers=headers)
+    stored = json.dumps(read.json()["turns"])
+    for secret in ("0501234567", "04 123 4567", "parent@example.test"):
+        assert secret not in stored
+    assert _count("approval_actions", school) == 0
+
+
+def test_hands_free_arabic_turn_is_wake_word_gated(client, school):
+    headers = _session(client, school, person="P-arabic-hf")
+    started = client.post("/api/v1/plugin/voice/sessions", headers=headers, json={
+        "mode": "hands_free", "consent": {"transcription": True}})
+    assert started.status_code == 201, started.text
+    voice_id = started.json()["voice_id"]
+
+    no_wake = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"transcript": "بدون كلمة تنبيه", "locale": "ar"})
+    assert no_wake.status_code == 400
+    assert no_wake.json()["detail"]["code"] == "WAKE_WORD_REQUIRED"
+
+    woken = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"audio_b64": base64.b64encode(b"RIFF").decode(),
+              "wake_word": True, "locale": "ar-AE"})
+    assert woken.status_code == 200, woken.text
+    assert woken.json()["locale"] == "ar"
+    assert woken.json()["transcript"] == voice_service.fixture_transcript(
+        "hands_free", "ar")
+
+
+def test_call_assist_arabic_turn_never_speaks_by_default(client, school):
+    headers = _session(client, school, person="P-arabic-call")
+    started = client.post("/api/v1/plugin/voice/sessions", headers=headers, json={
+        "mode": "call_assist",
+        "consent": {"transcription": True, "call_assist": True}})
+    assert started.status_code == 201, started.text
+    voice_id = started.json()["voice_id"]
+    turn = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"audio_b64": base64.b64encode(b"RIFF").decode(), "locale": "ar"})
+    assert turn.status_code == 200, turn.text
+    assert turn.json()["transcript"] == voice_service.fixture_transcript(
+        "call_assist", "ar")
+    assert turn.json()["speak"] is False
+    assert turn.json()["suggestion"] is True
+
+
+def test_offline_voice_flow_is_complete_end_to_end(client, school):
+    # The autouse fixture sets MSOE_LLM_EXTERNAL=off; this test proves the whole
+    # voice path is the deterministic offline path, not a fake live provider.
+    assert os.environ["MSOE_LLM_EXTERNAL"] == "off"
+    headers = _session(client, school, person="P-offline-voice")
+    status = client.get("/api/v1/plugin/voice/status", headers=headers)
+    assert status.status_code == 200
+    assert status.json()["live_stack"]["status"] == "BLOCKED"
+    assert status.json()["live_stack"]["env"] == "MSOE_VOICE_LIVEKIT_URL"
+    assert status.json()["stt"]["status"] == "FIXTURE"
+    assert status.json()["tts"]["status"] == "BROWSER_FALLBACK"
+
+    outbox_before = _outbox_count()
+    voice_id = _start(client, headers).json()["voice_id"]
+    turn = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/turns", headers=headers,
+        json={"audio_b64": base64.b64encode(b"RIFF").decode(), "locale": "ar"})
+    assert turn.status_code == 200
+    read = client.get(f"/api/v1/plugin/voice/sessions/{voice_id}", headers=headers)
+    assert read.status_code == 200
+    ended = client.post(
+        f"/api/v1/plugin/voice/sessions/{voice_id}/end", headers=headers)
+    assert ended.status_code == 200
+    assert ended.json()["state"] == "ENDED"
+
+    assert _count("approval_actions", school) == 0
+    assert _outbox_count() == outbox_before

@@ -283,3 +283,125 @@ def test_speakable_reply_is_short_and_pii_safe() -> None:
     long = voice.speakable_reply("word " * 200, max_chars=40)
     assert len(long["text"]) <= 41
     assert voice.speakable_reply("")["text"] == ""
+
+
+# ---------------------------------------------------------------------------
+# Day 21 — barge-in, mute, Arabic fixture and the voice-local PII scrub
+# ---------------------------------------------------------------------------
+
+import pytest
+
+from alan import concierge
+
+
+@pytest.mark.parametrize("mode", ["push_to_talk", "hands_free", "call_assist"])
+def test_stop_during_speaking_returns_to_idle_in_every_mode(mode) -> None:
+    session = voice.PushToTalkSession("default", mode=mode)
+    session.press()
+    session.release()
+    session.transcribe(prompt="Synthetic question.")
+    assert session.state == "SPEAKING"
+    assert session.cancel() == "IDLE"
+    assert session.state == "IDLE"
+    assert session.states_visited[-1] == "IDLE"
+    assert session.state != "SPEAKING"
+
+
+@pytest.mark.parametrize("mode", ["push_to_talk", "hands_free", "call_assist"])
+def test_mute_during_thinking_cancels_the_turn_and_unmute_is_idle(mode) -> None:
+    session = voice.PushToTalkSession("default", mode=mode)
+    session.press()
+    session.release()
+    assert session.state == "THINKING"
+    assert session.mute() == "MUTED"
+    assert session.state == "MUTED"
+    with pytest.raises(voice.VoiceError):
+        session.press()
+    assert session.unmute() == "IDLE"
+    assert session.state == "IDLE"
+
+
+@pytest.mark.parametrize("mode", ["push_to_talk", "hands_free", "call_assist"])
+def test_mute_during_speaking_drops_the_speaking_state(mode) -> None:
+    session = voice.PushToTalkSession("default", mode=mode)
+    session.press()
+    session.release()
+    session.transcribe(prompt="Synthetic question.")
+    assert session.state == "SPEAKING"
+    assert session.mute() == "MUTED"
+    assert session.state == "MUTED"
+    assert session.unmute() == "IDLE"
+
+
+def test_arabic_fixture_uses_the_supported_offline_router() -> None:
+    push = voice.fixture_transcript("push_to_talk", "ar")
+    assert concierge.has_arabic(push)
+    routed = concierge.route(push)
+    assert routed.intent == "roster"
+    assert [step.tool for step in routed.steps] == ["roster.query"]
+    assert routed.steps[0].args["grades"] == [9]
+
+    hands = voice.fixture_transcript("hands_free", "ar")
+    hands_route = concierge.route(hands)
+    assert hands_route.intent == "roster"
+    assert hands_route.steps[0].args["grades"] == [10]
+
+    call = voice.fixture_transcript("call_assist", "ar")
+    call_route = concierge.route(call)
+    assert call_route.steps[0].tool == "policy.lookup"
+    assert call_route.steps[0].args["risk_type"] == "CHRONIC_ATTENDANCE"
+
+    # The English fixture is unchanged.
+    assert voice.fixture_transcript("push_to_talk") == voice.FIXTURE_TRANSCRIPT
+    assert voice.fixture_transcript("push_to_talk", "en") == (
+        "How many students are in Grade 8?")
+
+
+def test_locale_normalisation_is_a_closed_set() -> None:
+    assert voice.normalize_locale("ar") == "ar"
+    assert voice.normalize_locale("ar-AE") == "ar"
+    assert voice.normalize_locale("AR_ae") == "ar"
+    assert voice.normalize_locale("en-GB") == "en"
+    assert voice.normalize_locale("fr") == "en"
+    assert voice.normalize_locale("") == "en"
+    assert voice.normalize_locale(None) == "en"
+
+
+def test_arabic_transcript_scrub_removes_hard_identifiers_and_landline() -> None:
+    text = (
+        "اتصل على 0501234567 أو 04 123 4567، "
+        "البريد parent@example.test، الهوية 784-1990-1234567-1."
+    )
+    clean, count = voice.scrub_transcript(text)
+    assert count >= 4
+    for secret in ("0501234567", "04 123 4567", "parent@example.test",
+                   "784-1990-1234567-1"):
+        assert secret not in clean
+    assert "[REDACTED_PHONE]" in clean
+    assert "[REDACTED_EMAIL]" in clean
+    assert "[REDACTED_EID]" in clean
+
+
+def test_voice_scrub_keeps_ordinary_school_numbers() -> None:
+    text = "الصف ٩ فيه ١٢ طالبًا في 2026."
+    clean, count = voice.scrub_transcript(text)
+    assert count == 0
+    assert clean == text
+
+
+def test_speakable_reply_handles_arabic_sentences_and_landlines() -> None:
+    spoken = voice.speakable_reply(
+        "الجملة الأولى؟ الجملة الثانية. الجملة الثالثة. الجملة الرابعة.")
+    assert spoken["sentences"] == 3
+    assert "الرابعة" not in spoken["text"]
+    assert spoken["text"].endswith("الجملة الثالثة.")
+
+    with_phone = voice.speakable_reply("اتصل على 04 123 4567.")
+    assert "04 123 4567" not in with_phone["text"]
+    assert with_phone["redactions"] >= 1
+
+
+def test_status_declares_the_supported_voice_locales() -> None:
+    status = voice.voice_stack_status()
+    assert status["locales"] == ["en", "ar"]
+    assert status["rtl_locales"] == ["ar"]

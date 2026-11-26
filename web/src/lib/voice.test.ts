@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   VOICE_FIXTURE_AUDIO_B64,
+  bargeInPhase,
   canSpeak,
+  hasSpeechVoice,
+  normalizeVoiceLocale,
   redactVoiceText,
   speak,
   speakable,
+  stopSpeaking,
   voicePhaseKey,
 } from "./voice";
 
@@ -87,5 +91,117 @@ describe("speech synthesis fallback", () => {
     expect(onEnd).toHaveBeenCalledTimes(1);
     expect(typeof stop).toBe("function");
     stop();
+  });
+});
+
+describe("Day 21 locale, barge-in and Arabic text", () => {
+  it("normalises locale tags onto the supported set", () => {
+    expect(normalizeVoiceLocale("ar")).toBe("ar");
+    expect(normalizeVoiceLocale("ar-AE")).toBe("ar");
+    expect(normalizeVoiceLocale("AR_ae")).toBe("ar");
+    expect(normalizeVoiceLocale("en-GB")).toBe("en");
+    expect(normalizeVoiceLocale("fr")).toBe("en");
+    expect(normalizeVoiceLocale(null)).toBe("en");
+  });
+
+  it("returns a stable barge-in phase per mode", () => {
+    expect(bargeInPhase(null)).toBe("listening");
+    expect(bargeInPhase("hands_free")).toBe("idle");
+    expect(bargeInPhase("call_assist")).toBe("idle");
+  });
+
+  it("redacts an Arabic sentence with a phone, EID and spaced landline", () => {
+    const result = redactVoiceText(
+      "اتصل على 0501234567 أو 04 123 4567، البريد parent@example.test، الهوية 784-1990-1234567-1.",
+    );
+    expect(result.redactions).toBe(4);
+    for (const secret of [
+      "0501234567",
+      "04 123 4567",
+      "parent@example.test",
+      "784-1990-1234567-1",
+    ]) {
+      expect(result.text).not.toContain(secret);
+    }
+  });
+
+  it("keeps an Arabic answer to three spoken sentences", () => {
+    const result = speakable(
+      "الجملة الأولى؟ الجملة الثانية. الجملة الثالثة. الجملة الرابعة.",
+    );
+    expect(result.sentences).toBe(3);
+    expect(result.text).not.toContain("الرابعة");
+  });
+});
+
+describe("Day 21 speech-synthesis degradation", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubSynth(
+    overrides: Partial<{
+      getVoices: () => unknown[];
+      speak: (utterance: unknown) => void;
+      cancel: () => void;
+    }> = {},
+  ) {
+    const synth = {
+      getVoices: () => [{}],
+      speak: () => undefined,
+      cancel: () => undefined,
+      ...overrides,
+    };
+    class FakeUtterance {
+      text: string;
+      lang = "";
+      rate = 1;
+      pitch = 1;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    vi.stubGlobal("window", {
+      speechSynthesis: synth,
+      SpeechSynthesisUtterance: FakeUtterance,
+    });
+    vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
+    return synth;
+  }
+
+  it("reports no voice when the browser has no installed voice", () => {
+    stubSynth({ getVoices: () => [] });
+    expect(canSpeak()).toBe(true);
+    expect(hasSpeechVoice()).toBe(false);
+    const onEnd = vi.fn();
+    const stop = speak("Grade 8 has 12 students.", "en", onEnd);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("returns to idle when speech synthesis throws", () => {
+    stubSynth({
+      speak: () => {
+        throw new Error("no audio device");
+      },
+    });
+    const onEnd = vi.fn();
+    const stop = speak("Grade 8 has 12 students.", "en", onEnd);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("a global stop releases every waiting utterance", () => {
+    const synth = stubSynth();
+    const first = vi.fn();
+    const second = vi.fn();
+    speak("First answer.", "en", first);
+    speak("Second answer.", "ar", second);
+    expect(first).toHaveBeenCalledTimes(1); // starting the second stops the first
+    stopSpeaking();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(synth.cancel).toBeDefined();
   });
 });
