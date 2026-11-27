@@ -1363,3 +1363,42 @@ container, no weakening of an approval, tenancy, PII or evidence guardrail.
   `npm --prefix web run build` PASS (**162.91 kB gzip**, cap 200 kB);
   ALAN Playwright **43**; `git diff --check` clean.
 - Zero real PII: every school, student, contact and identifier is synthetic.
+
+## ALAN-1 — Day 23 (2026-11-27)
+
+Role/privacy matrix, memory governance, retention, connector revocation and
+reviewed policy-pack import. **No DDL** — the existing `agent_memory` and
+`voice_sessions` tables carry the work. No new container, dependency or UI
+library. No unapproved write, no tenant leak and no PII added.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D23.1 | Role/privacy matrix | DONE | `test_alan_day23.py`, `docs/security.md` | `pytest test_alan_day23.py` **2 passed** | A front-office host session has only `dashboard`, `chat` and `front_office`. Clinic detail, fee-risk analysis, approvals and audit are refused by the API (`403`); chat, read-only ROI/worklog and connector health remain. The SPA already hides the forbidden nav from the same permission set. |
+| ALAN-1 D23.2 | Memory governance | DONE | `alan/memory.py` (new), `alan/memory_api.py` (new), `main.py`, `test_alan_memory.py` (new) | `pytest test_alan_memory.py` **5 passed** | The drawer accepts only `language`, `tone`, `report_format`, `slides` and `voice_locale`; free text is refused, values are validated, and rows are scoped by school + person with `scope='user'`. `GET/PUT/DELETE /api/v1/chat/memory` list/edit/forget/clear; every response says `authoritative: false`; audit rows carry the key/scope, never the value. Person and tenant isolation are tested. |
+| ALAN-1 D23.3 | Retention | DONE | `retention_sweep.py`, `docs/compliance/DATA-RESIDENCY.md`, `test_alan_day23.py` | `pytest test_alan_day23.py` **2 passed** | `voice_sessions` (started_at) joins `attendance_logs`, `audit_log` and `agent_runs` in the hard allowlist; `voice_id` is the sample id and a missing table is skipped safely. A 90-day-old voice session is deleted under a 30-day scoped apply; the memory preference and student remain. No audio exists; clinic, memory and students are deliberately outside the sweep. |
+| ALAN-1 D23.4 | Reviewed policy circular + change log | DONE | `policy_pack.py`, `test_alan_policy_pack.py` (new) | `pytest test_alan_policy_pack.py` **2 passed** | `import_circular` requires a named reviewer, a review note, explicit `reviewed=True`, a `.md` basename and at least one `## N. Heading` clause; it refuses overwrite/anchorless input and records before/after `pack_version`. `map_risk_to_document` re-points an existing risk only. `CHANGELOG.jsonl` records actor/note/clauses/versions/time. A principal chat answer then cites `test_circular_2026_11.md` with the new `policy_pack_version`; an unreviewed or anchorless circular is refused. |
+| ALAN-1 D23.5 | Connector revocation + test suites | DONE | `Makefile`, `test_alan_memory.py`, `test_alan_day23.py`, `test_alan_policy_pack.py` | `pytest` new suites **9 passed**; focused regressions **98 passed**; `make test` **641 pytest + 14/14 live** | Revocation is already effective and re-run in `test_alan_connectors_api.py` (health `BLOCKED`, inbox `REVOKED`, empty items) and `test_alan_teams.py` (send blocked even with `force`). The Makefile Alan line now includes the three Day 23 suites. |
+| ALAN-1 D23.6 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/security.md`, `docs/compliance/DATA-RESIDENCY.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 23 complete … Day 24 next”; PLAN §12 Day 23 **DONE** | No Day 24 demo/runbook/performance work, no new UI library, no telephony, no Teams/WhatsApp change, no campaign composer, no sinker, no Phase B/C UI pass. |
+
+**Day 23 gate evidence (2026-11-27, API image rebuilt and `msoe_api` recreated; `web/dist` rebuilt):**
+
+- **Front office cannot see fees/clinic detail**: a front-office session gets
+  `403` on `/clinic/students`, fee-risk `/executive/query`,
+  `/audit/compliance`, `/approvals/pending` and `/attendance/outreach`; chat,
+  ROI/worklog and connector health remain.
+- **Memory governance**: closed preference keys; free text and phone/e-mail-like
+  values are `422`; list/edit/forget/clear work; person and tenant isolation hold;
+  audit carries the key, not the value.
+- **Retention**: `voice_sessions` is swept at the configured horizon; a scoped
+  apply deleted the old voice row while leaving `agent_memory` and `students`
+  untouched. Clinic tables remain excluded.
+- **Revocation**: existing Gmail/Teams tests stayed green; a revoked account is
+  `BLOCKED` and the inbox/send path is refused.
+- **New circular**: imported with reviewer/note/`reviewed=True`, mapped to
+  `FEE_OVERDUE`, logged in `CHANGELOG.jsonl`, and cited by chat with the new
+  `policy_pack_version`; an unreviewed or anchorless circular is refused.
+- `make test` exit 0 — 37 + 105 + 38 + **461 = 641 pytest**, live **14/14**;
+  `pytest --collect-only -q` **825**; `npm --prefix web test` **253**;
+  `npm --prefix web run build` PASS (**162.91 kB gzip**, cap 200 kB);
+  ALAN Playwright **43**; `git diff --check` clean.
+- Zero real PII: every school, person, preference and circular is synthetic.

@@ -86,10 +86,12 @@ The PDPL's **Executive Regulations** — the detailed rules that fill in transfe
 | **Approval decisions** (who approved which parent letter) | `approval_actions` table | Kept for the life of the engagement — it is the governance evidence trail | Not auto-swept |
 | **Audit log** (every approval, side effect, sync run, auth rejection, clinic episode event) | `audit_log` table | **`MSOE_RETENTION_DAYS`** (default **365 days**) | `retention_sweep.py`, same as attendance |
 | **Clinic records** (medical profile, episodes, observations, actions, medication, follow-ups) | `clinic_*` tables | School/DPO decision; health-data retention may exceed the audit horizon | **Not auto-swept** — deliberately absent from `retention_sweep.py`; see `docs/compliance/CLINIC-DATA-NOTE.md` |
+| **Voice transcripts** (PII-scrubbed; no audio retained) | `voice_sessions` table | **`MSOE_RETENTION_DAYS`** (default **365 days**) | `retention_sweep.py` deletes sessions older than the horizon; no audio column exists |
+| **Memory preferences** (language, tone, report format, slides) | `agent_memory` table | Life of the person's account, or until the user forgets/clears it | User-controlled `DELETE /api/v1/chat/memory`; not auto-swept |
 | **ROI measurement events** | `roi_events` table | Life of the engagement | Not auto-swept |
 | **Connector sync state** (delta tokens/watermarks) | `connector_state` table | While the connector is active | Replaced on each sync; not a personal-data store |
 
-**Safety rule, enforced in code:** `retention_sweep.py` has a hard-coded allowlist of exactly three tables (`attendance_logs`, `audit_log`, `agent_runs`). Clinic tables are intentionally **not** in the allowlist. **Students are never deleted** by any retention rule — the sweep prints the student count before and after every run and fails if it moved.
+**Safety rule, enforced in code:** `retention_sweep.py` has a hard-coded allowlist of exactly four tables (`attendance_logs`, `audit_log`, `agent_runs`, `voice_sessions`). Clinic tables, memory and students are intentionally **not** in the allowlist. **Students are never deleted** by any retention rule — the sweep prints the student count before and after every run and fails if it moved.
 
 ---
 

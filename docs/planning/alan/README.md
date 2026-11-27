@@ -135,8 +135,26 @@ clause, and artifact/template filenames cannot escape their directories.
 **162.91 kB gzip**; **43 ALAN Playwright**. Days 1–21 were not re-planned;
 Day 23 (role/privacy matrix, memory, retention, revocation, policy-pack review)
 was not started.
-**Day 23 next** (Role/privacy matrix, memory governance, retention, connector
-revocation, policy pack review + change log). See `PLAN.md` §12.
+**Day 23 complete** (2026-11-27) — role/privacy matrix, memory governance,
+retention, connector revocation and reviewed policy-pack import; gate passed
+(ALAN-1 Day 23). The front-office role has only `dashboard`, `chat` and
+`front_office`: clinic detail, fee-risk analysis, approvals, audit and the
+executive co-pilot are refused by the API, while chat and the read-only
+ROI/worklog surface remain. Memory is an explicit, closed preference drawer
+(`language`, `tone`, `report_format`, `slides`, `voice_locale`) scoped by
+school + person; free text is refused, values are validated, and list/edit/
+forget/clear are audited without storing the value. Retention now covers
+`voice_sessions` (transcripts are PII-scrubbed; no audio) alongside attendance,
+audit and runs; memory, clinic records and students are deliberately not
+auto-swept. Connector revocation remains effective (health `BLOCKED`, inbox
+`REVOKED`, send blocked). A reviewed circular can be imported into a local pack,
+re-mapped to an existing risk, recorded in `CHANGELOG.jsonl` with reviewer/note/
+before-after versions, and the next chat answer cites the new clause with the
+new `policy_pack_version`. 641 pytest + 14/14 live; 825 collected; 253 web;
+build 162.91 kB gzip; 43 ALAN Playwright. Days 1–22 were not re-planned;
+Day 24 (demo seed, runbook, evidence pack, performance) was not started.
+**Day 24 next** (Demo seed, runbook, evidence pack, performance). See
+`PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -291,7 +309,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 22 is complete. Do not start Day 23 (role/privacy matrix, memory,
-retention, revocation, policy-pack review) until the Day 22 close-out is
-committed and the tree is clean. `/alan-kickoff` remains the historical Day 1
-entry point; it is not re-run.
+Day 23 is complete. Do not start Day 24 (demo seed, runbook, evidence pack,
+performance) until the Day 23 close-out is committed and the tree is clean.
+`/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.

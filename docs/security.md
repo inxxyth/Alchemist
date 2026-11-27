@@ -91,6 +91,27 @@ shared. The limiter is not a substitute for a gateway/WAF.
   approval/outbox row or invent a clause. Artifacts download by id and stored
   filenames must be basenames that resolve inside the tenant/run directory.
 
+## Memory, policy pack and retention (Day 23)
+
+- **Memory** is an explicit, non-authoritative preference drawer. Only
+  `language`, `tone`, `report_format`, `slides` and `voice_locale` are accepted;
+  free text is refused, so a student name, contact, clinic detail, grade or
+  secret cannot be stored. Rows are scoped by `school_id` + `actor` with
+  `scope='user'`; list/edit/forget/clear are audited with the key and scope, not
+  the value.
+- **Policy pack changes** are an offline operator action: import a reviewed
+  local circular, re-map an existing risk to a document + clause keyword, and
+  record the reviewer, note, clauses and before/after `policy_pack_version` in
+  `CHANGELOG.jsonl`. There is no runtime web fetch and no invented clause; the
+  next answer cites the new clause with the new version.
+- **Retention** covers `attendance_logs`, `audit_log`, `agent_runs` and
+  `voice_sessions` (PII-scrubbed transcripts, no audio). Memory, clinic records
+  and students are deliberately outside the automatic sweep; memory has its own
+  user delete/clear path.
+- **Front office** is least privilege: chat, dashboard and its front-office desk
+  only. Clinic detail, fees, approvals, audit and the executive co-pilot are
+  refused by the API, not merely hidden in the SPA.
+
 ## Retention and audit
 
 - `audit_log` and `action_outbox` are the operational record. Configure the
