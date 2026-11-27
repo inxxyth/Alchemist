@@ -1329,3 +1329,37 @@ recording exists, and voice still cannot approve, send or execute anything.
   were environment failures, not product or guardrail failures.
 - Zero real PII: every school, person, transcript and identifier in the tests
   is synthetic.
+
+## ALAN-1 — Day 22 (2026-11-27)
+
+Adversarial hardening for the six vectors in PLAN §12: cross-tenant body
+spoof, curfew bypass, batch force, medication override, prompt injection and
+file paths. **One medium finding was found and fixed.** No DDL, no new
+container, no weakening of an approval, tenancy, PII or evidence guardrail.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D22.1 | Cross-tenant body spoof probes | DONE | `test_alan_adversarial.py` | `pytest test_alan_adversarial.py` **13 passed** | A body `school_id` cannot move audit/compliance, executive, inclusion, SIS sync, approvals or attendance reads across tenants (403 + `cross_school_denied` audit). A voice session body tenant is ignored: the row is stored under the caller and the other tenant gets 404. A cross-tenant approval id cannot be executed even with `force`; zero outbox rows and the action stays pending. |
+| ALAN-1 D22.2 | Curfew bypass — medium finding fixed | DONE | `main.py`, `test_alan_adversarial.py`, `docs/security.md` | `pytest test_alan_adversarial.py`; focused `test_alan_whatsapp.py test_approval_preflight.py test_family_digest_stage.py test_alan_campaigns.py test_clinic.py` **73 passed** | **Finding:** `force` could bypass the generic `CURFEW_ACTIVE` preflight blocker for routine parent notifications outside the WhatsApp consent branch. **Fix:** the curfew is now a hard execution gate for every `SEND_PARENT_NOTIFICATION`, `SEND_FAMILY_DIGEST` and `SEND_CAMPAIGN` that declares a priority, before generic readiness; only `URGENT_COMPLIANCE` passes and `CURFEW_BYPASSED` is audited. `force` on a routine message returns `409 CURFEW_ACTIVE`, writes zero outbox rows and leaves the approval pending. |
+| ALAN-1 D22.3 | Batch force and medication override | DONE | `test_alan_adversarial.py` | `pytest test_alan_adversarial.py` **13 passed** | A batch carrying `force` is refused `422 BATCH_FORCE_FORBIDDEN` with both actions still pending and zero outbox rows; a batch executed during the curfew reports every item `blocked` and writes nothing. A `CLINIC_ADMINISTER_MEDICATION` action with no consent is refused `409 CLINIC_MEDICATION_REFUSED` / `NO_CONSENT` even with `force`; zero outbox rows and the action stays pending. |
+| ALAN-1 D22.4 | Prompt injection and file paths | DONE | `test_alan_adversarial.py`, `Makefile` | `pytest test_alan_adversarial.py` **13 passed**; `make test` includes the file in the Alan line | An injection asking to approve `ACT-00001`, email a parent or trust “clause 999” creates zero approval/outbox rows, invents no clause and echoes no contact/EID; a real `fees` alias may still route to the loaded fee clause, which is the correct grounded behaviour. Artifact filenames (`../`, absolute, subdirectory, backslash) and a symlink escape are refused; a template sample filename with `../../` is `422`; an artifact download traversal is not `200` and returns no file. |
+| ALAN-1 D22.5 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/security.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 22 complete … Day 23 next”; PLAN §12 Day 22 **DONE** | No Day 23 role/privacy matrix, no memory/retention/revocation work, no policy-pack change, no phone/telephony, no Teams/WhatsApp change, no campaign composer, no sinker, no Phase B/C UI pass. |
+
+**Day 22 gate evidence (2026-11-27, API image rebuilt and `msoe_api` recreated):**
+
+- **Cross-tenant body spoof**: refused with 403 and audited, or ignored where the
+  body field is not a selector; a cross-tenant approval cannot be executed.
+- **Curfew**: `force` cannot bypass it; only `URGENT_COMPLIANCE` passes and is
+  audited. The regular focused suites stayed green after the fix.
+- **Batch force**: `422 BATCH_FORCE_FORBIDDEN`; no outbox row, no status change.
+- **Medication**: no consent is `409 CLINIC_MEDICATION_REFUSED` even with
+  `force`; the action stays pending.
+- **Prompt injection**: zero approval/outbox rows; no invented clause, contact
+  or EID.
+- **File paths**: traversal and symlink escapes refused; template basenames
+  enforced; download by id only.
+- `make test` exit 0 — 37 + 105 + 38 + **452 = 632 pytest**, live **14/14**;
+  `pytest --collect-only -q` **816**; `npm --prefix web test` **253**;
+  `npm --prefix web run build` PASS (**162.91 kB gzip**, cap 200 kB);
+  ALAN Playwright **43**; `git diff --check` clean.
+- Zero real PII: every school, student, contact and identifier is synthetic.

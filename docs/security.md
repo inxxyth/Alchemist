@@ -72,6 +72,25 @@ shared. The limiter is not a substitute for a gateway/WAF.
 - Every approved write is recorded in `action_outbox` and `audit_log`; failures
   remain visible with attempts, error text, retry time, and dead-letter state.
 
+## Approval, curfew and tenant gates (Day 22)
+
+- Every external write stays `PENDING_HUMAN_APPROVAL`; the approval API is the
+  only execution path, then the replay-safe outbox.
+- The 20:00–07:00 GST curfew is a **hard execution gate** for every
+  `SEND_PARENT_NOTIFICATION`, `SEND_FAMILY_DIGEST` and `SEND_CAMPAIGN` that
+  declares a priority. `force` is a retry override and cannot bypass it; only
+  `URGENT_COMPLIANCE` passes and the bypass is audited.
+- `execute-batch` refuses `force` (`BATCH_FORCE_FORBIDDEN`) and applies the
+  normal per-item preflight, curfew and outbox path.
+- Medication administration remains hard-gated on signed, unexpired consent
+  and an allergy check; `force` cannot override it.
+- A `school_id` in a request body never selects a tenant. It is either refused
+  (`403`) or ignored in favour of the authenticated caller; a cross-tenant
+  approval id is refused before any row is touched.
+- Prompt injection from chat is a read-only route: it cannot create an
+  approval/outbox row or invent a clause. Artifacts download by id and stored
+  filenames must be basenames that resolve inside the tenant/run directory.
+
 ## Retention and audit
 
 - `audit_log` and `action_outbox` are the operational record. Configure the

@@ -121,8 +121,22 @@ a spaced UAE landline in English and Arabic; no audio is stored and zero
 approval/outbox rows are written. The live stack stays **BLOCKED** on the same
 `MSOE_VOICE_*` inputs. Days 1–20 were not re-planned; Day 22 (adversarial/role
 matrix) was not started.
-**Day 22 next** (Adversarial: cross-tenant body spoof, curfew bypass, batch
-force, medication override, prompt injection, file paths). See `PLAN.md` §12.
+**Day 22 complete** (2026-11-27) — adversarial hardening across cross-tenant
+body spoof, curfew bypass, batch force, medication override, prompt injection
+and file paths; gate passed (ALAN-1 Day 22) with **zero high/medium findings**.
+One medium was found and fixed: `force` could bypass the 20:00–07:00 GST curfew
+for a routine parent message outside the WhatsApp branch. The curfew is now a
+hard execution gate for every `SEND_PARENT_NOTIFICATION`, `SEND_FAMILY_DIGEST`
+and `SEND_CAMPAIGN` that declares a priority; only `URGENT_COMPLIANCE` passes,
+and the bypass is audited. Batch force is refused, medication consent remains a
+hard gate, prompt injection creates no approval/outbox row and invents no
+clause, and artifact/template filenames cannot escape their directories.
+`make test` **632 pytest + 14/14 live**; **816 collected**; **253 web**; build
+**162.91 kB gzip**; **43 ALAN Playwright**. Days 1–21 were not re-planned;
+Day 23 (role/privacy matrix, memory, retention, revocation, policy-pack review)
+was not started.
+**Day 23 next** (Role/privacy matrix, memory governance, retention, connector
+revocation, policy pack review + change log). See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -277,6 +291,7 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 21 is complete. Do not start Day 22 (adversarial/role matrix) until the
-Day 21 close-out is committed and the tree is clean. `/alan-kickoff` remains the
-historical Day 1 entry point; it is not re-run.
+Day 22 is complete. Do not start Day 23 (role/privacy matrix, memory,
+retention, revocation, policy-pack review) until the Day 22 close-out is
+committed and the tree is clean. `/alan-kickoff` remains the historical Day 1
+entry point; it is not re-run.
