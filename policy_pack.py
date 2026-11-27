@@ -36,6 +36,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
@@ -240,23 +242,14 @@ def document_clause_codes(reference: str, title: str, clause_numbers: Iterable[s
 _VERSION_CACHE: dict[tuple[Any, ...], str] = {}
 
 
-def pack_version(school_id: str | None = None) -> str | None:
-    """Version of the **loaded** pack for a school: ``sha256:<hex>`` or ``None``.
-
-    The digest is taken over a canonical manifest of the pack id and every
-    policy document's content hash.  It therefore changes when a clause is
-    edited, added or removed, and it is derived from the bytes on disk at this
-    process — never from a hardcoded release string (PLAN §4.5).  ``None``
-    means the school has no pack, so a citation cannot claim a version.
-    """
-    pack_dir = pack_dir_for_school(school_id)
-    if pack_dir is None:
-        return None
+def pack_version_for_dir(pack_dir: str | os.PathLike[str]) -> str | None:
+    """Version of one pack directory: ``sha256:<hex>`` or ``None``."""
+    pack_path = Path(pack_dir)
     try:
-        documents = iter_pack_documents(pack_dir)
+        documents = iter_pack_documents(pack_path)
         if not documents:
             return None
-        resolved = str(pack_dir.resolve())
+        resolved = str(pack_path.resolve())
         stat_key = tuple(
             (doc.name, doc.stat().st_mtime_ns, doc.stat().st_size)
             for doc in documents
@@ -265,11 +258,11 @@ def pack_version(school_id: str | None = None) -> str | None:
         return None
 
     try:
-        pack_id = load_pack_config(pack_dir).pack_id
+        pack_id = load_pack_config(pack_path).pack_id
     except PackConfigError:
         # A pack without config can still be cited by content; its directory
         # name is the only honest identifier available.
-        pack_id = pack_dir.name
+        pack_id = pack_path.name
 
     cache_key = (resolved, pack_id, stat_key)
     cached = _VERSION_CACHE.get(cache_key)
@@ -292,6 +285,168 @@ def pack_version(school_id: str | None = None) -> str | None:
     version = f"sha256:{digest}"
     _VERSION_CACHE[cache_key] = version
     return version
+
+
+def pack_version(school_id: str | None = None) -> str | None:
+    """Version of the **loaded** pack for a school: ``sha256:<hex>`` or ``None``.
+
+    The digest is taken over a canonical manifest of the pack id and every
+    policy document's content hash.  It therefore changes when a clause is
+    edited, added or removed, and it is derived from the bytes on disk at this
+    process — never from a hardcoded release string (PLAN §4.5).  ``None``
+    means the school has no pack, so a citation cannot claim a version.
+    """
+    pack_dir = pack_dir_for_school(school_id)
+    return pack_version_for_dir(pack_dir) if pack_dir is not None else None
+
+
+# ---------------------------------------------------------------------------
+# Reviewed imports and the change log (Day 23)
+# ---------------------------------------------------------------------------
+
+PACK_CHANGELOG_FILENAME = "CHANGELOG.jsonl"
+
+
+def change_log_path(pack_dir: str | os.PathLike[str]) -> Path:
+    return Path(pack_dir) / PACK_CHANGELOG_FILENAME
+
+
+def read_change_log(pack_dir: str | os.PathLike[str]) -> list[dict[str, Any]]:
+    """Every reviewed pack change, oldest first; a corrupt line is an error."""
+    path = change_log_path(pack_dir)
+    if not path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise PackConfigError(
+                f"{path}:{number}: invalid change-log JSON ({exc})") from exc
+    return rows
+
+
+def _review_guard(actor: Any, review_note: Any, reviewed: bool) -> tuple[str, str]:
+    clean_actor = str(actor or "").strip()
+    clean_note = " ".join(str(review_note or "").split())
+    if not reviewed:
+        raise PackConfigError(
+            "A pack change requires an explicit reviewed=True acknowledgement.")
+    if not clean_actor:
+        raise PackConfigError("A pack change requires a named reviewer.")
+    if len(clean_note) < 10:
+        raise PackConfigError(
+            "A pack change requires a review note of at least 10 characters.")
+    return clean_actor, clean_note
+
+
+def _append_change(pack_dir: Path, entry: dict[str, Any]) -> dict[str, Any]:
+    path = change_log_path(pack_dir)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+    return entry
+
+
+def import_circular(pack_dir: str | os.PathLike[str],
+                    circular_path: str | os.PathLike[str], *,
+                    actor: str, review_note: str, reviewed: bool = False,
+                    clauses: Iterable[str] = ()) -> dict[str, Any]:
+    """Copy one reviewed circular into a pack and record the change.
+
+    This is the operator path, not a runtime web fetch: the caller supplies a
+    local markdown file that has already been reviewed.  The file must use the
+    pack clause format (``## N. Heading``), must be a basename, and cannot
+    overwrite an existing document.  The new pack version is computed from the
+    bytes on disk and written to ``CHANGELOG.jsonl`` with the reviewer and note.
+    """
+    clean_actor, clean_note = _review_guard(actor, review_note, reviewed)
+    pack_path = Path(pack_dir)
+    if not pack_path.is_dir():
+        raise PackConfigError(f"pack directory not found: {pack_path}")
+    source = Path(circular_path)
+    if not source.is_file():
+        raise PackConfigError(f"circular not found: {source}")
+    name = source.name
+    if Path(name).name != name or not name.endswith(".md"):
+        raise PackConfigError("circular must be a .md basename")
+    if name in PACK_DOC_FILENAMES:
+        raise PackConfigError(f"{name} is pack documentation, not policy")
+    text = source.read_text(encoding="utf-8")
+    if not re.search(r"^##\s+\d+\.", text, re.MULTILINE):
+        raise PackConfigError(
+            "circular has no '## N. Heading' clause; it cannot be cited")
+    target = pack_path / name
+    if target.exists():
+        raise PackConfigError(f"{name} already exists in the pack; review an update")
+
+    before = pack_version_for_dir(pack_path)
+    shutil.copyfile(source, target)
+    after = pack_version_for_dir(pack_path)
+    entry = _append_change(pack_path, {
+        "action": "import_circular",
+        "actor": clean_actor,
+        "review_note": clean_note,
+        "reviewed": True,
+        "document": name,
+        "clauses": [str(item) for item in clauses],
+        "pack_version_before": before,
+        "pack_version_after": after,
+        "at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"status": "IMPORTED", "version": after, "change": entry}
+
+
+def map_risk_to_document(pack_dir: str | os.PathLike[str], risk_type: str,
+                         document: str, clause_keyword: str, *,
+                         actor: str, review_note: str,
+                         reviewed: bool = False) -> dict[str, Any]:
+    """Re-point one existing risk at a reviewed document + clause keyword.
+
+    The risk type must already exist in the pack config; a new type would be an
+    invented route.  The YAML is rewritten by PyYAML, so the operator reviews
+    the diff (comments in ``pack.config.yml`` are not preserved).
+    """
+    clean_actor, clean_note = _review_guard(actor, review_note, reviewed)
+    pack_path = Path(pack_dir)
+    config_path = pack_path / PACK_CONFIG_FILENAME
+    cfg = load_pack_config(pack_path)
+    risk_map = dict(cfg.risk_policy_map)
+    if risk_type not in risk_map:
+        raise PackConfigError(f"unknown risk type: {risk_type}")
+    stem = Path(document).stem
+    if not (pack_path / f"{stem}.md").is_file():
+        raise PackConfigError(f"policy document not found: {stem}.md")
+    keyword = str(clause_keyword or "").strip()
+    if not keyword:
+        raise PackConfigError("a clause keyword is required")
+    risk_map[risk_type] = {"policy_file": stem, "clause_keyword": keyword}
+
+    try:
+        import yaml
+    except ImportError as exc:  # pragma: no cover
+        raise PackConfigError("PyYAML is required to edit pack.config.yml") from exc
+    data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    data["RISK_POLICY_MAP"] = risk_map
+    config_path.write_text(
+        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    entry = _append_change(pack_path, {
+        "action": "map_risk",
+        "actor": clean_actor,
+        "review_note": clean_note,
+        "reviewed": True,
+        "risk_type": risk_type,
+        "document": f"{stem}.md",
+        "clause_keyword": keyword,
+        "pack_version_before": pack_version_for_dir(pack_path),
+        "pack_version_after": pack_version_for_dir(pack_path),
+        "at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"status": "MAPPED", "version": entry["pack_version_after"],
+            "change": entry}
 
 
 # ---------------------------------------------------------------------------
