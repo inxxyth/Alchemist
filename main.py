@@ -70,6 +70,7 @@ from alan.connector_api import build_router as build_alan_connector_router
 from alan.whatsapp_api import build_router as build_alan_whatsapp_router
 from alan.teams_api import build_router as build_alan_teams_router
 from alan.host_api import build_router as build_alan_host_router
+from alan.memory_api import build_router as build_alan_memory_router
 from alan.voice_api import build_router as build_alan_voice_router
 from alan import teams as alan_teams
 from alan import whatsapp as alan_whatsapp
@@ -6186,6 +6187,9 @@ def _agent_services() -> AgentServices:
 # ALAN-1 Day 2 — the chat spine lives in alan/router.py, mounted here with one
 # line so main.py does not grow a second endpoint surface.
 app.include_router(build_alan_chat_router(_agent_services))
+# ALAN-1 Day 23 — the memory drawer: explicit, non-authoritative preferences.
+# Scoped by the authenticated person; the body cannot select a tenant or actor.
+app.include_router(build_alan_memory_router())
 # ALAN-1 Day 11 — school-owned template management, under /api/v1/plugin.
 app.include_router(build_alan_template_router())
 # ALAN-1 Day 12 — circular campaigns: dry-run preview and one-approval staging.

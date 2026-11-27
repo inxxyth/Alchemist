@@ -1,10 +1,15 @@
 """Retention sweep (Phase 6 / K.6) — delete only what is past its horizon.
 
-Sweeps only these three tables:
+Sweeps only these four tables:
 
     attendance_logs  (attendance_date)
     audit_log        (occurred_at)
     agent_runs       (started_at)
+    voice_sessions   (started_at)
+
+Voice transcripts are PII-scrubbed but still personal data; the consent record
+and the transcript share the same horizon. Clinic records and students are
+deliberately absent from the allowlist.
 
 Rows older than the configured horizon are deleted. **Students are never
 deleted** — not by this script, not under any retention rule. The sweep
@@ -53,6 +58,7 @@ ALLOWED_TABLES: dict[str, tuple[str, str]] = {
     "attendance_logs": ("attendance_date", "date"),
     "audit_log": ("occurred_at", "timestamptz"),
     "agent_runs": ("started_at", "timestamptz"),
+    "voice_sessions": ("started_at", "timestamptz"),
 }
 
 SAMPLE_LIMIT = 5
@@ -101,6 +107,8 @@ def _candidates(cur, table: str, column: str, kind: str, cutoff,
             id_col = "attendance_id"
         elif table == "agent_runs":
             id_col = "run_id"
+        elif table == "voice_sessions":
+            id_col = "voice_id"
         else:
             id_col = "id"
         if school_id:
@@ -121,7 +129,7 @@ def _candidates(cur, table: str, column: str, kind: str, cutoff,
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Delete attendance_logs / audit_log rows past the retention horizon. "
+        description="Delete attendance/audit/run/voice rows past the retention horizon. "
                     "Dry-run by default; --apply required to delete. Never touches students."
     )
     parser.add_argument("--apply", action="store_true",
@@ -163,11 +171,10 @@ def main() -> int:
             now = datetime.now(timezone.utc)
             for table, (column, kind) in ALLOWED_TABLES.items():
                 # A newer table may not exist in an older DB yet; skip, never fail.
-                if table == "agent_runs":
-                    cur.execute("SELECT to_regclass('public.agent_runs')")
-                    if cur.fetchone()[0] is None:
-                        print("\n[agent_runs] table not present; skipping")
-                        continue
+                cur.execute("SELECT to_regclass(%s)", (f"public.{table}",))
+                if cur.fetchone()[0] is None:
+                    print(f"\n[{table}] table not present; skipping")
+                    continue
                 cutoff = cutoff_for(kind, days, now=now)
                 count, sample = _candidates(
                     cur, table, column, kind, cutoff, school_id=school_id)
