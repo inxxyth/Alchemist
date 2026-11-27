@@ -2623,49 +2623,56 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                     "consent_policy_slug": consent_slug,
                 },
             )
-        # The curfew is a second hard gate for these payloads: only an explicit
-        # URGENT_COMPLIANCE priority passes the 20:00-07:00 GST window, and the
-        # bypass is audited. `force` is a retry override, not a curfew override.
-        window = curfew_guard.evaluate_curfew_window(
-            priority=str(payload.get("priority") or "ROUTINE"))
-        if not window.get("allowed_now"):
-            audit_log.record(
-                audit_log.EVENT_APPROVAL,
-                action=record["action"],
-                outcome="BLOCKED",
-                actor=actor,
-                school_id=action_school,
-                detail={"action_id": action_id, "decision": "approve",
-                        "reviewer": body.reviewer,
-                        "api_school_id": caller_school,
+    # Day 22: the curfew is a hard execution gate for every parent message that
+    # declares a priority, not only the WhatsApp path. `force` is a retry
+    # override, never a curfew override; only URGENT_COMPLIANCE may pass the
+    # 20:00-07:00 GST window, and that bypass is audited. Legacy rows with no
+    # priority keep their pre-existing behaviour.
+    if record["action"] in {
+        "SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST", "SEND_CAMPAIGN",
+    }:
+        priority = str(payload.get("priority") or "").strip().upper()
+        if priority:
+            window = curfew_guard.evaluate_curfew_window(priority=priority)
+            if not window.get("allowed_now"):
+                audit_log.record(
+                    audit_log.EVENT_APPROVAL,
+                    action=record["action"],
+                    outcome="BLOCKED",
+                    actor=actor,
+                    school_id=action_school,
+                    detail={"action_id": action_id, "decision": "approve",
+                            "reviewer": body.reviewer,
+                            "api_school_id": caller_school,
+                            "refusal_code": "CURFEW_ACTIVE",
+                            "release_at_utc": window.get("release_at_utc"),
+                            "force": bool(body.force)},
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "CURFEW_ACTIVE",
                         "refusal_code": "CURFEW_ACTIVE",
+                        "message": (
+                            "Routine parent message held until "
+                            f"{(window.get('release_at_gst') or '07:00')[:16]} GST."
+                        ),
                         "release_at_utc": window.get("release_at_utc"),
-                        "force": bool(body.force)},
-            )
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "CURFEW_ACTIVE",
-                    "refusal_code": "CURFEW_ACTIVE",
-                    "message": (
-                        "Routine parent WhatsApp held until "
-                        f"{(window.get('release_at_gst') or '07:00')[:16]} GST."
-                    ),
-                    "release_at_utc": window.get("release_at_utc"),
-                },
-            )
-        if window.get("bypassed_curfew"):
-            audit_log.record(
-                audit_log.EVENT_APPROVAL,
-                action=record["action"],
-                outcome="CURFEW_BYPASSED",
-                actor=actor,
-                school_id=action_school,
-                detail={"action_id": action_id,
-                        "priority": window.get("priority"),
-                        "reason": window.get("reason"),
-                        "local_time_gst": window.get("local_time_gst")},
-            )
+                    },
+                )
+            if window.get("bypassed_curfew"):
+                audit_log.record(
+                    audit_log.EVENT_APPROVAL,
+                    action=record["action"],
+                    outcome="CURFEW_BYPASSED",
+                    actor=actor,
+                    school_id=action_school,
+                    detail={"action_id": action_id,
+                            "priority": window.get("priority"),
+                            "reason": window.get("reason"),
+                            "local_time_gst": window.get("local_time_gst"),
+                            "force": bool(body.force)},
+                )
 
     # ALAN-1 Day 16: a Teams message is sent from the staging person's own
     # account.  If that account is missing or revoked the write cannot happen,
