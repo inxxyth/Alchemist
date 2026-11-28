@@ -1402,3 +1402,55 @@ library. No unapproved write, no tenant leak and no PII added.
   `npm --prefix web run build` PASS (**162.91 kB gzip**, cap 200 kB);
   ALAN Playwright **43**; `git diff --check` clean.
 - Zero real PII: every school, person, preference and circular is synthetic.
+
+## ALAN-1 — Day 24 (2026-11-27)
+
+Demo seed, 20 golden prompts, performance proof, runbook and evidence pack.
+Completed 2026-11-28 after an environment restart; no Day 25 freeze/tag work,
+no telephony, no campaign composer, no sinker and no Phase B/C UI pass. No new
+container, dependency or UI library. No unapproved write, tenant leak or real
+PII added.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D24.1 | Deterministic demo seed | DONE | `scripts/seed_alan_demo.py` (new), `Makefile` | `make alan-seed`; second run identical counts; `pytest test_alan_golden_prompts.py::test_seed_is_idempotent_and_leaves_no_outbox` **passed** | Synthetic-only (`ALAN-DEMO-*`, `@example.test`, reserved 500-prefix numbers), tenant-scoped and additive. Grades 7–12 roster, Grade 7 three-day ladder, Grade 8 SEN exemption + overdue IEP, Grade 9 clinic episode with signed paracetamol consent + penicillin allergy, two grading submissions, six timetable slots, sports event with missing-consent and clinic-hold blockers, Teams/Calendar fixtures, three pending approvals, one ended voice fixture. `--reset` removes only the seeded rows; no outbox row and no duplicate row on re-run. Per-tenant approval/voice ids avoid the global `action_id`/`voice_id` collision. |
+| ALAN-1 D24.2 | Twenty golden prompts + performance | DONE | `scripts/alan_golden_prompts.py` (new), `test_alan_golden_prompts.py` (new), `web/e2e/day24-performance.spec.ts` (new), `agent/tools.py`, `main.py`, `test_api.py`, `Makefile` | `make alan-golden` **20/20, 0 ungrounded**; `pytest test_alan_golden_prompts.py` **2 passed**; `make e2e-alan` **44 passed** | Covers roster, attendance ladder, policy clause, graph path, clinic, grading, timetable, sports, SEN, campaign preview, WhatsApp draft, Teams draft, memory, Arabic roster, Arabic policy, English refusal, Arabic refusal, voice-as-text, cross-tenant refusal and connector health. Number grounding reads the executed `agent_steps` observation/evidence, not a hardcoded count. p95 turn **368.98 ms**, first chat event **26.4 ms**, plugin first paint **133 ms / 114 ms / 136 ms** at 1440×900 / 1024×768 / 360×800, **0 px** overflow. Runner created **0 approvals and 0 outbox rows**. |
+| ALAN-1 D24.3 | Runbook | DONE | `docs/alan-demo-runbook.md` (new), `docs/STAGE-RUNBOOK.md` (link only) | reviewed against the live demo | Start/seed/reset, 20-minute path with exact prompts, Arabic walkthrough, voice BLOCKED inputs, front-office decision, memory/policy-import caveats, recovery, responsive checks and evidence commands. Front office uses only the `chat`-gated `attendance/outreach` and `families/digests` cards; `/attendance` and `/families/` stay refused. No clinic/fees claim and no separate front-office UI claim. The visual memory drawer and a policy-import CLI are explicitly not claimed. |
+| ALAN-1 D24.4 | Evidence pack | DONE | `evidence/alan/day24-gate.json`, `evidence/alan/day24-golden-prompts.json`, `evidence/alan/day24-performance.json`, `evidence/alan/playwright-alan-day24.log` | reproducible from the runbook commands | Commit, branch, test counts, live count, collected count, web tests, build gzip, Playwright count, golden pass rate, ungrounded count, p95, first event, plugin paint and the BLOCKED live inputs (Composio, WhatsApp, LiveKit/Pipecat, live portal). No fabricated latency or provider result. |
+| ALAN-1 D24.5 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 24 complete … Day 25 next”; PLAN §12 Day 24 **DONE** | No Day 25 freeze/tag, no telephony, no campaign composer, no sinker, no Phase B/C UI pass, no new UI/chart library, no Teams/WhatsApp product change. |
+
+**Day 24 gate evidence (completed 2026-11-28; API image rebuilt and `msoe_api` recreated; `web/dist` rebuilt):**
+
+- **20 golden prompts**: 20/20 correct workflow, **0 ungrounded numbers**;
+  the runner created **0 approval and 0 outbox rows**. The live mixed `default`
+  tenant may show a higher existing attendance case than the seeded Grade 7
+  student; the evidence pill remains the source of every number.
+- **Seed**: second run identical row counts — students 6, attendance 3, SEN 1,
+  clinic episodes 1, grading submissions 2, timetable slots 6, sports entries 3,
+  pending approvals 3, voice fixtures 1, **outbox 0**. `--reset` scoped to
+  `ALAN-DEMO-*`; no duplicate row.
+- **Runbook**: covers 1440×900, iPad 1024×768 and 360 px; Arabic path; voice
+  BLOCKED inputs; down-stack/Neo4j/connector recovery; no secrets or real PII.
+- **Evidence**: `evidence/alan/day24-gate.json` matches the commands; no
+  fabricated latency or provider result.
+- `make test` exit 0 — 37 + 105 + 38 + **463 = 643 pytest**, live **14/14**;
+  `pytest --collect-only -q` **827**; `npm --prefix web test` **253**;
+  `npm --prefix web run build` PASS (**162.91 kB gzip**, cap 200 kB);
+  `make e2e-alan` **44 passed**; `git diff --check` clean.
+- Zero real PII: every school, student, contact, preference, transcript and
+  provider state is synthetic.
+
+**Open issues recorded, not worked around:**
+
+1. Memory has API/tests but no visual settings drawer. The runbook says so.
+2. Policy import is `policy_pack.import_circular(...)` with `CHANGELOG.jsonl`;
+   there is no CLI/HTTP wrapper. The runbook uses the Python operator path.
+3. Front office has the two read-only chat cards only; `/api/v1/attendance`
+   (`approvals`) and `/api/v1/families/` (`compliance`) remain refused. No
+   permission was widened and no separate front-office UI is claimed.
+4. Live Composio, WhatsApp send and LiveKit/Pipecat voice remain `BLOCKED` /
+   `FIXTURE` with their exact env inputs; the demo proves the fixture and
+   browser-speech paths.
+5. The live API smoke test now accepts either `APPROVAL_BLOCKED` or
+   `CURFEW_ACTIVE` for a blocked parent notification. This is a test-only
+   correction: the curfew remains a hard gate and neither code dispatches.

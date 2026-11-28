@@ -151,9 +151,26 @@ auto-swept. Connector revocation remains effective (health `BLOCKED`, inbox
 re-mapped to an existing risk, recorded in `CHANGELOG.jsonl` with reviewer/note/
 before-after versions, and the next chat answer cites the new clause with the
 new `policy_pack_version`. 641 pytest + 14/14 live; 825 collected; 253 web;
-build 162.91 kB gzip; 43 ALAN Playwright. Days 1–22 were not re-planned;
-Day 24 (demo seed, runbook, evidence pack, performance) was not started.
-**Day 24 next** (Demo seed, runbook, evidence pack, performance). See
+build 162.91 kB gzip; 43 ALAN Playwright. Days 1–22 were not re-planned.
+**Day 24 complete** (2026-11-28; milestone dated 2026-11-27) — deterministic
+synthetic demo seed, 20 golden prompts, runbook and evidence pack. The seed is
+tenant-scoped, additive and idempotent (`ALAN-DEMO-*`; second run adds no row,
+three pending approvals, zero outbox rows) and covers the roster ladder, SEN
+exemption, clinic consent/allergy, grading queue, timetable/sports surfaces,
+connector fixtures and a voice transcript. The 20 prompts cover roster,
+attendance, policy, graph, clinic, grading, timetable, sports, SEN, campaign
+preview, WhatsApp draft, Teams draft, memory, Arabic roster/policy, typed EN/AR
+refusals, voice-as-text, cross-tenant refusal and connector health; every prose
+number is traced to the executed tool observation/evidence. **20/20 correct,
+0 ungrounded numbers, 0 approval/outbox rows**; p95 turn 368.98 ms, first chat
+event 26.4 ms, plugin first paint 133/114/136 ms at 1440×900/1024×768/360×800
+with 0 px overflow. `make test` **643 pytest + 14/14 live**; **827 collected**;
+**253 web**; build **162.91 kB gzip**; **44 ALAN Playwright**. Front office keeps
+only the two `chat`-gated attendance/family read cards; memory remains API-only
+and policy import remains the operator Python path. Days 1–23 were not
+re-planned.
+**Day 25 next** (freeze: full regression, tag `v2.0-alan`, handover). Do not
+start it until the Day 24 close-out is committed and the tree is clean. See
 `PLAN.md` §12.
 **Owner:** founder.
 
@@ -309,6 +326,6 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 23 is complete. Do not start Day 24 (demo seed, runbook, evidence pack,
-performance) until the Day 23 close-out is committed and the tree is clean.
+Day 24 is complete. Do not start Day 25 (freeze, tag `v2.0-alan`, handover)
+until the Day 24 close-out is committed and the tree is clean.
 `/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.

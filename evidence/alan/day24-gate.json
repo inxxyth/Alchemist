@@ -7,7 +7,8 @@
   "commits": {
     "seed": "4441278",
     "test": "9ab18f2",
-    "docs": "this commit"
+    "docs": "665cc16",
+    "closeout": "this commit"
   },
   "verification": {
     "make_test": {
