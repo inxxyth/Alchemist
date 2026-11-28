@@ -202,3 +202,20 @@ analytics `NEEDS_REVIEW 4 / PUBLISHED 1`.
 Evidence: `evidence/grading/grading-result.json`, `grading-exact-evidence.png`,
 `grading-queue.png`, `grading-essay-review.png`, `grading-scan-queue.png`,
 `grading-publish-staged.png`, `grading-analytics.png`.
+
+---
+
+## Alan Day 24 demo (synthetic seed + 20 golden prompts)
+
+The Alan-specific 20-minute path lives in
+[`docs/alan-demo-runbook.md`](alan-demo-runbook.md). It covers:
+
+```bash
+make demo-fast
+make alan-seed          # synthetic, idempotent, tenant-scoped
+make alan-golden        # 20 prompts -> evidence/alan/day24-golden-prompts.json
+make e2e-alan           # full ALAN browser set + first-paint proof
+```
+
+Use it for the plugin/chat/Arabic/voice beats. The four beats above remain the
+stage runbook for the Agent, refusal, approval and portal demonstrations.
