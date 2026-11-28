@@ -1,0 +1,103 @@
+{
+  "milestone": "ALAN-1",
+  "day": 25,
+  "date": "2026-11-28",
+  "branch": "alan-v1",
+  "tag": "v2.0-alan",
+  "pre_freeze_commit": "a351e30",
+  "tagged_commit": "HEAD after this freeze commit",
+  "status": "FROZEN",
+  "acceptance": {
+    "make_test_full": {
+      "exit": 0,
+      "pytest_passed": 643,
+      "pytest_groups": [
+        37,
+        105,
+        38,
+        463
+      ],
+      "live_api": "14/14",
+      "gibbon_writeback": "10/10",
+      "gibbon_sync": "5/5",
+      "stack_restored": "synthetic"
+    },
+    "pytest_collected": 827,
+    "alan_pytest": {
+      "exit": 0,
+      "passed": 463
+    },
+    "web_tests": 253,
+    "web_build_gzip_kb": 162.91,
+    "playwright": {
+      "alan": 44,
+      "clinic": 1,
+      "grading": 1,
+      "sinker": 1
+    },
+    "golden_prompts": {
+      "prompts": 20,
+      "passed": 20,
+      "failed": 0,
+      "ungrounded_numbers": 0,
+      "gate_pass": true,
+      "write_delta": {
+        "approvals": 0,
+        "outbox": 0
+      },
+      "p95_turn_ms": 241.56,
+      "first_chat_event_ms": 22.78
+    },
+    "connector_status": {
+      "exit": 0,
+      "default": "FIXTURE",
+      "live_configured": false,
+      "missing": "COMPOSIO_API_KEY / MSOE_COMPOSIO_MCP_URL"
+    },
+    "day24_evidence_frozen": true,
+    "git_diff_check": "clean"
+  },
+  "seed": {
+    "school_id": "default",
+    "synthetic": true,
+    "idempotent": true,
+    "outbox_rows": 0,
+    "pending_approvals": 3
+  },
+  "blocked_live_inputs": [
+    "COMPOSIO_API_KEY / MSOE_COMPOSIO_MCP_URL (Gmail, Calendar, Teams)",
+    "MSOE_WHATSAPP_TOKEN / MSOE_WHATSAPP_PHONE_NUMBER_ID (WhatsApp send)",
+    "MSOE_VOICE_LIVEKIT_URL / MSOE_VOICE_STT_MODEL / MSOE_VOICE_WAKE_MODEL / MSOE_VOICE_TTS_VOICE (live voice)",
+    "a real school/portal test tenant for a live sinker path"
+  ],
+  "open_issues": [
+    "memory has API/tests but no visual settings drawer",
+    "policy import is the operator Python path with CHANGELOG.jsonl; no CLI/HTTP wrapper",
+    "front office has only the two chat-gated attendance/family read cards; no clinic/fees and no separate front-office UI",
+    "live Composio, WhatsApp send and LiveKit/Pipecat voice remain fixture/BLOCKED",
+    "live smoke test accepts APPROVAL_BLOCKED or CURFEW_ACTIVE for a routine parent notification; curfew unchanged"
+  ],
+  "no_feature_after_freeze": true,
+  "pii_or_secrets": 0,
+  "commands": [
+    "make test-full",
+    "make e2e-clinic",
+    "make e2e-grading",
+    "make e2e-sinker",
+    "make e2e-alan",
+    "python3 -m pytest -q test_alan_*.py",
+    "python3 scripts/alan_connector_connect.py --status",
+    "npm --prefix web test",
+    "npm --prefix web run build",
+    "make alan-seed",
+    "python3 scripts/alan_golden_prompts.py --school-id default --out /tmp/opencode/day25/golden-final.json",
+    "git diff --check",
+    "git tag -a v2.0-alan"
+  ],
+  "evidence": {
+    "day24_gate": "evidence/alan/day24-gate.json",
+    "day25_freeze": "evidence/alan/day25-freeze.json",
+    "runbook": "docs/alan-demo-runbook.md",
+    "handover": "docs/alan-handover.md"
+  }
+}

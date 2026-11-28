@@ -1454,3 +1454,46 @@ PII added.
 5. The live API smoke test now accepts either `APPROVAL_BLOCKED` or
    `CURFEW_ACTIVE` for a blocked parent notification. This is a test-only
    correction: the curfew remains a hard gate and neither code dispatches.
+
+## ALAN-1 — Day 25 (2026-11-28)
+
+Freeze, full regression, tag `v2.0-alan`, handover. **No feature work after
+this tag.** No telephony, no campaign composer, no sinker product change, no
+Phase B/C UI pass, no new container, dependency or UI library. No unapproved
+write, tenant leak or real PII added.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| ALAN-1 D25.1 | Full regression | DONE | none (verification only) | `make test-full`; `python3 -m pytest -q test_alan_*.py`; `make e2e-clinic`; `make e2e-grading`; `make e2e-sinker`; `make e2e-alan`; `npm --prefix web test`; `npm --prefix web run build` | `make test-full` exit 0: 643 pytest + 14/14 live + 10/10 Gibbon writeback + 5/5 sync; stack restored synthetic. Alan pytest 463. Web 253; build 162.91 kB gzip; ALAN Playwright 44; clinic 1; grading 1; sinker 1. |
+| ALAN-1 D25.2 | Freeze demo check | DONE | `evidence/alan/day25-freeze.json` | `make alan-seed`; golden runner to `/tmp/opencode/day25/golden-final.json` | Seed idempotent, synthetic, tenant-scoped, 3 pending approvals, 0 outbox. Golden prompts 20/20, 0 ungrounded, 0 approval/outbox delta; p95 241.56 ms, first event 22.78 ms. Connector status FIXTURE with `COMPOSIO_API_KEY` / `MSOE_COMPOSIO_MCP_URL`. |
+| ALAN-1 D25.3 | Tag | DONE | tag `v2.0-alan` | `git tag -a v2.0-alan -m "Alan v2.0 freeze — all acceptance green"` | Annotated tag on the freeze commit. No force, no push. |
+| ALAN-1 D25.4 | Handover | DONE | `docs/alan-handover.md` (new) | reviewed against the freeze evidence | Ships list, invariants, run/verify commands, evidence map, blocked live inputs, open issues, freeze rule and where-to-look index. |
+| ALAN-1 D25.5 | Close-out | DONE | `IMPLEMENTATION-LEDGER.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | this section; README “Day 25 complete — frozen at v2.0-alan”; PLAN §12 Day 25 **DONE** | No feature after the tag. Tree clean. |
+
+**Day 25 gate evidence (2026-11-28):**
+
+- **All acceptance green**: `make test-full` **643 pytest + 14/14 live +
+  10/10 Gibbon writeback + 5/5 sync**; `pytest --collect-only -q` **827**;
+  `pytest test_alan_*.py` **463**; web **253**; build **162.91 kB gzip**
+  (cap 200 kB); ALAN Playwright **44**; clinic **1**; grading **1**;
+  sinker **1**.
+- **Golden prompts**: **20/20**, **0 ungrounded numbers**, **0 approval /
+  0 outbox** rows created by the runner; p95 **241.56 ms**, first chat event
+  **22.78 ms**.
+- **Seed**: synthetic, idempotent, tenant-scoped, 3 pending approvals,
+  **0 outbox**.
+- **Evidence**: `evidence/alan/day25-freeze.json` plus the frozen Day 24
+  evidence. No fabricated latency or provider result.
+- **Tag**: annotated `v2.0-alan` on the freeze commit; tree clean;
+  `git diff --check` clean.
+- **Blocked live inputs** (configuration, not code): `COMPOSIO_API_KEY` /
+  `MSOE_COMPOSIO_MCP_URL`; `MSOE_WHATSAPP_TOKEN` +
+  `MSOE_WHATSAPP_PHONE_NUMBER_ID`; `MSOE_VOICE_LIVEKIT_URL` +
+  `MSOE_VOICE_STT_MODEL` (+ `MSOE_VOICE_WAKE_MODEL`,
+  `MSOE_VOICE_TTS_VOICE`); a real school/portal test tenant.
+- **Open issues**: memory has no visual drawer; policy import has no CLI;
+  front office has only the two `chat`-gated read cards; live providers remain
+  fixture/BLOCKED; the live smoke test accepts `APPROVAL_BLOCKED` or
+  `CURFEW_ACTIVE` for a blocked routine parent notification (curfew unchanged).
+- Zero real PII: every school, student, contact, preference, transcript and
+  provider state is synthetic.

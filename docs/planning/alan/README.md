@@ -169,9 +169,16 @@ with 0 px overflow. `make test` **643 pytest + 14/14 live**; **827 collected**;
 only the two `chat`-gated attendance/family read cards; memory remains API-only
 and policy import remains the operator Python path. Days 1–23 were not
 re-planned.
-**Day 25 next** (freeze: full regression, tag `v2.0-alan`, handover). Do not
-start it until the Day 24 close-out is committed and the tree is clean. See
-`PLAN.md` §12.
+**Day 25 complete — frozen at `v2.0-alan`** (2026-11-28) — full regression,
+tag and handover. `make test-full` **643 pytest + 14/14 live + 10/10 Gibbon
+writeback + 5/5 sync**; `pytest --collect-only -q` **827**;
+`pytest test_alan_*.py` **463**; web **253**; build **162.91 kB gzip**;
+ALAN Playwright **44**; clinic **1**; grading **1**; sinker **1**. The final
+golden run was **20/20 with 0 ungrounded numbers and 0 approval/outbox delta**;
+p95 turn **241.56 ms**, first chat event **22.78 ms**. `docs/alan-handover.md`
+records the ships list, invariants, blocked live inputs, open issues and freeze
+rule. **No feature work after the tag**; only a security/data-loss/release
+blocker with a fresh review and QA pass. See `PLAN.md` §12.
 **Owner:** founder.
 
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
@@ -326,6 +333,8 @@ git status                 # must be clean
 git branch --show-current  # alan-v1
 ```
 
-Day 24 is complete. Do not start Day 25 (freeze, tag `v2.0-alan`, handover)
-until the Day 24 close-out is committed and the tree is clean.
-`/alan-kickoff` remains the historical Day 1 entry point; it is not re-run.
+Day 25 is complete. The tree is frozen at annotated tag `v2.0-alan`; do not add
+feature work after the tag. Only a security, data-loss or release-blocking
+defect may be fixed, with a fresh `alan-reviewer` and `alan-qa` pass and a new
+patch tag. `/alan-kickoff` remains the historical Day 1 entry point; it is not
+re-run.
