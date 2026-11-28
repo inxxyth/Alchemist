@@ -1,4 +1,6 @@
-"""AgentRun public surface (M3)."""
+"""AgentRun public surface (M3).
+
+Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY."""
 
 from .runtime import AgentRuntime, run_agent
 from .schema import AgentServices

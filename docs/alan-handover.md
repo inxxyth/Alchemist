@@ -1,5 +1,7 @@
 # Alan v2.0 — freeze and handover
 
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
 **Status:** FROZEN — `v2.0-alan`, branch `alan-v1`, 2026-11-28.
 **Milestone:** ALAN-1, Day 25.
 **Freeze rule:** no feature work after this tag. Only a security, data-loss or

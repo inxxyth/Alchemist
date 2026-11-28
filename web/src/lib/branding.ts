@@ -1,3 +1,5 @@
+// Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.
+
 export type Locale = "en" | "ar";
 
 // Defaults mirror the `branding:` block in client.manifest.yml; the VITE_*

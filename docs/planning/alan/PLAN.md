@@ -16,6 +16,7 @@ scope, and the 10-day sequence in §12 (replaced by the 25-day plan).
 It adds the sovereign-agent definition, Gmail/WhatsApp/Microsoft/Calendar/Drive
 connectors, push-to-talk + call-assist voice, and the revised Day 1/2/7 plan.
 Where this file and the addendum differ, the addendum wins.
+**Next program:** [`ALAN-BRAIN-V2.1.md`](ALAN-BRAIN-V2.1.md) — the LLM-first Alan Brain after the `v2.0-alan` engine freeze.
 **Companions:** `agent/`, `main.py`, `web/src/`. Additional local
 planning notes may exist under the founder's gitignored `scratch/`; they are
 not normative and must not be assumed present.

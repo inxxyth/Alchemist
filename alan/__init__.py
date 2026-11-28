@@ -1,5 +1,7 @@
 """Alan — the Alchemist school agent runtime and plugin persona.
 
+Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.
+
 Day 1 created the seams: schema, models, artifact rendering, connector and
 voice protocols, and the native-tool manifest.  Day 2 adds the chat spine, the
 evidence contract and the deterministic read-only concierge.  There is still no

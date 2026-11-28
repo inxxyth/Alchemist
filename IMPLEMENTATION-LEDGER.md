@@ -1523,3 +1523,32 @@ chart library; no feature surface added.
 - All 18 routes fit a **360 px** panel without page-level horizontal scroll.
 - Frozen Day 24 evidence was restored, not rewritten.
 - No real PII or secret added; no write, send, approve or submit control added.
+
+## ALAN-1 — Alan Brain v2.1 Phase 0 (2026-11-28)
+
+The intelligence reset after the `v2.0-alan` freeze. The tag remains frozen;
+this is the next program on `alan-v1`. No API, approval, tenancy, PII, evidence
+or offline contract was weakened.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN0.1 | Canonical v2.1 plan | DONE | `docs/planning/alan/ALAN-BRAIN-V2.1.md` (new), `README.md`, `docs/planning/alan/README.md`, `docs/planning/alan/PLAN.md` | reviewed | Vision, Brain/Senses/Hands/Memory/Conscience, evidence policy 2.0, autonomy boundary, 100+ benchmark, phases, non-goals. |
+| BRAIN0.2 | LLM on by default | DONE | `docker-compose.yml` | `/health` now reports `provider: openrouter`, `external_allowed: true` with a key; without a key it degrades to deterministic | `MSOE_LLM_EXTERNAL` defaults `on`. `make offline` remains the explicit deterministic profile; the deterministic path is still first-class. |
+| BRAIN0.3 | Manifesto propagation | DONE | `README.md`, `AGENTS.md`, `opencode/opencode.md`, `docs/architecture.md`, `docs/alan-handover.md`, `docs/planning/alan/README.md`, `alan/__init__.py`, `agent/__init__.py`, `agent/tools.py`, `alan/concierge.py`, `main.py`, `web/src/lib/branding.ts`, `Makefile` | `grep -R "CORE MAIN MOAT"` | The canonical line: **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.** |
+| BRAIN0.4 | 100+ scenario benchmark | DONE | `scripts/alan_agent_benchmark.py` (new), `test_alan_agent_benchmark.py` (new), `Makefile` | `make alan-benchmark` **412 scenarios, 14 categories, 0 duplicate ids**; `pytest test_alan_agent_benchmark.py` **4 passed** | Covers clinic, staffing/leave, attendance, policy, graph, grading, timetable, sports, SEN, comms, roster, teacher, brief and security; EN/AR; multi-step, ambiguity, missing data, cross-tenant, injection, curfew. Scorer requires the target evidence kind, not just any citation. |
+| BRAIN0.5 | Phase 0 baseline | DONE | `evidence/alan/brain-v2.1-phase0-baseline.json` | `make alan-benchmark-run` | **73/412 passed (17.7%)**; **267/408 answerable questions refused (65.4%)**. Clinic 0/63, staffing 0/21, grading 0/41, timetable 0/20, sports 0/20, SEN 0/20, comms 0/81; attendance 30/41, policy 20/22, graph 10/20. This is the measured gap, not a claim. |
+| BRAIN0.6 | Regression | DONE | `Makefile` | `make test` **647 pytest + 14/14 live**; web **255**; build **163.80 kB gzip** | The new benchmark tests are in the Alan pytest line. No frontend behaviour changed. |
+
+**Phase 0 gate evidence:**
+
+- LLM is the default (`external_allowed: true`); with no key the same process
+  reports the deterministic fallback honestly.
+- The manifesto line is in the primary docs, package docstrings, branding and
+  Makefile.
+- The benchmark is 412 scenarios, not 20; it records the real gap:
+  **65.4% of answerable questions refused** by the Day 2 concierge.
+- The two motivating failures are registered explicitly:
+  “How many students visited the clinic this week?” and
+  “How many teachers took leave next week?”.
+- No unapproved write, tenant leak, PII or secret added.
+- `v2.0-alan` remains at `b5709d8`; Phase 0 is post-freeze.

@@ -1,5 +1,7 @@
 # AGENTS.md — Alchemist / Alan
 
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
 This repository builds **Alchemist**, the school-operations engine, and **Alan**,
 its proactive agent/plugin. The canonical context is
 [`opencode/opencode.md`](opencode/opencode.md). **Read it in full before any

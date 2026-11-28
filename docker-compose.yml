@@ -109,11 +109,11 @@ services:
       #   Unset or unknown => /health reports degraded + residency_check.py
       #   fails loudly.  Proof of the residency claim (K.7).
       MSOE_DATA_REGION: ${MSOE_DATA_REGION:-uae-north}
-      # MSOE_LLM_EXTERNAL: "off" forces DeterministicLLM — no external
-      #   inference at all, provable via /health llm.external_allowed (K.4).
-      #   Q-HOST M4: the demo default is offline; set "on" to opt into live
-      #   inference explicitly.
-      MSOE_LLM_EXTERNAL: ${MSOE_LLM_EXTERNAL:-off}
+      # MSOE_LLM_EXTERNAL: "on" is the Alan Brain default. A live key enables
+      #   the LLM-first planner; without a key the same process degrades to the
+      #   deterministic planner and /health says so. Set "off" for the complete
+      #   offline profile (`make offline`), which remains first-class.
+      MSOE_LLM_EXTERNAL: ${MSOE_LLM_EXTERNAL:-on}
       # MSOE_RETENTION_DAYS: horizon for retention_sweep.py on
       #   attendance_logs / audit_log.  Students are never swept (K.6).
       MSOE_RETENTION_DAYS: ${MSOE_RETENTION_DAYS:-365}

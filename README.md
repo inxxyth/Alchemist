@@ -1,5 +1,9 @@
 # Alchemist
 
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
+**Next intelligence program:** [Alan Brain v2.1](docs/planning/alan/ALAN-BRAIN-V2.1.md) — LLM-first planning, tools, memory, school context and a 100+ scenario generality benchmark. The engine is built; the brain becomes the default.
+
 Alchemist is a school-operations layer that sits beside an existing SIS. It
 pulls a canonical roster into PostgreSQL, reasons over policy, and stages every
 external write as a human approval. The browser app can be embedded by the SIS

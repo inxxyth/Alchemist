@@ -1,5 +1,9 @@
 # Alan — planning home
 
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
+**Alan Brain v2.1 plan:** [`ALAN-BRAIN-V2.1.md`](ALAN-BRAIN-V2.1.md) — the post-`v2.0-alan` intelligence program: LLM-first planning, school context, full tool registry, subagents, memory and a 100+ scenario benchmark.
+
 **Status:** plan v2 — **25 working days**. Branch `alan-v1`.
 **Day 4 complete** (2026-11-15); evidence in
 `IMPLEMENTATION-LEDGER.md` (ALAN-1 Day 4).

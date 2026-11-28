@@ -1,5 +1,7 @@
 """MSOE Agentic Backend — FastAPI application.
 
+Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.
+
 Four institutional services with strict human-in-the-loop guardrails:
 
   1. POST /api/v1/audit/compliance            — Regulatory compliance & safeguarding

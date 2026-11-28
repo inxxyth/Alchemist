@@ -1,5 +1,7 @@
 # Alchemist / Alan — project context and operating instructions
 
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
 > **Read this file in full before any task.** It is the canonical context for
 > humans and agents working in this repository. `AGENTS.md`, `opencode/agent/*.md`
 > and `opencode/commands/*.md` all assume it has been read.

@@ -1,5 +1,9 @@
 """Deterministic concierge v1 (Day 2).
 
+Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.
+
+Legacy note: Alan Brain v2.1 replaces this four-intent concierge.
+
 The concierge answers a small, explicit set of school questions from the
 canonical tools — never from model memory:
 

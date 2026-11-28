@@ -1,0 +1,313 @@
+# Alan Brain v2.1 — the living school agent
+
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
+**Status:** post-`v2.0-alan` program on `alan-v1`.
+**Tag rule:** `v2.0-alan` remains frozen. This is the next generation.
+**Owner:** founder.
+**Companion:** `PLAN.md` (the 25-day engine build), `CONNECTORS-VOICE.md`,
+`docs/alan-quiet-desk.md` (the calm UI), `docs/security.md`.
+
+---
+
+## 1. Why this exists
+
+The 25-day build delivered the **body**: roster, attendance, clinic, grading,
+timetable, sports, SEN, policy pack, graph, approvals, outbox, connectors,
+voice, artifacts, audit and a calm UI.
+
+It did **not** deliver the **brain** as the default. The chat surface still uses
+the Day 2 concierge:
+
+- only roster, attendance, policy and graph are routed;
+- clinic, leave/coverage, grading, timetable, SEN, campaigns and comms are
+  refused with “No deterministic evidence route for this question on Day 2”;
+- the LLM planner is optional and the container defaults
+  `MSOE_LLM_EXTERNAL=off`;
+- even with the LLM on, chat injects `ReadOnlyPlanner.from_route`, so the chat
+  never reaches the LLM planner;
+- there are only 19 tools; there is no “clinic visitors this week” or “teachers
+  on leave next week” aggregate tool.
+
+The data exists. The refusal is architectural, not evidentiary.
+
+**Alan Brain v2.1 makes the intelligence layer the default and the product.**
+
+---
+
+## 2. The one-line product promise
+
+> Alan is an LLM-first school agent with a live model of the school, a plan,
+> tools, memory and judgment. Every fact is grounded in the school database and
+> the loaded UAE policy pack. Every external action is approved by a human.
+
+Deterministic mode becomes:
+
+- the offline path (`MSOE_LLM_EXTERNAL=off`);
+- the test harness;
+- the fallback when the model is unavailable.
+
+It is not the product.
+
+---
+
+## 3. Principles
+
+1. **LLM-first, not router-first.** Free-form goals are understood by the
+   model, not a keyword whitelist.
+2. **Grounded, not paralysed.** Direct → derived → partial → needs input → not
+   permitted → no evidence. Refusal is the last resort.
+3. **Plan visibly.** The user sees the plan, progress, tools and result.
+4. **Act through tools.** The model chooses and chains typed tools; it never
+   writes raw SQL or invents a service.
+5. **Remember.** Thread, school, user and task memory; continuity across turns.
+6. **Know the rhythm.** Term, week, timetable, exams, holidays, curfew,
+   deadlines, staffing and open cases are part of the context.
+7. **Organise work.** Alan can create its own plans, drafts, tasks and
+   artifacts; school-record writes and external sends remain approval-gated.
+8. **Multilingual by construction.** English and Arabic are first-class; RTL
+   and voice are not afterthoughts.
+9. **No unapproved write.** Read, plan, draft, render and propose autonomously;
+   a named human approves external actions.
+10. **Offline is still complete.** `MSOE_LLM_EXTERNAL=off` remains a full,
+    deterministic path.
+
+---
+
+## 4. Architecture
+
+```text
+Chat / plugin / voice / proactive worker
+        │
+        ▼
+  Alan Concierge  (LLM-first router)
+        │
+        ├─ SchoolContext   (term, week, risks, clinic, grading, staffing, approvals)
+        ├─ Thread + school + user + task memory
+        ├─ Plan / Replan / Clarify
+        │
+        ├─ DataAnalyst        roster, attendance, fees, ROI
+        ├─ Compliance/SEN     risk, policy, SEN, PASS
+        ├─ Clinic             episodes, patterns, medication, follow-ups
+        ├─ Grading            queue, submissions, rubric gaps, analytics
+        ├─ Timetable          read, repair, exam proposal
+        ├─ Sports             houses, categories, team sheets
+        ├─ Comms              family inbox, WhatsApp, Teams, campaigns
+        ├─ Artifacts          DOCX/XLSX/PPTX/PDF
+        ├─ Portal             prepare/readback/stage
+        └─ TeacherStudio      lessons, rubrics, worksheets
+                │
+                ▼
+        Typed tool registry  (read | propose only)
+                │
+                ▼
+   PostgreSQL + policy pack + graph + connectors
+                │
+                ▼
+   Evidence-bound synthesis / artifact / approval card
+```
+
+### 4.1 Brain
+
+- `LLMPlanner` becomes the default planner.
+- Tool-calling loop, not a single JSON plan.
+- 10–20 bounded steps, tool budgets, deadline, cancellation.
+- Plan → act → observe → verify → revise → synthesize.
+- Clarify rather than refuse when the goal is ambiguous.
+- Self-correct on tool failure or contradictory evidence.
+- Stream plan/progress to the UI.
+
+### 4.2 Senses — `SchoolContext`
+
+Every turn gets a compact, permission-scoped context:
+
+- date/time GST, school day, term, exam window, holiday, curfew;
+- roster counts and scope;
+- attendance trends and open ladders;
+- clinic patterns and open episodes;
+- grading backlog and moderation state;
+- timetable, staffing, leave and cover;
+- SEN reviews and overdue evidence;
+- pending approvals, recent events, connector health;
+- the user’s role, language and recent work.
+
+Detail is fetched by tools; the context is the map, not the whole database.
+
+### 4.3 Hands — tool registry
+
+Expand from 19 to the full service surface. Every tool has:
+
+- name, description, JSON schema;
+- `effect: read | propose`;
+- required permission;
+- tenant scope from the session;
+- evidence contract: `source`, `as_of`, `query_hash`, `row_count`;
+- no raw SQL, no arbitrary HTTP, no shell.
+
+Minimum new tools:
+
+- `clinic.visits.summary` — distinct students and visits by window/grade/day
+- `clinic.patterns.summary` — repeat visits, outbreak, incomplete episodes
+- `staff.leave.summary` — leave requests by window/status/role
+- `timetable.coverage.summary` — uncovered periods for a day/week
+- `attendance.summary` — effective days by grade/class/day
+- `grading.queue.summary` — queue by status/assessment
+- `sen.review.summary` — overdue reviews and missing evidence
+- `comms.activity.summary` — inbox, WhatsApp, Teams activity
+- `campaigns.preview` — cohort, routing, languages, skips
+- `artifacts.list` / `artifacts.describe`
+- `approvals.list` / `approvals.detail`
+- `audit.recent`
+- `worklog.summary` / `roi.summary`
+- `memory.get` / `memory.set` / `memory.delete`
+
+### 4.4 Memory
+
+- **Thread:** rolling summary + recent messages.
+- **School:** recurring issues, decisions, preferences, open work.
+- **User:** explicit preferences (`language`, `tone`, `format`, `voice_locale`).
+- **Task:** plans, drafts, approvals, follow-ups.
+- No PII beyond the minimum; scrub before egress; tenant-scoped.
+
+### 4.5 Conscience — evidence policy 2.0
+
+| Outcome | Behaviour |
+|---|---|
+| **Direct** | A row/clause/path supports the claim. Cite it. |
+| **Derived** | Compute from rows; show the basis and window. |
+| **Partial** | Answer what is supported; name the gap; offer the next step. |
+| **Needs input** | Ask one clarifying question. |
+| **Not permitted** | Explain role/tenant boundary. |
+| **No evidence** | Only when no admissible source exists. |
+
+Rules:
+
+- No invented student, count, date, clause, graph path or policy.
+- Every number binds to a tool result.
+- The model may reason, infer, prioritise and explain; it may not fabricate
+  school facts.
+- The graph proves `Student → RiskFlag → Standard → Policy`; counts and dates
+  come from the actual rows.
+- Policy claims carry `clause_id`, source file and `policy_pack_version`.
+
+### 4.6 Autonomy boundary
+
+| Layer | Autonomy |
+|---|---|
+| Alan workspace: plans, drafts, task lists, notes, artifacts | Autonomous |
+| School system of record: attendance, clinic, grades, SEN, roster | Read freely; writes approval-gated |
+| External world: email, WhatsApp, Teams, portal | Draft only; send/submit approval-gated |
+
+This gives Alan room to think and organise without breaking the promise.
+
+---
+
+## 5. The experience
+
+A ChatGPT/Claude-style agent workspace:
+
+- one thread, many turns;
+- plan card and live progress;
+- tool and subagent activity;
+- clarifying questions as choices;
+- inline artifacts;
+- approval cards;
+- work summary: what Alan did, what it did not do, what is waiting;
+- follow-ups and memory;
+- interrupt, redirect, cancel;
+- Simple/Expert: Simple shows plan and result; Expert shows the tool trace and
+  evidence.
+
+Example goals:
+
+- “Why is Grade 9 attendance slipping, and what should we do?”
+- “A teacher is out tomorrow — sort the day.”
+- “The clinic is seeing a lot of flu-like visits.”
+- “Prepare the SEN inspection pack for next week.”
+- “Plan the last two weeks of term.”
+- “Draft the Grade 7 circular in Arabic and English and show me who gets it.”
+- “How many students visited the clinic this week?”
+- “How many teachers took leave next week?”
+
+The last two are the first intelligence tests, not the scope.
+
+---
+
+## 6. Proactivity
+
+- Morning brief: what needs you, what changed, what is at risk.
+- Attendance scan → cases → drafts → approvals.
+- Clinic pattern scan → outbreak/repeat-visit briefs.
+- Grading backlog → moderation brief.
+- Event briefs: SIS failure, clinic outbreak, attendance spike, connector down.
+- Task proposals: staff coordination, cover, meetings, parent comms.
+- End-of-day wrap: what was done, what is waiting.
+- Everything external remains approval-gated.
+
+---
+
+## 7. Benchmark
+
+100+ scenarios across:
+
+- clinic, attendance, grading, SEN, timetable, sports, comms, campaigns, portal;
+- multi-step goals;
+- ambiguous goals;
+- missing data / partial evidence;
+- Arabic and RTL;
+- voice;
+- cross-tenant and prompt injection;
+- approval and curfew;
+- tool-selection correctness;
+- plan quality and clarification quality.
+
+Targets:
+
+- task completion **≥ 90%**;
+- answerable-query refusal rate **≤ 2%**;
+- **0 ungrounded numbers**;
+- correct tool selection **≥ 95%**;
+- **0 unapproved writes**;
+- p95 turn and cost budgets;
+- deterministic offline suite green.
+
+---
+
+## 8. Phases
+
+| Phase | Work | Gate |
+|---|---|---|
+| **0. Reset** | LLM on by default; manifesto line across the codebase; benchmark harness; baseline | Live provider visible; 100+ scenarios registered; offline path green |
+| **1. Brain** | LLM router, planner loop, clarify/partial evidence, streaming | 30 multi-step scenarios pass |
+| **2. Senses + tools** | `SchoolContext`, memory, full tool registry, retrieval | Tool parity; 50 scenarios |
+| **3. Subagents + workspace** | Concierge, specialists, parallel dispatch, task/workspace | 70 scenarios; no unapproved writes |
+| **4. Agent UI** | Plan/progress, subagents, artifacts, approvals, follow-ups | UI e2e; Simple/Expert |
+| **5. Proactivity** | Scheduled scans, briefs, task proposals | 90 scenarios |
+| **6. Hardening** | 100+ benchmark, cost/latency, injection/PII/tenant, docs | All gates |
+
+---
+
+## 9. Non-goals
+
+- No autonomous external sends or unapproved writes.
+- No raw SQL or arbitrary tool execution from the model.
+- No generic chatbot that ignores the school database or policy pack.
+- No new UI/chart library.
+- No telephony, campaign composer or sinker feature drift in this program.
+- No movement of the frozen `v2.0-alan` tag.
+
+---
+
+## 10. Phase 0 checklist
+
+- [x] Canonical plan written.
+- [x] `MSOE_LLM_EXTERNAL` defaults on (`docker-compose.yml`); `make offline`
+      remains the explicit deterministic profile.
+- [x] Manifesto line in README, AGENTS, opencode, architecture, handover,
+      planning README, package docstrings, branding and Makefile.
+- [x] 100+ scenario benchmark harness registered: **412 scenarios**, 14
+      categories, 6 roles, EN/AR, multi-step and edge cases.
+- [x] Baseline recorded: **73/412 passed (17.7%)**, **65.4% of answerable
+      questions refused**. This is the gap Alan Brain v2.1 closes.
+- [x] `make test` **647 pytest + 14/14 live**; web **255**; build **163.80 kB
+      gzip**; `git diff --check` clean.

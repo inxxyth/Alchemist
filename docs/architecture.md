@@ -1,5 +1,7 @@
 # Architecture
 
+> **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
+
 ## Deployment shape
 
 ```text

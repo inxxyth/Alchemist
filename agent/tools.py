@@ -1,5 +1,7 @@
 """Tool catalogue for the AgentRun loop (M3).
 
+Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.
+
 Every handler is a **read** or a **propose**. No handler mutates school data,
 calls ``action_outbox.start``, or writes the filesystem evidence store. The
 two propose tools only insert a ``PENDING_HUMAN_APPROVAL`` row through the
