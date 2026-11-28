@@ -180,6 +180,18 @@ def _risk_rows(ctx: ToolContext, grade_level: Optional[int],
     return _pg_rows(ctx, sql, tuple(params))
 
 
+def _student_ref(value: Any) -> Any:
+    """Keep a numeric student id numeric; keep a SIS-native id as its string.
+
+    Neo4j may store either.  Coercing a synthetic id such as ``SEED-0048`` to
+    ``int`` raised ValueError and turned a valid evidence path into a refusal.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _graph_rows(ctx: ToolContext, grades: list[int], risk_type: str,
                 limit: int) -> list[dict[str, Any]]:
     graph = getattr(ctx.services, "graph", None)
@@ -455,7 +467,14 @@ def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     evidence: list[dict[str, Any]] = []
     clauses: dict[str, dict[str, Any]] = {}
     for r in rows:
-        student_id = int(r["student_id"])
+        # Neo4j stores the SIS-native student id, which may be a string
+        # ("SEED-0048") on a synthetic roster.  The path must show that id,
+        # not crash or invent a numeric one.
+        raw_student_id = r["student_id"]
+        try:
+            student_id: Any = int(raw_student_id)
+        except (TypeError, ValueError):
+            student_id = str(raw_student_id)
         clause_number = str(r["clause_number"])
         path = [
             f"Student:{student_id}",
@@ -495,8 +514,10 @@ def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                 if r.get(extra):
                     clauses[key][extra] = r[extra]
             evidence.append(clauses[key])
+    # Do not spell the hop count as a number word ("four-hop"): the narrator's
+    # number validator correctly refuses a number it cannot trace to evidence.
     summary = (
-        f"Verified {len(rows)} four-hop evidence path(s) for {risk_type}: "
+        f"Verified {len(rows)} evidence path(s) for {risk_type}: "
         "Student → RiskFlag → Standard → Policy."
     )
     return ToolResult(
@@ -506,7 +527,7 @@ def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "grades": sorted({int(r["grade_level"]) for r in rows}),
             "path_count": len(rows),
             "clauses": [c["clause_id"] for c in clauses.values()],
-            "top_student_id": int(rows[0]["student_id"]),
+            "top_student_id": _student_ref(rows[0]["student_id"]),
             "path_template": "Student → RiskFlag → Standard → Policy",
             "summary": summary,
         },
@@ -626,6 +647,7 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "top_student_id": top["student_id"],
             "top_effective_days": top["effective_days"],
             "top_double_counted": top["double_counted_dates"],
+            "top_double_counted_count": len(top["double_counted_dates"]),
             "top_stage": top["stage"],
             "top_absence_date": top["last_absence_date"],
             "by_stage": {

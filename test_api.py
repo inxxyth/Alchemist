@@ -134,7 +134,8 @@ def call(method: str, path: str, payload: dict | None = None):
 
 
 def check(name: str, status: int, dt: float, body: dict,
-          expect_status: int = 200, must_contain: list[str] | None = None) -> bool:
+          expect_status: int = 200, must_contain: list[str] | None = None,
+          must_contain_any: list[str] | None = None) -> bool:
     ok = status == expect_status
     detail = f"HTTP {status}"
     if must_contain:
@@ -143,6 +144,11 @@ def check(name: str, status: int, dt: float, body: dict,
         if missing:
             ok = False
             detail += f" missing={missing}"
+    if must_contain_any:
+        blob = json.dumps(body, default=str)
+        if not any(k in blob for k in must_contain_any):
+            ok = False
+            detail += f" missing_any={must_contain_any}"
     RESULTS.append((name, ok, dt, detail))
     mark = "PASS" if ok else "FAIL"
     print(f"[{mark}] {name:<55} {detail}  ({dt:.2f}s)")
@@ -268,8 +274,12 @@ def main() -> int:
         s, dt, b = call("POST", f"/api/v1/approvals/{blocked_id}/execute", {
             "decision": "approve", "reviewer": "principal",
         })
+        # A blocked parent notification can be refused by readiness
+        # (APPROVAL_BLOCKED) or by the 20:00-07:00 GST curfew
+        # (CURFEW_ACTIVE). Both are typed 409 refusals and neither dispatches.
         check("POST /api/v1/approvals/{id}/execute (blocked)", s, dt, b,
-              expect_status=409, must_contain=["APPROVAL_BLOCKED"])
+              expect_status=409,
+              must_contain_any=["APPROVAL_BLOCKED", "CURFEW_ACTIVE"])
         s, dt, b = call("GET", f"/api/v1/approvals/{blocked_id}")
         check("blocked approval stays pending", s, dt, b,
               expect_status=200, must_contain=["PENDING_HUMAN_APPROVAL"])

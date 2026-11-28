@@ -1,6 +1,8 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed evidence first-run opencode-sync opencode-check opencode-verify
+.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-alan e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed alan-seed alan-golden evidence first-run opencode-sync opencode-check opencode-verify
 
 COMPOSE ?= podman compose
+SCHOOL_ID ?= default
+MSOE_API_KEY ?= demo-api-key-2026
 
 build:
 	podman build -t msoe-api:latest .
@@ -81,7 +83,7 @@ test:
 	python3 -m pytest -q test_dom_sinker.py test_policy_pack.py test_rubric_engine.py
 	python3 -m pytest -q test_agent_policy.py test_agent_tools.py test_agent_run.py test_graph_fallback.py test_offline_mode.py test_clinic.py test_grading_engine.py
 	python3 -m pytest -q test_attendance_comms.py test_attendance_api.py
-	python3 -m pytest -q test_alan_schema.py test_alan_artifacts.py test_alan_templates.py test_alan_tool_manifest.py test_alan_connectors.py test_alan_composio.py test_alan_voice.py test_alan_evidence.py test_alan_blocks.py test_alan_chat.py test_alan_approvals.py test_alan_brief.py test_alan_welfare.py test_alan_data_health.py test_alan_family_shield.py test_alan_grading_moderation.py test_alan_portal_cosign.py test_alan_timetable.py test_alan_sports.py test_alan_sen_binder.py test_alan_teacher_studio.py test_alan_artifact_viewer.py test_alan_templates_api.py test_alan_campaigns.py test_alan_arabic.py test_alan_connectors_api.py test_alan_whatsapp.py test_alan_teams.py test_alan_host.py test_alan_voice_api.py test_alan_adversarial.py test_alan_memory.py test_alan_day23.py test_alan_policy_pack.py
+	python3 -m pytest -q test_alan_schema.py test_alan_artifacts.py test_alan_templates.py test_alan_tool_manifest.py test_alan_connectors.py test_alan_composio.py test_alan_voice.py test_alan_evidence.py test_alan_blocks.py test_alan_chat.py test_alan_approvals.py test_alan_brief.py test_alan_welfare.py test_alan_data_health.py test_alan_family_shield.py test_alan_grading_moderation.py test_alan_portal_cosign.py test_alan_timetable.py test_alan_sports.py test_alan_sen_binder.py test_alan_teacher_studio.py test_alan_artifact_viewer.py test_alan_templates_api.py test_alan_campaigns.py test_alan_arabic.py test_alan_connectors_api.py test_alan_whatsapp.py test_alan_teams.py test_alan_host.py test_alan_voice_api.py test_alan_adversarial.py test_alan_memory.py test_alan_day23.py test_alan_policy_pack.py test_alan_golden_prompts.py
 	podman exec -e BASE=http://127.0.0.1:8000 msoe_api python -u test_api.py
 
 # Attendance outreach: scanner + approval-gated staging + batch execution.
@@ -122,6 +124,26 @@ e2e:
 e2e-agent:
 	mkdir -p evidence/g6
 	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/agent-demo.spec.ts 2>&1 | tee ../evidence/g6/playwright-agent.log'
+
+# ALAN-1 Day 24 — the full ALAN browser set (plugin, chat, approvals,
+# artifact viewer, templates, RTL/Arabic, connectors, WhatsApp, Teams, host,
+# voice) plus the Day 24 first-paint proof.
+e2e-alan:
+	mkdir -p evidence/alan
+	bash -c 'set -Eeuo pipefail; cd web && timeout 1200 npx playwright test \
+	  e2e/plugin.spec.ts e2e/chat.spec.ts e2e/approvals.spec.ts \
+	  e2e/artifact-viewer.spec.ts e2e/templates.spec.ts e2e/rtl-arabic.spec.ts \
+	  e2e/connectors.spec.ts e2e/whatsapp.spec.ts e2e/teams.spec.ts \
+	  e2e/host.spec.ts e2e/voice.spec.ts e2e/day24-performance.spec.ts \
+	  2>&1 | tee ../evidence/alan/playwright-alan-day24.log'
+
+# ALAN-1 Day 24 — deterministic synthetic demo seed and 20 golden prompts.
+alan-seed:
+	python3 scripts/seed_alan_demo.py --school-id $(SCHOOL_ID) --reset
+
+alan-golden:
+	python3 scripts/alan_golden_prompts.py --school-id $(SCHOOL_ID) \
+	  --api-key $(MSOE_API_KEY)
 
 # M7 split-screen sinker E2E (synthetic stage, offline): a real portal
 # goal stages an approval, the mock form fills field by field, save stays

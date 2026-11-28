@@ -1090,14 +1090,23 @@ def neo4j_student_risk_paths(school_id: str = "default", limit: int = 100) -> li
 def neo4j_query_paths_for_exec(grades: list[int], risk_type: str,
                                school_id: str = "default",
                                limit: int = 25) -> list[dict[str, Any]]:
-    """Graded four-hop paths, from Neo4j or the Python/SQL fallback."""
+    """Graded four-hop paths, from Neo4j or the Python/SQL fallback.
+
+    An empty Neo4j result is not an outage: a newly seeded tenant or a school
+    whose graph has not been built yet has no nodes.  Falling through to the
+    SQL-derived graph keeps the evidence shape identical instead of turning a
+    real risk into ``NO_EVIDENCE``.
+    """
     mode = graph_fallback.configured_backend()
     if mode != "python":
         try:
             rows = _neo4j_query_paths_for_exec(
                 grades, risk_type, school_id=school_id, limit=limit)
-            _mark_graph_backend("neo4j", "connected")
-            return rows
+            if rows:
+                _mark_graph_backend("neo4j", "connected")
+                return rows
+            _mark_graph_backend("python", "empty",
+                                "no Neo4j rows for this tenant")
         except Exception as exc:
             _mark_graph_backend("python", "unavailable", type(exc).__name__)
             if mode == "neo4j":
