@@ -331,3 +331,26 @@ The first intelligence slice is live:
 Still ahead in Phase 1: full LLM router, partial/clarify evidence, streaming
 plan/progress, expanded tool registry, subagents, and the 412-scenario
 benchmark re-run.
+
+---
+
+## 12. Development provider: OpenCode Go / Beam Free
+
+For the development phase, Alan can run on OpenCode Go's OpenAI-compatible
+endpoint instead of OpenRouter:
+
+```text
+MSOE_LLM_PROVIDER=opencode-go
+OPENCODE_GO_BASE_URL=https://opencode.ai/inference/go/openai/v1
+OPENCODE_GO_MODEL=beam-free
+OPENCODE_GO_API_KEY=...        # from the OpenCode Console; never committed
+```
+
+- `OPENCODE_API_KEY` is accepted as a fallback env name.
+- OpenRouter remains the default provider when `MSOE_LLM_PROVIDER` is unset.
+- The same `LLMClient` speaks both APIs, so no service code changes.
+- With no key, the client reports `configured_provider: opencode-go` and
+  degrades to the deterministic planner; it never pretends to be live.
+- The model is replaceable: Beam Free for development, a stronger model for
+  production once credit is arranged.
+- `MSOE_LLM_EXTERNAL=off` still wins over every key.

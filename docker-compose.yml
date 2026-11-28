@@ -64,6 +64,13 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3.5-lightning:free}
       OPENROUTER_FALLBACK_MODEL: ${OPENROUTER_FALLBACK_MODEL:-nvidia/nemotron-3.5-super-vl:free}
+      # Alan Brain provider switch. OpenRouter remains the default; OpenCode Go
+      # (Beam Free) is the development profile. Both use the same OpenAI-
+      # compatible client. No key is ever written into this file.
+      MSOE_LLM_PROVIDER: ${MSOE_LLM_PROVIDER:-openrouter}
+      OPENCODE_GO_API_KEY: ${OPENCODE_GO_API_KEY:-}
+      OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
+      OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-beam-free}
       # Free reasoning models need headroom for hidden reasoning + answer.
       OPENROUTER_MAX_TOKENS: ${OPENROUTER_MAX_TOKENS:-4096}
       OPENROUTER_TIMEOUT_S: ${OPENROUTER_TIMEOUT_S:-60}

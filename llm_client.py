@@ -49,6 +49,63 @@ FALLBACK_MODEL = os.environ.get(
     "nvidia/nemotron-3.5-super-vl",
 )
 
+# --- provider selection (Alan Brain v2.1) ---------------------------------
+# OpenRouter remains the default. Development can switch to OpenCode Go with
+# MSOE_LLM_PROVIDER=opencode-go and an OPENCODE_GO_API_KEY. Both speak the
+# OpenAI-compatible /chat/completions contract, so the client stays small.
+LLM_PROVIDER_ENV = "MSOE_LLM_PROVIDER"
+OPENCODE_GO_BASE_URL_ENV = "OPENCODE_GO_BASE_URL"
+OPENCODE_GO_API_KEY_ENV = "OPENCODE_GO_API_KEY"
+OPENCODE_API_KEY_ENV = "OPENCODE_API_KEY"
+OPENCODE_GO_MODEL_ENV = "OPENCODE_GO_MODEL"
+OPENCODE_GO_BASE_URL = os.environ.get(
+    OPENCODE_GO_BASE_URL_ENV,
+    "https://opencode.ai/inference/go/openai/v1",
+)
+OPENCODE_GO_DEFAULT_MODEL = os.environ.get(OPENCODE_GO_MODEL_ENV, "beam-free")
+# Beam Free is free for development; the provider still reports a zero price.
+OPENCODE_GO_FALLBACK_MODEL = os.environ.get(
+    "OPENCODE_GO_FALLBACK_MODEL", "beam-free"
+)
+
+
+def selected_provider() -> str:
+    raw = os.environ.get(LLM_PROVIDER_ENV, "openrouter").strip().lower()
+    return "opencode-go" if raw in {"opencode-go", "opencode", "go"} else "openrouter"
+
+
+def provider_config(provider: Optional[str] = None) -> dict[str, Any]:
+    """Non-secret provider configuration. Env is read at call time."""
+    name = (provider or selected_provider()).strip().lower()
+    if name == "opencode-go":
+        return {
+            "provider": "opencode-go",
+            "base_url": os.environ.get(OPENCODE_GO_BASE_URL_ENV,
+                                       OPENCODE_GO_BASE_URL).rstrip("/"),
+            "api_key_env": OPENCODE_GO_API_KEY_ENV,
+            "fallback_api_key_env": OPENCODE_API_KEY_ENV,
+            "model": os.environ.get(OPENCODE_GO_MODEL_ENV,
+                                    OPENCODE_GO_DEFAULT_MODEL),
+            "fallback_model": OPENCODE_GO_FALLBACK_MODEL,
+            "task_models": {
+                TASK_FAST_JSON: os.environ.get(OPENCODE_GO_MODEL_ENV,
+                                               OPENCODE_GO_DEFAULT_MODEL),
+                TASK_VISION_SANITY: os.environ.get(OPENCODE_GO_MODEL_ENV,
+                                                   OPENCODE_GO_DEFAULT_MODEL),
+                TASK_POLICY_SYNTHESIS: os.environ.get(OPENCODE_GO_MODEL_ENV,
+                                                     OPENCODE_GO_DEFAULT_MODEL),
+            },
+        }
+    return {
+        "provider": "openrouter",
+        "base_url": OPENROUTER_BASE_URL.rstrip("/"),
+        "api_key_env": OPENROUTER_API_KEY_ENV,
+        "fallback_api_key_env": "",
+        "model": DEFAULT_MODEL,
+        "fallback_model": FALLBACK_MODEL,
+        "task_models": dict(_TASK_MODEL_MAP),
+    }
+
 # ---------------------------------------------------------------------------
 # Workload-tiered model routing (Epic 0 / Gap: single-model client)
 # ---------------------------------------------------------------------------
@@ -518,15 +575,26 @@ class LLMClient:
     can treat either implementation interchangeably.
     """
 
-    def __init__(self) -> None:
-        self.api_key: Optional[str] = os.environ.get(OPENROUTER_API_KEY_ENV) or None
+    def __init__(self, provider: Optional[str] = None) -> None:
+        config = provider_config(provider)
+        self.provider: str = config["provider"]
+        self.provider_label = ("OpenCode Go" if self.provider == "opencode-go"
+                               else "OpenRouter")
+        self.api_key_env: str = config["api_key_env"]
+        self.api_key: Optional[str] = (
+            os.environ.get(config["api_key_env"])
+            or (os.environ.get(config["fallback_api_key_env"])
+                if config.get("fallback_api_key_env") else None)
+            or None
+        )
         self.external_allowed = external_inference_allowed()
         if not self.external_allowed:
             # Kill switch wins over any configured key — nothing leaves the box.
             self.api_key = None
-        self.base_url = OPENROUTER_BASE_URL.rstrip("/")
-        self.model = DEFAULT_MODEL
-        self.fallback_model = FALLBACK_MODEL
+        self.base_url: str = config["base_url"]
+        self.model: str = config["model"]
+        self.fallback_model: str = config["fallback_model"]
+        self._task_models: dict[str, str] = dict(config["task_models"])
         self.timeout = REQUEST_TIMEOUT_S
         self.max_tokens = MAX_TOKENS
         self.temperature = TEMPERATURE
@@ -547,20 +615,32 @@ class LLMClient:
     def status(self) -> dict[str, Any]:
         """Non-secret status for /health and startup logs."""
         ext_ok = self.external_allowed and external_inference_allowed()
+        routing = {
+            "provider": self.provider,
+            "default_model": self.model,
+            "fallback_model": self.fallback_model,
+            "fast_json_model": self._task_models.get(TASK_FAST_JSON, self.model),
+            "vision_model": self._task_models.get(TASK_VISION_SANITY, self.model),
+            "reasoning_model": self._task_models.get(TASK_POLICY_SYNTHESIS, self.model),
+            "task_models": dict(self._task_models),
+            "external_allowed": ext_ok,
+            "external_env": LLM_EXTERNAL_ENV,
+        }
         return {
-            "provider": "openrouter" if self.has_api_key else "deterministic",
+            "provider": self.provider if self.has_api_key else "deterministic",
+            "configured_provider": self.provider,
             "model": self.model if self.has_api_key else self._fallback.model,
             "fallback_model": self.fallback_model,
             "base_url": self.base_url,
             "api_key_configured": self.has_api_key,
-            "api_key_env": OPENROUTER_API_KEY_ENV,
+            "api_key_env": self.api_key_env,
             "temperature": self.temperature,
             "external_allowed": ext_ok,
             "external_env": LLM_EXTERNAL_ENV,
             "last_provider": self.last_provider,
             "last_error": self.last_error,
-            "model_routing": model_routing_status(),
-            "task_models": dict(_TASK_MODEL_MAP),
+            "model_routing": routing,
+            "task_models": dict(self._task_models),
         }
 
     # -- raw chat -----------------------------------------------------------
@@ -575,7 +655,7 @@ class LLMClient:
             )
         if not self.api_key:
             raise RuntimeError(
-                f"{OPENROUTER_API_KEY_ENV} is not set — cannot call OpenRouter"
+                f"{self.api_key_env} is not set — cannot call {self.provider_label}"
             )
         url = f"{self.base_url}/chat/completions"
         payload = {
@@ -610,9 +690,9 @@ class LLMClient:
                 detail = exc.read().decode("utf-8")[:300]
             except Exception:
                 pass
-            raise RuntimeError(f"OpenRouter HTTP {exc.code}: {detail}") from exc
+            raise RuntimeError(f"{self.provider_label} HTTP {exc.code}: {detail}") from exc
         except Exception as exc:
-            raise RuntimeError(f"OpenRouter transport error: {exc}") from exc
+            raise RuntimeError(f"{self.provider_label} transport error: {exc}") from exc
 
         try:
             data = json.loads(raw)
@@ -898,7 +978,7 @@ class LLMClient:
             if raise_on_error:
                 raise RuntimeError("external inference is disabled or unconfigured")
             return fallback
-        model = resolve_model_for_task(task_tier)
+        model = self._task_models.get(task_tier, self.model)
         candidates = [model]
         if allow_fallback_model and self.fallback_model and self.fallback_model != model:
             candidates.append(self.fallback_model)
