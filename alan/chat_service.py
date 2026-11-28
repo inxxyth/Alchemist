@@ -8,9 +8,11 @@ Every read is scoped by the authenticated ``school_id`` **and** the thread's
 ``created_by`` person.  No function in this module accepts a school id from a
 request body: the router resolves it from the session and passes it in.
 
-The run itself is executed by :class:`agent.runtime.AgentRuntime` with the
-deterministic, read-only planner from :mod:`alan.concierge`.  This module never
-stages an approval, never sends and never writes school data.
+The run itself is executed by :class:`agent.runtime.AgentRuntime`.  Slash
+commands and the four Day 2 routes keep the deterministic read-only planner;
+a recognised free-form service intent is handed to the agent planner, which is
+LLM-first when a key is configured and deterministic otherwise.  This module
+never stages an approval, never sends and never writes school data.
 """
 
 from __future__ import annotations
@@ -344,8 +346,8 @@ def start_run_for_thread(*, thread_id: str, school_id: str, actor: str,
         trace.start_run(
             run_id, school_id, actor, role, goal,
             trace.goal_digest(goal), routed.intent,
-            max_steps=max(2, len(routed.steps) + 1),
-            max_llm_calls=1,
+            max_steps=max(8, len(routed.steps) + 1),
+            max_llm_calls=4,
             deadline_s=CHAT_RUN_DEADLINE_S,
             thread_id=thread_id,
         )
@@ -387,10 +389,11 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
             actor=actor,
             role=role,
             permissions=permissions,
-            max_steps=max(2, len(routed.steps) + 1),
-            max_llm_calls=1,
+            max_steps=max(8, len(routed.steps) + 1),
+            max_llm_calls=4,
             deadline_s=CHAT_RUN_DEADLINE_S,
-            planner=ReadOnlyPlanner.from_route(routed),
+            planner=(ReadOnlyPlanner.from_route(routed)
+                     if routed.steps else None),
             cancel_event=cancel_event,
         )
         runtime.run(goal, intent=routed.intent, run_id=run_id)

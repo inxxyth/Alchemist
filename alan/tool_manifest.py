@@ -173,6 +173,7 @@ TOOLS: tuple[ToolContract, ...] = (
 
     # --- substitutes -------------------------------------------------------
     _read("substitute.rank", "substitutes", "Rank internal cover candidates.", "substitutes", implemented=True),
+    _read("staff.leave.summary", "substitutes", "Teacher leave days in a school-week window.", "executive", implemented=True),
     _read("leave.request", "substitutes", "Read a leave request and its constraints.", "substitutes"),
     _propose("cover.assign", "substitutes", "Stage a cover assignment for approval.", "substitutes",
              pending_day="Day 6"),
@@ -182,6 +183,7 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("executive.catalog", "executive", "The questions the service can answer.", "executive"),
 
     # --- clinic ------------------------------------------------------------
+    _read("clinic.visits.summary", "clinic", "Distinct visitors and visits in a school-week window.", "clinic", implemented=True),
     _read("clinic.timeline", "clinic", "Closed-episode timeline for one student.", "clinic", implemented=True),
     _read("clinic.pattern_scan", "clinic", "Visits and patterns across a cohort.", "clinic", implemented=True),
     _read("clinic.medication_check", "clinic", "Consent, allergy and medication gate.", "clinic", implemented=True),

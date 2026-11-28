@@ -311,3 +311,23 @@ Targets:
       questions refused**. This is the gap Alan Brain v2.1 closes.
 - [x] `make test` **647 pytest + 14/14 live**; web **255**; build **163.80 kB
       gzip**; `git diff --check` clean.
+
+
+---
+
+## 11. Phase 1 progress (2026-11-28)
+
+The first intelligence slice is live:
+
+- `clinic.visits.summary` and `staff.leave.summary` count real rows in
+  `clinic_episodes` and `leave_requests`;
+- the two motivating questions now answer with evidence instead of refusing;
+- recognised service intents hand off to `AgentRuntime` (LLM-first when a key
+  is configured, deterministic fallback otherwise);
+- slash commands and the four Day 2 routes keep the deterministic planner;
+- live proof: **7 students / 11 clinic visits this week**, **0 teacher leave
+  days next week**, both with evidence pills.
+
+Still ahead in Phase 1: full LLM router, partial/clarify evidence, streaming
+plan/progress, expanded tool registry, subagents, and the 412-scenario
+benchmark re-run.

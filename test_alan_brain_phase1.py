@@ -1,0 +1,220 @@
+"""Alan Brain v2.1 Phase 1 — the first real intelligence slice.
+
+The two motivating questions now go through the agent runtime, not the Day 2
+concierge:
+
+* "How many students visited the clinic this week?"
+* "How many teachers took leave next week?"
+
+The tools count real PostgreSQL rows. Zero is a valid answer with evidence, not
+a refusal. The tests create a unique synthetic tenant and clean it up.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+os.environ.setdefault("MSOE_LLM_EXTERNAL", "off")
+os.environ.setdefault("MSOE_DATA_REGION", "uae-north")
+
+import psycopg2
+import pytest
+from fastapi.testclient import TestClient
+
+import clinic_service
+import main
+from agent.tools import TOOLS, ToolContext
+from alan.ddl import PG_CONFIG, ensure_schema
+
+API_KEY = "brain-phase1-key"
+
+
+def _connect():
+    return psycopg2.connect(**PG_CONFIG, connect_timeout=5)
+
+
+def _cleanup(school_id: str) -> None:
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            for table in (
+                "clinic_medications", "clinic_actions", "clinic_observations",
+                "clinic_followups", "clinic_episodes", "clinic_student_profiles",
+                "leave_requests", "staff", "chat_messages", "chat_threads",
+                "agent_steps", "agent_runs", "approval_actions", "audit_log",
+                "students",
+            ):
+                cur.execute("SELECT to_regclass(%s)", (f"public.{table}",))
+                if cur.fetchone()[0] is not None:
+                    cur.execute(f"DELETE FROM {table} WHERE school_id=%s",
+                                (school_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _student(cur, school_id: str, suffix: str) -> int:
+    cur.execute(
+        """
+        INSERT INTO students
+            (school_id, source_student_id, first_name, last_name, gender,
+             grade_level, curriculum_track, school_name, emirate, nationality,
+             parent_full_name, parent_email, parent_phone,
+             vaccination_status, enrollment_date, is_active)
+        VALUES (%s,%s,'Brain','Probe','F',8,'British','Brain School','Dubai',
+                'Synthetic','Brain Parent','brain.parent@example.test',
+                '+971500000123','up_to_date',DATE '2025-09-01',TRUE)
+        RETURNING student_id
+        """,
+        (school_id, f"BRAIN-{suffix}"),
+    )
+    return int(cur.fetchone()[0])
+
+
+@pytest.fixture()
+def tenant(monkeypatch):
+    sid = f"pytest_brain_{uuid.uuid4().hex[:10]}"
+    monkeypatch.setattr(main, "API_KEYS", {sid: API_KEY})
+    ensure_schema()
+    clinic_service.ensure_schema()
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            student_a = _student(cur, sid, "CLINIC-1")
+            student_b = _student(cur, sid, "LEAVE-1")
+            cur.execute(
+                """
+                INSERT INTO staff
+                    (school_id, source_staff_id, full_name, email, role,
+                     subjects, is_available, max_periods, assigned)
+                VALUES (%s,'BRAIN-T-1','Brain Teacher',
+                        'brain.teacher@example.test','teacher','{}',TRUE,6,0)
+                RETURNING staff_id
+                """,
+                (sid,),
+            )
+            staff_id = int(cur.fetchone()[0])
+            next_sunday = date.today() + timedelta(
+                days=(6 - date.today().weekday()) % 7 or 7)
+            cur.execute(
+                """
+                INSERT INTO leave_requests
+                    (school_id, staff_id, leave_date, periods, reason, status,
+                     source_leave_id)
+                VALUES (%s,%s,%s,1.0,'Synthetic leave','APPROVED',
+                        'BRAIN-LEAVE-1')
+                """,
+                (sid, staff_id, next_sunday),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Two clinic visits by the same student, both now.
+    clinic_service.open_episode(
+        sid, student_a, opened_by="brain_test", arrival_source="walk_in",
+        presenting_complaint="headache", triage_level="routine",
+    )
+    clinic_service.open_episode(
+        sid, student_a, opened_by="brain_test", arrival_source="walk_in",
+        presenting_complaint="headache", triage_level="routine",
+    )
+    try:
+        yield sid, student_b
+    finally:
+        _cleanup(sid)
+
+
+def _ctx(school_id: str) -> ToolContext:
+    return ToolContext(
+        school_id=school_id, actor="brain_test", role="service",
+        permissions=frozenset({"clinic", "executive", "dashboard",
+                               "compliance", "graph", "curriculum",
+                               "substitutes"}),
+        run_id="brain-probe", deadline_at=time.monotonic() + 30,
+        services=main._agent_services(),
+    )
+
+
+def _ask(client: TestClient, question: str) -> dict:
+    created = client.post("/api/v1/chat/threads", headers={"X-API-Key": API_KEY},
+                          json={"title": "brain phase 1"})
+    assert created.status_code == 201, created.text
+    thread_id = created.json()["thread"]["thread_id"]
+    posted = client.post(
+        f"/api/v1/chat/threads/{thread_id}/messages",
+        headers={"X-API-Key": API_KEY}, json={"content": question},
+    )
+    assert posted.status_code == 202, posted.text
+    deadline = time.time() + 30
+    body: dict = {}
+    while time.time() < deadline:
+        body = client.get(f"/api/v1/chat/threads/{thread_id}",
+                          headers={"X-API-Key": API_KEY}).json()
+        run = body.get("run") or {}
+        if run.get("status") in {"SUCCEEDED", "REFUSED", "FAILED",
+                                 "BUDGET_EXCEEDED"}:
+            break
+        time.sleep(0.1)
+    answers = [m for m in body.get("messages") or []
+               if m.get("role") == "assistant"]
+    # The run row can become terminal just before the assistant message is
+    # committed. Wait for the answer, not only the status.
+    wait_until = time.time() + 2
+    while not answers and time.time() < wait_until:
+        time.sleep(0.1)
+        body = client.get(f"/api/v1/chat/threads/{thread_id}",
+                          headers={"X-API-Key": API_KEY}).json()
+        answers = [m for m in body.get("messages") or []
+                   if m.get("role") == "assistant"]
+    assert answers, body
+    return {"run": body.get("run") or {}, "answer": answers[-1]}
+
+
+def test_clinic_visits_summary_counts_distinct_students_and_visits(tenant):
+    sid, _ = tenant
+    result = TOOLS["clinic.visits.summary"].handler(
+        _ctx(sid), {"window": "this_week"})
+    assert result.ok, result.refusal_reason
+    assert result.observation["student_count"] == 1
+    assert result.observation["visit_count"] == 2
+    assert result.evidence[0]["kind"] == "clinic_visits"
+
+
+def test_staff_leave_summary_counts_next_week_leave(tenant):
+    sid, _ = tenant
+    result = TOOLS["staff.leave.summary"].handler(
+        _ctx(sid), {"window": "next_week"})
+    assert result.ok, result.refusal_reason
+    assert result.observation["staff_count"] == 1
+    assert result.observation["leave_day_count"] == 1
+    assert result.evidence[0]["kind"] == "staff_leave"
+
+
+def test_chat_answers_clinic_visits_instead_of_refusing(tenant):
+    sid, _ = tenant
+    client = TestClient(main.app, raise_server_exceptions=False)
+    body = _ask(client, "How many students visited the clinic this week?")
+    assert body["run"]["status"] == "SUCCEEDED", body["run"]
+    assert body["run"]["intent"] == "clinic_visits"
+    assert "clinic" in body["answer"]["content"].lower()
+    assert any(pill.get("kind") == "clinic_visits"
+               for pill in body["answer"]["evidence"])
+    assert any(block.get("kind") == "metric"
+               for block in body["answer"].get("blocks") or [])
+
+
+def test_chat_answers_staff_leave_instead_of_refusing(tenant):
+    sid, _ = tenant
+    client = TestClient(main.app, raise_server_exceptions=False)
+    body = _ask(client, "How many teachers took leave next week?")
+    assert body["run"]["status"] == "SUCCEEDED", body["run"]
+    assert body["run"]["intent"] == "staff_leave"
+    assert "leave" in body["answer"]["content"].lower()
+    assert any(pill.get("kind") == "staff_leave"
+               for pill in body["answer"]["evidence"])
+    assert any(block.get("kind") == "metric"
+               for block in body["answer"].get("blocks") or [])

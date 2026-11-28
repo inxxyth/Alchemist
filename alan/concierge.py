@@ -42,7 +42,10 @@ READ_TOOLS: frozenset[str] = frozenset({
 #: The permissions those read tools need.  The router intersects the caller's
 #: session permissions with this set, so a propose tool cannot be admitted even
 #: if a future planner tried to emit one.
-READ_PERMISSIONS: frozenset[str] = frozenset({"dashboard", "compliance", "graph"})
+READ_PERMISSIONS: frozenset[str] = frozenset({
+    "dashboard", "compliance", "graph", "clinic", "curriculum",
+    "substitutes", "executive",
+})
 
 #: risk type aliases.  The alias selects *which* risk's governing clause is
 #: resolved; the clause itself always comes from the loaded pack.  An unknown
@@ -356,6 +359,12 @@ def route(message: str) -> Route:
             return _policy(risk)
     if intent == "portal" and evidence_path_question and risk is not None:
         return _graph(risk, text)
+
+    # Alan Brain v2.1: a recognised service intent is handed to the agent
+    # runtime (LLM-first when a key is configured, deterministic fallback
+    # otherwise). The Day 2 route table is no longer the ceiling.
+    if intent != "unknown":
+        return Route(intent=intent)
 
     return _refusal(
         ARABIC_REFUSALS["no_route"] if arabic else

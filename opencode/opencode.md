@@ -53,7 +53,7 @@ replay-safe outbox.
 | Family digest | Implemented and staging-gated (`family_inbox.py`) |
 | Clinic | CLINIC-1 closed episodes (`clinic_service.py`) |
 | Grading | GRADING-1 evidence-backed moderation + publish (`grading_engine.py`) |
-| Agent runtime | `agent/` — 19 read/propose tools, no write tool |
+| Agent runtime | `agent/` — 21 read/propose tools, no write tool |
 | Alan package | `alan/` does **not exist yet**; Day 1 creates it |
 | Alan plans | Normative in `docs/planning/alan/` |
 
@@ -151,11 +151,12 @@ New cross-layer edges need explicit review. Do not put host-specific SQL in
 
 ### Agent tools today
 
-`agent/tools.py` contains **19 read/propose tools**:
+`agent/tools.py` contains **21 read/propose tools**:
 `roster.query`, `risk.scan`, `policy.lookup`, `graph.evidence_path`,
 `attendance.classify`, `rubric.evaluate`, `substitute.rank`, `roi.estimate`,
-`notification.draft`, `portal.sink`, five `clinic.*` reads/proposes, and four
-`grading.*` reads. There is no `write` tool.
+`notification.draft`, `portal.sink`, `clinic.visits.summary`, six `clinic.*`
+reads/proposes, `staff.leave.summary`, and four `grading.*` reads. There is no
+`write` tool.
 
 ### Planned Alan service areas (19)
 

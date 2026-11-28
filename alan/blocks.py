@@ -63,6 +63,26 @@ def _blocks_for_step(step: Mapping[str, Any], *, as_of: str,
                 "value": count,
                 "unit": "students",
             })
+        elif item.get("kind") == "clinic_visits":
+            count = _int(item.get("student_count"))
+            if count is not None:
+                blocks.append({
+                    **_base("metric", source="clinic_episodes", as_of=as_of,
+                            version=version),
+                    "label": "Clinic visitors",
+                    "value": count,
+                    "unit": "students",
+                })
+        elif item.get("kind") == "staff_leave":
+            count = _int(item.get("staff_count"))
+            if count is not None:
+                blocks.append({
+                    **_base("metric", source="leave_requests", as_of=as_of,
+                            version=version),
+                    "label": "Teachers on leave",
+                    "value": count,
+                    "unit": "teachers",
+                })
         elif item.get("kind") == "policy_clause":
             clause_id = str(item.get("clause_id") or "").strip()
             if not clause_id:

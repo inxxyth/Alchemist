@@ -1552,3 +1552,26 @@ or offline contract was weakened.
   “How many teachers took leave next week?”.
 - No unapproved write, tenant leak, PII or secret added.
 - `v2.0-alan` remains at `b5709d8`; Phase 0 is post-freeze.
+
+## ALAN-1 — Alan Brain v2.1 Phase 1: first intelligence slice (2026-11-28)
+
+The first real brain wiring: the two questions that exposed the Day 2 concierge
+now go through the agent runtime and answer from real rows. This is a slice,
+not the full Phase 1; the 412-scenario benchmark has not been re-run yet.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.1 | Clinic visits summary tool | DONE | `agent/tools.py`, `alan/evidence.py`, `alan/blocks.py`, `alan/tool_manifest.py` | `test_alan_brain_phase1.py` **passed**; live query | `clinic.visits.summary` resolves a 7-day Sunday–Saturday window in `Asia/Dubai`, counts distinct students and visits from `clinic_episodes`, returns by-grade/by-day, and treats zero as a valid answer with evidence. Live: **7 students / 11 visits** this week. |
+| BRAIN1.2 | Staff leave summary tool | DONE | `agent/tools.py`, `alan/evidence.py`, `alan/blocks.py`, `alan/tool_manifest.py` | `test_alan_brain_phase1.py` **passed**; live query | `staff.leave.summary` counts leave days overlapping a school-week window from `leave_requests` joined to `staff`, by status/role/day. Live: **0 teacher leave days next week**, returned as a grounded zero, not a refusal. |
+| BRAIN1.3 | Intent + planner + chat brain route | DONE | `agent/policy.py`, `agent/planner.py`, `alan/concierge.py`, `alan/chat_service.py` | focused suites **51 passed**; full `make test` **651 pytest + 14/14 live** | New `clinic_visits` and `staff_leave` intents. Recognised service intents now hand off to `AgentRuntime` with the LLM-first planner when a key exists and the deterministic planner otherwise. Slash commands and the four Day 2 routes keep `ReadOnlyPlanner`. Max steps 8, max LLM calls 4; no propose tool is admitted by `READ_PERMISSIONS`. |
+| BRAIN1.4 | Phase 1 integration tests | DONE | `test_alan_brain_phase1.py` (new), `Makefile`, `test_alan_chat.py`, `test_alan_arabic.py`, `test_alan_tool_manifest.py` | `pytest test_alan_brain_phase1.py` **4 passed** | Unique synthetic tenant with two clinic visits by one student and one next-week leave day. Chat answers both questions with a metric block and evidence, not a refusal. Existing Day 2 permission/manifest/Arabic tests updated for the intentional widening. |
+| BRAIN1.5 | Live verification | DONE | none (runtime) | API image rebuilt; `make demo-fast`; live chat | `/health` `provider: openrouter`, `external_allowed: true`. Clinic question returned **7 students / 11 visits** with a `clinic_visits` pill; leave question returned **0** with a `staff_leave` pill. |
+
+**Phase 1 progress:** the two motivating failures are fixed end-to-end. The
+full LLM-first router, partial/clarify evidence, streaming plan/progress,
+expanded tool registry and 412-scenario benchmark re-run remain for the rest of
+Phase 1. The Phase 0 baseline (`73/412`) remains the recorded pre-brain number;
+it is **not** claimed as improved yet.
+
+**Verification:** `make test` **651 pytest + 14/14 live**; `git diff --check`
+clean; no write, send, approve or submit route added.

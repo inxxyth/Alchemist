@@ -88,6 +88,8 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
     "roi": frozenset({"roi_estimate"}),
     "clinic": frozenset({"clinic_pattern", "clinic_episode",
                          "clinic_evidence_pack", "policy_clause"}),
+    "clinic_visits": frozenset({"clinic_visits"}),
+    "staff_leave": frozenset({"staff_leave"}),
     "clinic_medication": frozenset({"clinic_medication_check",
                                     "clinic_episode", "policy_clause"}),
     "grading": frozenset({"grading_queue", "grading_submission",
@@ -96,6 +98,15 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
 }
 
 _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("clinic_visits", ("clinic visits", "clinic visit", "visited the clinic",
+                       "visit the clinic", "clinic this week", "clinic last week",
+                       "clinic next week", "clinic count", "students visited",
+                       "زيارات العيادة", "زاروا العيادة", "العيادة هذا الأسبوع",
+                       "كم عدد الطلاب الذين زاروا العيادة")),
+    ("staff_leave", ("teachers took leave", "teachers on leave", "staff leave",
+                     "staff on leave", "teachers leave", "teacher leave",
+                     "leave next week", "leave this week", "how many teachers",
+                     "إجازة المعلمين", "غياب المعلمين", "المعلمون في إجازة")),
     ("coverage", ("substitute", "cover", "covering", "staffing gap",
                   "leave request", "teacher absence",
                   "بديل", "بدلاء", "تغطية", "غياب معلم")),

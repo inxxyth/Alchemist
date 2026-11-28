@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, Callable, Literal, Optional
 
 import attendance_comms
@@ -1046,6 +1047,182 @@ def _clinic_clause(risk_type: str, school_id: str) -> dict[str, Any]:
     } if clause else {}
 
 
+def _gst_zone() -> ZoneInfo:
+    return ZoneInfo("Asia/Dubai")
+
+
+def _window_bounds(args: dict[str, Any]) -> tuple[date, date, str]:
+    """Resolve a school-week window in Asia/Dubai.
+
+    ``start`` is inclusive, ``end`` is exclusive. A 7-day Sunday-Saturday
+    calendar week is used for operational counts, so a Saturday clinic visit
+    is still "this week". Only dates are resolved here; every count still
+    comes from rows.
+    """
+    explicit_since = _parse_date(args.get("since"))
+    explicit_until = _parse_date(args.get("until"))
+    if explicit_since or explicit_until:
+        start = explicit_since or (explicit_until - timedelta(days=6))
+        end = (explicit_until + timedelta(days=1)) if explicit_until else (start + timedelta(days=7))
+        return start, end, "the requested window"
+
+    window = str(args.get("window") or "this_week").strip().lower()
+    today = datetime.now(_gst_zone()).date()
+    # Monday=0 ... Sunday=6; days since Sunday.
+    since_sunday = (today.weekday() + 1) % 7
+    start = today - timedelta(days=since_sunday)
+    label = "this week"
+    if window in {"last_week", "previous_week"}:
+        start -= timedelta(days=7)
+        label = "last week"
+    elif window in {"next_week", "coming_week"}:
+        start += timedelta(days=7)
+        label = "next week"
+    return start, start + timedelta(days=7), label
+
+
+def clinic_visits_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Distinct students and visits in a school-week window, from real rows."""
+    start, end, label = _window_bounds(args)
+    grade = args.get("grade_level")
+    grade_clause = "AND s.grade_level = %s" if grade is not None else ""
+    params: list[Any] = [
+        ctx.school_id,
+        datetime.combine(start, time.min, tzinfo=_gst_zone()),
+        datetime.combine(end, time.min, tzinfo=_gst_zone()),
+    ]
+    if grade is not None:
+        params.append(int(grade))
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT e.episode_id, e.student_id, e.opened_at, s.grade_level
+        FROM clinic_episodes e
+        JOIN students s ON s.student_id = e.student_id
+         AND s.school_id = e.school_id
+        WHERE e.school_id = %s
+          AND e.opened_at >= %s AND e.opened_at < %s
+          {grade_clause}
+        ORDER BY e.opened_at
+        """,
+        tuple(params),
+    )
+    by_grade: dict[int, int] = {}
+    by_day: dict[str, int] = {}
+    students: set[int] = set()
+    for row in rows:
+        student_id = int(row["student_id"])
+        students.add(student_id)
+        grade_level = int(row["grade_level"])
+        by_grade[grade_level] = by_grade.get(grade_level, 0) + 1
+        opened = row["opened_at"]
+        day = opened.date().isoformat() if hasattr(opened, "date") else str(opened)[:10]
+        by_day[day] = by_day.get(day, 0) + 1
+    count = len(rows)
+    distinct = len(students)
+    as_of = datetime.now(timezone.utc).isoformat()
+    if count == 0:
+        summary = f"No students visited the clinic {label}; 0 clinic visit row(s)."
+    else:
+        summary = (
+            f"{distinct} student(s) visited the clinic {label} "
+            f"({count} visit(s))"
+            + (f" in Grade {int(grade)}" if grade is not None else "")
+            + "."
+        )
+    evidence = [{
+        "kind": "clinic_visits",
+        "id": f"clinic-visits:{start.isoformat()}:{end.isoformat()}",
+        "student_count": distinct,
+        "visit_count": count,
+        "window": label,
+        "since": start.isoformat(),
+        "until": end.isoformat(),
+        "source": "clinic_episodes",
+    }]
+    return ToolResult(ok=True, observation={
+        "window": label,
+        "since": start.isoformat(),
+        "until": end.isoformat(),
+        "student_count": distinct,
+        "visit_count": count,
+        "by_grade": dict(sorted(by_grade.items())),
+        "by_day": dict(sorted(by_day.items())),
+        "grade_level": int(grade) if grade is not None else None,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
+def staff_leave_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Teacher leave-day counts for a school-week window, from real rows."""
+    start, end, label = _window_bounds(args)
+    status = str(args.get("status") or "").strip().upper() or None
+    status_clause = "AND lr.status = %s" if status else ""
+    params: list[Any] = [ctx.school_id, start, end]
+    if status:
+        params.append(status)
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT lr.leave_id, lr.staff_id, lr.leave_date, lr.periods,
+               lr.reason, lr.status, s.full_name, s.role
+        FROM leave_requests lr
+        JOIN staff s ON s.staff_id = lr.staff_id
+         AND s.school_id = lr.school_id
+        WHERE lr.school_id = %s
+          AND lr.leave_date >= %s AND lr.leave_date < %s
+          {status_clause}
+        ORDER BY lr.leave_date, s.full_name
+        """,
+        tuple(params),
+    )
+    staff: set[int] = set()
+    by_status: dict[str, int] = {}
+    by_role: dict[str, int] = {}
+    by_day: dict[str, int] = {}
+    for row in rows:
+        staff.add(int(row["staff_id"]))
+        by_status[str(row["status"])] = by_status.get(str(row["status"]), 0) + 1
+        role = str(row.get("role") or "unknown")
+        by_role[role] = by_role.get(role, 0) + 1
+        day = row["leave_date"].isoformat() if hasattr(row["leave_date"], "isoformat") else str(row["leave_date"])
+        by_day[day] = by_day.get(day, 0) + 1
+    count = len(rows)
+    distinct = len(staff)
+    as_of = datetime.now(timezone.utc).isoformat()
+    if count == 0:
+        summary = f"No teacher leave requests overlap {label}; 0 leave-day row(s)."
+    else:
+        status_text = ", ".join(f"{k} {v}" for k, v in sorted(by_status.items()))
+        summary = (
+            f"{distinct} teacher(s) have {count} leave day(s) {label} "
+            f"({status_text})."
+        )
+    evidence = [{
+        "kind": "staff_leave",
+        "id": f"staff-leave:{start.isoformat()}:{end.isoformat()}",
+        "staff_count": distinct,
+        "leave_day_count": count,
+        "window": label,
+        "since": start.isoformat(),
+        "until": end.isoformat(),
+        "source": "leave_requests",
+    }]
+    return ToolResult(ok=True, observation={
+        "window": label,
+        "since": start.isoformat(),
+        "until": end.isoformat(),
+        "staff_count": distinct,
+        "leave_day_count": count,
+        "by_status": dict(sorted(by_status.items())),
+        "by_role": dict(sorted(by_role.items())),
+        "by_day": dict(sorted(by_day.items())),
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
 def clinic_timeline(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     student_id = args.get("student_id")
     days = max(1, min(int(args.get("days") or 30), 365))
@@ -1565,6 +1742,42 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_timeline,
+    ),
+    "clinic.visits.summary": ToolSpec(
+        name="clinic.visits.summary",
+        summary="Count distinct students and clinic visits in a school-week window, with grade/day breakdown.",
+        params={
+            "type": "object",
+            "properties": {
+                "window": {"type": "string", "enum": ["this_week", "last_week", "next_week"]},
+                "since": {"type": "string"},
+                "until": {"type": "string"},
+                "grade_level": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="clinic",
+        effect="read",
+        idempotent=True,
+        handler=clinic_visits_summary,
+    ),
+    "staff.leave.summary": ToolSpec(
+        name="staff.leave.summary",
+        summary="Count teacher leave days in a school-week window, by status, role and day.",
+        params={
+            "type": "object",
+            "properties": {
+                "window": {"type": "string", "enum": ["this_week", "last_week", "next_week"]},
+                "since": {"type": "string"},
+                "until": {"type": "string"},
+                "status": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="executive",
+        effect="read",
+        idempotent=True,
+        handler=staff_leave_summary,
     ),
     "clinic.pattern_scan": ToolSpec(
         name="clinic.pattern_scan",

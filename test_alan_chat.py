@@ -576,9 +576,13 @@ def test_the_concierge_can_only_reach_read_tools() -> None:
             "x", [concierge.PlanStep("portal.sink", {}, "stage")])
 
 
-def test_read_permissions_are_the_read_tools_permissions() -> None:
+def test_read_permissions_cover_the_day2_read_tools_and_brain_services() -> None:
     required = {TOOLS[tool].permission for tool in concierge.READ_TOOLS}
-    assert required == set(concierge.READ_PERMISSIONS)
+    assert required <= set(concierge.READ_PERMISSIONS)
+    # Alan Brain v2.1 widens chat read access to the service tools; it still
+    # cannot admit a propose tool because READ_PERMISSIONS excludes approvals.
+    assert {"clinic", "curriculum", "substitutes", "executive"} <= set(
+        concierge.READ_PERMISSIONS)
 
 
 def test_every_concierge_route_is_deterministic() -> None:

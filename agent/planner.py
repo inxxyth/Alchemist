@@ -87,6 +87,15 @@ _CLINIC_MEDICATION_ALIASES = {
 }
 
 
+def _window_from_goal(goal: str) -> str:
+    text = str(goal or "").lower()
+    if "next week" in text or "coming week" in text:
+        return "next_week"
+    if "last week" in text or "previous week" in text:
+        return "last_week"
+    return "this_week"
+
+
 def _medication_from_goal(goal: str) -> Optional[str]:
     text = str(goal or "").lower()
     for alias in sorted(_CLINIC_MEDICATION_ALIASES, key=len, reverse=True):
@@ -225,6 +234,18 @@ class DeterministicPlanner:
         ]
 
     def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "clinic_visits":
+            return [
+                _plan_step(1, "clinic.visits.summary",
+                           {"window": _window_from_goal(self.goal)},
+                           "Count distinct clinic visitors and visits from the real episode rows."),
+            ]
+        if self.intent == "staff_leave":
+            return [
+                _plan_step(1, "staff.leave.summary",
+                           {"window": _window_from_goal(self.goal)},
+                           "Count teacher leave days from the real leave rows."),
+            ]
         if self.intent == "grading":
             return self._grading_plan()
         if self.intent == "clinic":

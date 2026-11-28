@@ -255,9 +255,11 @@ def test_arabic_policy_and_risk_questions_resolve_the_same_clause() -> None:
 def test_arabic_clinic_and_grading_intents_exist_without_new_tools() -> None:
     assert concierge.route("ما هي سياسة الدواء؟").steps[0].tool == "policy.lookup"
     assert agent_policy.classify_intent("ما هي درجات الطالب؟") == "grading"
-    # The Day 2 concierge has no grading tool; the Arabic phrase mirrors the
-    # English refusal rather than inventing one.
-    assert concierge.route("ما هي درجات الطالب؟").refused
+    # Alan Brain v2.1 hands the recognised grading intent to the agent
+    # runtime instead of the Day 2 refusal.
+    grading_route = concierge.route("ما هي درجات الطالب؟")
+    assert grading_route.intent == "grading"
+    assert not grading_route.refused
 
 
 def test_arabic_evidence_path_routes_to_the_graph_tool() -> None:

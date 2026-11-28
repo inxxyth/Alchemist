@@ -132,6 +132,22 @@ def pill_from_evidence(item: Mapping[str, Any], *, as_of: str, qhash: str,
                 pill[key] = item[key]
         return pill
 
+    if kind in {"clinic_visits", "staff_leave"}:
+        pill = _pill(
+            kind,
+            source=str(item.get("source") or
+                       ("clinic_episodes" if kind == "clinic_visits"
+                        else "leave_requests")),
+            as_of=as_of, qhash=qhash,
+            row_count=int(item.get("visit_count") or item.get("leave_day_count") or 0),
+            version=version,
+        )
+        for key in ("student_count", "staff_count", "visit_count",
+                    "leave_day_count", "window", "since", "until"):
+            if item.get(key) not in (None, ""):
+                pill[key] = item[key]
+        return pill
+
     if kind == "attendance_stage":
         pill = _pill("attendance", source="attendance_logs", as_of=as_of,
                      qhash=qhash, row_count=1, version=version)
