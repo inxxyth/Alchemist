@@ -1497,3 +1497,29 @@ write, tenant leak or real PII added.
   `CURFEW_ACTIVE` for a blocked routine parent notification (curfew unchanged).
 - Zero real PII: every school, student, contact, preference, transcript and
   provider state is synthetic.
+
+## ALAN-1 — Post-freeze UI refresh: Quiet Desk (2026-11-28)
+
+A user-facing UI/UX overhaul after the `v2.0-alan` freeze. The release tag
+remains at `b5709d8`; this is post-freeze work on `alan-v1`. **No API,
+approval, tenancy, PII, evidence or offline contract changed.** No new UI or
+chart library; no feature surface added.
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| UI.1 | Design tokens, primitives, shell | DONE | `web/src/styles.css`, `web/src/components/Ui.tsx`, `web/src/components/Layout.tsx`, `web/src/components/UiModeProvider.tsx` (new), `web/src/lib/uiMode.ts` (new), `web/src/lib/uiMode.test.ts` (new), `web/src/lib/branding.ts`, `web/src/App.tsx` | `npm --prefix web test` **255 passed**; `npx tsc --noEmit` clean | Warm paper/sage palette, serif headings, 16 px body, quiet cards. 18 links grouped into Today / Work / Trust / Settings; sidebar scrolls; 360 px drawer. New `Section`, `Disclosure`, `Token`, `QuietStat`, `StatusDot`, `QueueRow` primitives. Simple/Expert is in-memory only (security suite forbids storage). |
+| UI.2 | Overview and Chat | DONE | `web/src/components/plugin/Overview.tsx`, `PluginShell.tsx`, `web/src/styles.css` | `make e2e-alan` **48 passed** (before the final route sweep); design screenshots reviewed | Overview: four tiles → three priorities; four chart cards → one sparkline + short workflow list; 13 service cards grouped under Needs you / Operations / Channels. Chat: conversation centre, evidence beside it, run id and duplicate guardrail copy removed. `data-testid` contract preserved. |
+| UI.3 | Workbench pages | DONE | `web/src/pages/Dashboard.tsx`, `Approvals.tsx`, `Attendance.tsx`, `Agent.tsx`, `Clinic.tsx`, `Sinker.tsx`; `web/src/components/plugin/ArtifactViewer.tsx`, `ModerationCards.tsx`; `web/src/components/settings/Templates.tsx`, `Connectors.tsx` | `npx tsc --noEmit`; `make e2e-alan` **48 passed** | Dashboard: one status line + exceptions + queue + folded system details. Approvals: audit folded. Attendance: calendar/ledger folded. Agent: tool names/hops are quiet tokens; node IDs Expert-only. `<code>` chips replaced with tokens across artifacts, clinic, attendance, sinker, templates and connectors. **0 `<code>` tags remain in `web/src/**/*.tsx`.** |
+| UI.4 | Quiet-mode and responsive tests | DONE | `web/e2e/ui-quiet.spec.ts` (new), `web/e2e/teams.spec.ts`, `Makefile` | `npx playwright test e2e/ui-quiet.spec.ts` **4 passed**; `make e2e-alan` **48 passed** | Proves Simple default, Expert reveal, no `<code>`, 360 px fit on all 18 routes. Teams brief assertion now waits for the read-only card to settle instead of racing it. |
+| UI.5 | Docs | DONE | `docs/alan-quiet-desk.md` (new) | reviewed against the implementation | Records the direction, tokens, Simple/Expert behaviour, page changes, invariants and verification. |
+
+**Verification (2026-11-28):**
+
+- `npm --prefix web test` — **255 passed** (22 files).
+- `npm --prefix web run build` — **163.84 kB gzip** (cap 200 kB), tsc clean.
+- `make e2e-alan` — **48 passed** (44 prior ALAN tests + 4 quiet-mode tests).
+- `make test` — **643 pytest + 14/14 live**, exit 0.
+- `git diff --check` clean; **0 user-facing `<code>` tags**.
+- All 18 routes fit a **360 px** panel without page-level horizontal scroll.
+- Frozen Day 24 evidence was restored, not rewritten.
+- No real PII or secret added; no write, send, approve or submit control added.
