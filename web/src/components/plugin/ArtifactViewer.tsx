@@ -20,7 +20,7 @@ import {
 } from "../../lib/artifact";
 import { useAsync } from "../../lib/useAsync";
 import { useLocale } from "../LocaleProvider";
-import { EmptyState, ErrorState, Loading } from "../Ui";
+import { EmptyState, ErrorState, Loading, Token } from "../Ui";
 
 function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
   const { locale, t } = useLocale();
@@ -44,13 +44,13 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         <div>
           <dt>SHA-256</dt>
           <dd>
-            <code data-testid="alan-artifact-sha">{shortSha(artifact.sha256)}</code>
+            <Token testId="alan-artifact-sha" label="artifact SHA-256">{shortSha(artifact.sha256)}</Token>
           </dd>
         </div>
         <div>
           <dt>{t("artifactSpecHash")}</dt>
           <dd>
-            <code>{shortSha(artifact.spec_hash)}</code>
+            <Token label="spec hash">{shortSha(artifact.spec_hash)}</Token>
           </dd>
         </div>
         <div>

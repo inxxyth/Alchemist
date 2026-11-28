@@ -23,7 +23,7 @@ import {
 } from "../../lib/template";
 import { useAsync } from "../../lib/useAsync";
 import { useLocale } from "../LocaleProvider";
-import { EmptyState, ErrorState, Loading, StatusBadge } from "../Ui";
+import { EmptyState, ErrorState, Loading, StatusBadge, Token } from "../Ui";
 
 interface SampleFile {
   filename: string;
@@ -170,7 +170,7 @@ export function TemplateSettings() {
                     )}
                   </td>
                   <td>
-                    <code>{templateSpecHash(row)}</code>
+                    <Token label="template spec hash">{templateSpecHash(row)}</Token>
                   </td>
                   <td>{templateSampleText(row, locale)}</td>
                   <td>{row.created_at ? formatAsOf(row.created_at) : "—"}</td>

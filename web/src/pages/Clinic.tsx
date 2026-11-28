@@ -23,6 +23,7 @@ import {
   PageHeader,
   StatTile,
   StatusBadge,
+  Token,
 } from "../components/Ui";
 import {
   clinicApprovalHref,
@@ -210,7 +211,7 @@ function ConsentCard({
       {issued ? (
         <div className="inline-message">
           <p><strong>One-time consent token</strong> (shown once — do not store):</p>
-          <code className="mono">{issued.token}</code>
+          <Token label="consent token">{issued.token}</Token>
           <p className="muted">Expires {formatClinicTime(issued.expires_at)} · {issued.policy_slug}</p>
         </div>
       ) : null}
@@ -641,7 +642,7 @@ export function Clinic() {
                   data-testid="clinic-approval-link">
               {lastApprovalId}
             </Link>
-          ) : <code>{lastApprovalId}</code>}
+          ) : <Token label="approval id">{lastApprovalId}</Token>}
         </p>
       ) : null}
 
@@ -792,7 +793,7 @@ export function Clinic() {
       {evidence ? (
         <section className="card" data-testid="clinic-evidence">
           <h2>Evidence pack</h2>
-          <p><strong>SHA-256:</strong> <code className="mono">{evidence.pack_hash}</code></p>
+          <p><strong>SHA-256:</strong> <Token label="evidence pack hash">{evidence.pack_hash}</Token></p>
           <div className="stat-row">
             <StatTile label="Episodes" value={evidence.counts.episodes ?? 0} />
             <StatTile label="Closed" value={evidence.counts.closed ?? 0} />

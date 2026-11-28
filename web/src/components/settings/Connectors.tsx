@@ -17,7 +17,7 @@ import {
 } from "../../lib/connectors";
 import { useAsync } from "../../lib/useAsync";
 import { useLocale } from "../LocaleProvider";
-import { ErrorState, Loading, StatusBadge } from "../Ui";
+import { ErrorState, Loading, StatusBadge, Token } from "../Ui";
 
 function ConnectorRow({
   row,
@@ -54,7 +54,7 @@ function ConnectorRow({
       {row.scopes && row.scopes.length > 0 ? (
         <p className="muted alan-connector-scopes">
           <strong>{t("connectorScopes")}:</strong>{" "}
-          <code>{row.scopes.join(", ")}</code>
+          <Token label="connector scopes">{row.scopes.join(", ")}</Token>
         </p>
       ) : null}
 

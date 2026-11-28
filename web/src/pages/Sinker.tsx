@@ -12,6 +12,7 @@ import {
   Loading,
   PageHeader,
   StatusBadge,
+  Token,
 } from "../components/Ui";
 import {
   approvalHref,
@@ -396,7 +397,7 @@ export function Sinker() {
               >
                 Unresolved on this snapshot:{" "}
                 {preview.unresolved.join(", ")} — the sinker refuses with{" "}
-                <code>409 DOM_PARITY_MISMATCH</code> rather than skipping a
+                409 DOM_PARITY_MISMATCH rather than skipping a
                 field.
               </div>
             ) : null}
@@ -413,7 +414,7 @@ export function Sinker() {
                     <span className="sinker-position">{row.position}</span>
                     <label className="sinker-label">
                       {row.label}
-                      <code className="sinker-selector">{row.selector}</code>
+                      <Token label="portal selector" className="sinker-selector">{row.selector}</Token>
                       <input
                         type="text"
                         readOnly

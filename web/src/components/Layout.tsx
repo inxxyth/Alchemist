@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import {
@@ -7,41 +8,96 @@ import {
 } from "../lib/branding";
 import { isEmbed } from "../lib/format";
 import { useLocale } from "./LocaleProvider";
+import { useUiMode } from "./UiModeProvider";
 
-const NAV: { to: string; labelKey: MessageKey; end?: boolean }[] = [
-  { to: "/plugin", labelKey: "plugin" },
-  { to: "/chat", labelKey: "chat" },
-  { to: "/artifacts", labelKey: "artifacts" },
-  { to: "/", labelKey: "dashboard", end: true },
-  { to: "/agent", labelKey: "agent" },
-  { to: "/attendance", labelKey: "attendance" },
-  { to: "/clinic", labelKey: "clinic" },
-  { to: "/compliance", labelKey: "compliance" },
-  { to: "/grading", labelKey: "grading" },
-  { to: "/curriculum", labelKey: "curriculum" },
-  { to: "/substitutes", labelKey: "substitutes" },
-  { to: "/executive", labelKey: "executive" },
-  { to: "/sinker", labelKey: "sinker" },
-  { to: "/approvals", labelKey: "approvals" },
-  { to: "/audit", labelKey: "audit" },
-  { to: "/graph", labelKey: "graph" },
-  { to: "/templates", labelKey: "templates" },
-  { to: "/connectors", labelKey: "connectors" },
+interface NavItem {
+  to: string;
+  labelKey: MessageKey;
+  end?: boolean;
+}
+
+interface NavGroup {
+  id: string;
+  labelKey: MessageKey;
+  items: NavItem[];
+}
+
+/**
+ * Four quiet groups instead of eighteen equal links. All groups start open so
+ * a direct route is always one click away; a user can fold a group they are
+ * not using. The links and permissions are unchanged.
+ */
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "today",
+    labelKey: "navToday",
+    items: [
+      { to: "/plugin", labelKey: "plugin" },
+      { to: "/chat", labelKey: "chat" },
+    ],
+  },
+  {
+    id: "work",
+    labelKey: "navWork",
+    items: [
+      { to: "/", labelKey: "dashboard", end: true },
+      { to: "/agent", labelKey: "agent" },
+      { to: "/attendance", labelKey: "attendance" },
+      { to: "/clinic", labelKey: "clinic" },
+      { to: "/compliance", labelKey: "compliance" },
+      { to: "/grading", labelKey: "grading" },
+      { to: "/curriculum", labelKey: "curriculum" },
+      { to: "/substitutes", labelKey: "substitutes" },
+      { to: "/executive", labelKey: "executive" },
+      { to: "/sinker", labelKey: "sinker" },
+      { to: "/artifacts", labelKey: "artifacts" },
+    ],
+  },
+  {
+    id: "trust",
+    labelKey: "navTrust",
+    items: [
+      { to: "/approvals", labelKey: "approvals" },
+      { to: "/audit", labelKey: "audit" },
+      { to: "/graph", labelKey: "graph" },
+    ],
+  },
+  {
+    id: "settings",
+    labelKey: "navSettings",
+    items: [
+      { to: "/templates", labelKey: "templates" },
+      { to: "/connectors", labelKey: "connectors" },
+    ],
+  },
 ];
 
 export function Layout() {
   const location = useLocation();
   const { user, signOut } = useAuth();
   const { t, toggleLocale } = useLocale();
+  const { mode, toggle } = useUiMode();
   const embed = isEmbed(location.search);
+  const [navOpen, setNavOpen] = useState(false);
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
 
-  const visible = NAV.filter((item) => {
-    const permission = navPermission[item.to];
-    return !permission || Boolean(user?.permissions.includes(permission));
-  });
+  const groups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      const permission = navPermission[item.to];
+      return !permission || Boolean(user?.permissions.includes(permission));
+    }),
+  })).filter((group) => group.items.length > 0);
+
+  function toggleGroup(id: string) {
+    setFolded((current) => ({ ...current, [id]: !current[id] }));
+  }
 
   return (
-    <div className={`shell${embed ? " shell-embed" : ""}`}>
+    <div
+      className={`shell${embed ? " shell-embed" : ""}${navOpen ? " shell-nav-open" : ""}`}
+      data-ui-mode={mode}
+    >
       <a className="skip-link" href="#main">
         {t("skipToContent")}
       </a>
@@ -61,16 +117,39 @@ export function Layout() {
             </span>
           </div>
           <nav aria-label={t("schoolNavigation")}>
-            {visible.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
-              >
-                {t(item.labelKey)}
-              </NavLink>
-            ))}
+            {groups.map((group) => {
+              const open = !folded[group.id];
+              return (
+                <section className="nav-group" key={group.id}>
+                  <button
+                    type="button"
+                    className="nav-group-title"
+                    aria-expanded={open}
+                    onClick={() => toggleGroup(group.id)}
+                  >
+                    <span>{t(group.labelKey)}</span>
+                    <span className="nav-group-count">{group.items.length}</span>
+                  </button>
+                  {open ? (
+                    <div className="nav-group-links">
+                      {group.items.map((item) => (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          end={item.end}
+                          onClick={() => setNavOpen(false)}
+                          className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                          }
+                        >
+                          {t(item.labelKey)}
+                        </NavLink>
+                      ))}
+                    </div>
+                  ) : null}
+                </section>
+              );
+            })}
           </nav>
           <div className="sidebar-footer">
             <small>{t("signedInAs")}</small>
@@ -90,8 +169,34 @@ export function Layout() {
       <div className="content">
         {!embed ? (
           <header className="topbar">
+            <button
+              type="button"
+              className="btn btn-ghost nav-toggle"
+              aria-label={navOpen ? t("navClose") : t("navOpen")}
+              onClick={() => setNavOpen((open) => !open)}
+            >
+              {navOpen ? t("navClose") : t("navOpen")}
+            </button>
             <span className="topbar-title">{branding.productName}</span>
-            <span className="topbar-note">{t("approvalNote")}</span>
+            <div className="topbar-actions">
+              <button
+                type="button"
+                className="ui-mode-toggle"
+                data-testid="ui-mode-toggle"
+                aria-pressed={mode === "expert"}
+                aria-label={t("uiModeAria")}
+                title={t("uiModeHelp")}
+                onClick={toggle}
+              >
+                <span className={mode === "simple" ? "is-active" : ""}>
+                  {t("uiSimple")}
+                </span>
+                <span className={mode === "expert" ? "is-active" : ""}>
+                  {t("uiExpert")}
+                </span>
+              </button>
+              <span className="topbar-note">{t("approvalNote")}</span>
+            </div>
           </header>
         ) : null}
         <main id="main" className="main">

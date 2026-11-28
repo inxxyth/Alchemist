@@ -26,6 +26,7 @@ import {
   type CosignReadiness,
 } from "../../lib/cosign";
 import { useLocale } from "../LocaleProvider";
+import { Token } from "../Ui";
 
 function ModerationBody({ summary }: { summary: ModerationSummary | null }) {
   const { locale, t } = useLocale();
@@ -147,7 +148,7 @@ function CosignBody({ readiness }: { readiness: CosignReadiness | null }) {
               key={row.field}
             >
               <span className="alan-matrix-field">{row.field}</span>
-              <code>{row.selector}</code>
+              <Token label="portal selector">{row.selector}</Token>
               <span
                 className={`badge ${
                   row.status === "VERIFIED" ? "badge-good" : "badge-warning"

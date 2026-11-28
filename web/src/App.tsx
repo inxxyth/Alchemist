@@ -3,6 +3,7 @@ import { appBase } from "./api/client";
 import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import { LocaleProvider } from "./components/LocaleProvider";
+import { UiModeProvider } from "./components/UiModeProvider";
 import { HostBridgeProvider } from "./components/plugin/HostBridge";
 import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
@@ -195,12 +196,14 @@ export function App() {
   return (
     <AuthProvider>
       <LocaleProvider>
-        {/* Day 18: the signed-launch handshake runs before the router, so an
-            embedded plugin can exchange the host assertion and reload into a
-            session without a second auth path. */}
-        <HostBridgeProvider>
-          <AuthenticatedApp />
-        </HostBridgeProvider>
+        <UiModeProvider>
+          {/* Day 18: the signed-launch handshake runs before the router, so an
+              embedded plugin can exchange the host assertion and reload into a
+              session without a second auth path. */}
+          <HostBridgeProvider>
+            <AuthenticatedApp />
+          </HostBridgeProvider>
+        </UiModeProvider>
       </LocaleProvider>
     </AuthProvider>
   );

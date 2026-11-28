@@ -17,8 +17,10 @@ import {
   JsonBlock,
   Loading,
   PageHeader,
+  Section,
   StatTile,
   StatusBadge,
+  Token,
 } from "../components/Ui";
 import type { Tone } from "../api/types";
 
@@ -524,7 +526,7 @@ export function Attendance() {
               : "Nothing staged"}
           </h2>
           <p>
-            Batch <code>{result.batch_id}</code> ·{" "}
+            Batch <Token label="batch id">{result.batch_id}</Token> ·{" "}
             {result.counts.staged ?? 0} staged ·{" "}
             {result.counts.duplicate ?? 0} duplicate ·{" "}
             {result.counts.refused ?? 0} refused ·{" "}
@@ -547,11 +549,14 @@ export function Attendance() {
         </section>
       ) : null}
 
-      <section className="card">
-        <h2>School calendar</h2>
+      <Section
+        title="School calendar"
+        summary="Holiday dates drive the Friday/holiday double-count rule"
+        defaultOpen={false}
+      >
+        <section className="card">
         <p className="muted">
-          Holiday dates drive the Friday/holiday double-count rule. Adding a
-          date changes the effective-day math on the next scan.
+          Adding a date changes the effective-day math on the next scan.
         </p>
         <form className="form-row" onSubmit={(event) => void addCalendarDate(event)}>
           <label>
@@ -619,10 +624,15 @@ export function Attendance() {
             caption={`${calendar.data.count} calendar date(s)`}
           />
         ) : null}
-      </section>
+        </section>
+      </Section>
 
-      <section className="card">
-        <h2>Recent outreach</h2>
+      <Section
+        title="Recent outreach"
+        summary="Ledger of staged, sent, delivered and read notices"
+        defaultOpen={false}
+      >
+        <section className="card">
         <div className="button-row">
           <button
             type="button"
@@ -676,7 +686,8 @@ export function Attendance() {
             caption={`${ledger.data.count} ledger row(s)`}
           />
         ) : null}
-      </section>
+        </section>
+      </Section>
     </div>
   );
 }

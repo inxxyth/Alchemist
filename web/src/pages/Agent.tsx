@@ -10,6 +10,7 @@ import {
   Loading,
   PageHeader,
   StatusBadge,
+  Token,
 } from "../components/Ui";
 import {
   approvalHref,
@@ -65,7 +66,7 @@ function StepRow({ step }: { step: AgentStep }) {
         [{PHASE_LABELS[step.phase] ?? step.phase}]
       </span>
       <span className="agent-step-tool">
-        {step.tool ? <code>{step.tool}</code> : "—"}
+        {step.tool ? <Token label="tool">{step.tool}</Token> : "—"}
       </span>
       <span className="agent-step-arrow" aria-hidden="true">
         →
@@ -139,11 +140,11 @@ function EvidencePanel({ run }: { run: AgentRun }) {
                 {item.path.map((hop, index) => (
                   <span key={`${item.id}:${index}`}>
                     {index > 0 ? <span className="agent-hop-arrow">→</span> : null}
-                    <code>{hop}</code>
+                    <Token label="graph hop">{hop}</Token>
                   </span>
                 ))}
               </div>
-              <span className="muted agent-node-ids">
+              <span className="muted agent-node-ids ui-expert-only">
                 standard {String(item.evidence.standard_node_id ?? "—")} · policy{" "}
                 {String(item.evidence.policy_node_id ?? "—")}
               </span>

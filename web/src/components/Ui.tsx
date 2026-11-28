@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { Tone } from "../api/types";
+import { useUiMode } from "./UiModeProvider";
 
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
@@ -87,6 +88,154 @@ export function PageHeader({
       </div>
       {actions ? <div className="page-actions">{actions}</div> : null}
     </header>
+  );
+}
+
+/**
+ * A calm grouping primitive. The summary is a single line; the body is open
+ * by default so existing critical cards stay visible, but a user can fold a
+ * group away. Safety-critical content must never live inside a closed group.
+ */
+export function Section({
+  title,
+  summary,
+  count,
+  defaultOpen = true,
+  children,
+  bodyClassName,
+  testId,
+}: {
+  title: string;
+  summary?: string;
+  count?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+  bodyClassName?: string;
+  testId?: string;
+}) {
+  const { expert } = useUiMode();
+  return (
+    <details
+      className="ui-section"
+      open={expert || defaultOpen}
+      data-testid={testId}
+    >
+      <summary className="ui-section-summary">
+        <span className="ui-section-heading">
+          <strong>{title}</strong>
+          {summary ? <span className="ui-section-subtitle">{summary}</span> : null}
+        </span>
+        {count !== undefined ? (
+          <span className="ui-section-count">{count}</span>
+        ) : null}
+      </summary>
+      <div className={`ui-section-body${bodyClassName ? ` ${bodyClassName}` : ""}`}>
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/** A quiet technical reveal. Never use it to hide an approval/refusal state. */
+export function Disclosure({
+  label,
+  children,
+  testId,
+}: {
+  label: string;
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <details className="ui-disclosure" data-testid={testId}>
+      <summary>{label}</summary>
+      <div className="ui-disclosure-body">{children}</div>
+    </details>
+  );
+}
+
+/**
+ * A quiet identifier, hash, selector or endpoint. It is deliberately a span,
+ * not a button: several cards are contractually read-only and the browser
+ * tests assert that they contain no controls. The title carries the label.
+ */
+export function Token({
+  children,
+  label,
+  className,
+  testId,
+}: {
+  children: ReactNode;
+  label?: string;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <span
+      className={`ui-token${className ? ` ${className}` : ""}`}
+      title={label}
+      data-testid={testId}
+    >
+      <span className="ui-token-value">{children}</span>
+    </span>
+  );
+}
+
+export function QuietStat({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <div className="quiet-stat">
+      <span className="quiet-stat-label">{label}</span>
+      <span className="quiet-stat-value">{value}</span>
+      {detail ? <span className="quiet-stat-detail">{detail}</span> : null}
+    </div>
+  );
+}
+
+export function StatusDot({
+  tone = "neutral",
+  children,
+}: {
+  tone?: Tone;
+  children: ReactNode;
+}) {
+  return (
+    <span className={`ui-status ui-status-${tone}`}>
+      <span className="ui-status-dot" aria-hidden="true" />
+      <span>{children}</span>
+    </span>
+  );
+}
+
+export function QueueRow({
+  title,
+  meta,
+  status,
+  action,
+  testId,
+}: {
+  title: ReactNode;
+  meta?: ReactNode;
+  status?: ReactNode;
+  action?: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <div className="queue-row" data-testid={testId}>
+      <div className="queue-row-main">
+        <strong>{title}</strong>
+        {meta ? <span className="queue-row-meta">{meta}</span> : null}
+      </div>
+      {status ? <div className="queue-row-status">{status}</div> : null}
+      {action ? <div className="queue-row-action">{action}</div> : null}
+    </div>
   );
 }
 

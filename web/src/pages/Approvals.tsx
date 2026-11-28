@@ -3,7 +3,14 @@ import { api } from "../api/client";
 import type { AuditEntry } from "../api/types";
 import { ApprovalList } from "../components/ApprovalList";
 import { ApprovalRejections } from "../components/ApprovalRejections";
-import { DataTable, ErrorState, JsonBlock, Loading, PageHeader } from "../components/Ui";
+import {
+  DataTable,
+  ErrorState,
+  JsonBlock,
+  Loading,
+  PageHeader,
+  Section,
+} from "../components/Ui";
 import { useAsync } from "../lib/useAsync";
 
 export function Approvals() {
@@ -20,8 +27,7 @@ export function Approvals() {
         }
       />
       <ApprovalList onChanged={() => setNonce((value) => value + 1)} refreshToken={nonce} />
-      <section className="card">
-        <h2>Rejected</h2>
+      <Section title="Rejected" defaultOpen>
         <p className="muted">
           A rejection keeps the reviewer's note. Re-staging stages the same action
           again as a pending row; it does not send, approve or execute anything.
@@ -30,11 +36,15 @@ export function Approvals() {
           refreshToken={nonce}
           onChanged={() => setNonce((value) => value + 1)}
         />
-      </section>
-      <section className="card">
-        <h2>Audit trail</h2>
+      </Section>
+      <Section
+        title="Audit trail"
+        summary="Who approved what, which side effect ran, and which requests were refused"
+        defaultOpen={false}
+        testId="approvals-audit"
+      >
         <AuditTable key={nonce} />
-      </section>
+      </Section>
     </div>
   );
 }

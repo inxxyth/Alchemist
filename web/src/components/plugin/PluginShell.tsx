@@ -25,7 +25,7 @@ import {
 } from "../../lib/plugin";
 import type { MessageKey } from "../../lib/branding";
 import { useAsync } from "../../lib/useAsync";
-import { EmptyState, ErrorState, Loading } from "../Ui";
+import { EmptyState, ErrorState, Loading, Section } from "../Ui";
 import { Composer } from "../chat/Composer";
 import { EvidenceRail } from "../chat/EvidenceRail";
 import { MessageBubble } from "../chat/MessageBubble";
@@ -77,6 +77,24 @@ const WORKBENCH_DETAIL_KEYS: Record<string, MessageKey> = {
   "/templates": "workbenchTemplates",
   "/connectors": "connectorsSubtitle",
 };
+
+const WORKBENCH_GROUPS: { labelKey: MessageKey; paths: string[] }[] = [
+  {
+    labelKey: "navWork",
+    paths: [
+      "/", "/agent", "/attendance", "/clinic", "/compliance", "/grading",
+      "/curriculum", "/substitutes", "/executive", "/sinker", "/artifacts",
+    ],
+  },
+  {
+    labelKey: "navTrust",
+    paths: ["/approvals", "/audit", "/graph"],
+  },
+  {
+    labelKey: "navSettings",
+    paths: ["/templates", "/connectors"],
+  },
+];
 
 function statusKey(status: string | null | undefined): MessageKey {
   switch (status) {
@@ -276,83 +294,78 @@ function AlanPanel() {
           )}
         </section>
 
+        <section
+          className="card alan-card alan-conversation"
+          aria-label={t("conversationSection")}
+        >
+          <div
+            className="alan-run-status"
+            data-testid="alan-status"
+            aria-live="polite"
+          >
+            <span className={`alan-dot alan-dot-${tone}`} aria-hidden="true" />
+            <span>{status}</span>
+          </div>
+
+          <div
+            className="alan-transcript"
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+            aria-label={t("conversationTranscript")}
+            data-testid="alan-transcript"
+          >
+            {chat.messages.length === 0 ? (
+              <EmptyState
+                title={activeId ? t("noMessagesYet") : t("startConversation")}
+                detail={
+                  activeId
+                    ? t("askIntro")
+                    : t("createThreadIntro")
+                }
+              />
+            ) : (
+              chat.messages.map((message) => (
+                <MessageBubble key={message.message_id} message={message} />
+              ))
+            )}
+          </div>
+
+          {reconnect ? (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() =>
+                activeId &&
+                void openStream(activeId, lastMessage?.created_at ?? null)
+              }
+            >
+              {t("reconnect")}
+            </button>
+          ) : null}
+
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={() => void send()}
+            onCancel={() => void cancel()}
+            disabled={!activeId || busy}
+            running={running}
+            error={error}
+            voiceThreadId={activeId}
+            runStatus={chat.run?.status ?? null}
+            lastAnswer={lastAnswer}
+            onVoiceTranscript={(text) => sendContent(text)}
+            onVoiceStop={() => void cancel()}
+          />
+        </section>
+
         <section className="card alan-card" aria-label={t("evidenceSection")}>
           <h2>{t("evidenceHeading")}</h2>
           <EvidenceRail message={lastAnswer} />
           <p className="muted">{t("alanGuardrail")}</p>
         </section>
       </div>
-
-      <section
-        className="card alan-card alan-conversation"
-        aria-label={t("conversationSection")}
-      >
-        <div
-          className="alan-run-status"
-          data-testid="alan-status"
-          aria-live="polite"
-        >
-          <span className={`alan-dot alan-dot-${tone}`} aria-hidden="true" />
-          <span>{status}</span>
-          {chat.run?.run_id ? (
-            <span className="muted">
-              {" "}· {t("runLabel")} {chat.run.run_id.slice(0, 8)}
-            </span>
-          ) : null}
-        </div>
-
-        <div
-          className="alan-transcript"
-          role="log"
-          aria-live="polite"
-          aria-relevant="additions"
-          aria-label={t("conversationTranscript")}
-          data-testid="alan-transcript"
-        >
-          {chat.messages.length === 0 ? (
-            <EmptyState
-              title={activeId ? t("noMessagesYet") : t("startConversation")}
-              detail={
-                activeId
-                  ? t("askIntro")
-                  : t("createThreadIntro")
-              }
-            />
-          ) : (
-            chat.messages.map((message) => (
-              <MessageBubble key={message.message_id} message={message} />
-            ))
-          )}
-        </div>
-
-        {reconnect ? (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() =>
-              activeId &&
-              void openStream(activeId, lastMessage?.created_at ?? null)
-            }
-          >
-            {t("reconnect")}
-          </button>
-        ) : null}
-
-        <Composer
-          value={draft}
-          onChange={setDraft}
-          onSend={() => void send()}
-          onCancel={() => void cancel()}
-          disabled={!activeId || busy}
-          running={running}
-          error={error}
-          voiceThreadId={activeId}
-          runStatus={chat.run?.status ?? null}
-          lastAnswer={lastAnswer}
-          onVoiceTranscript={(text) => sendContent(text)}
-          onVoiceStop={() => void cancel()}
-        />
-      </section>
     </div>
   );
 }
@@ -361,29 +374,42 @@ function Workbench() {
   const { t } = useLocale();
   const { embedded, open } = useHostBridge();
   return (
-    <div className="grid-2 alan-workbench">
-      {WORKBENCH_LABEL_KEYS &&
-        Object.entries(WORKBENCH_LABEL_KEYS).map(([to, labelKey]) => {
-          const detail = t(WORKBENCH_DETAIL_KEYS[to]);
-          // Embedded: the host owns navigation (PLAN §2.1), so the card asks
-          // the host to open the page instead of routing inside the frame.
-          return embedded ? (
-            <button
-              key={to}
-              type="button"
-              className="card alan-card alan-workbench-card"
-              onClick={() => open(to)}
-            >
-              <strong>{t(labelKey)}</strong>
-              <span className="muted">{detail}</span>
-            </button>
-          ) : (
-            <Link key={to} className="card alan-card alan-workbench-card" to={to}>
-              <strong>{t(labelKey)}</strong>
-              <span className="muted">{detail}</span>
-            </Link>
-          );
-        })}
+    <div className="alan-workbench-groups">
+      {WORKBENCH_GROUPS.map((group) => (
+        <Section
+          key={group.labelKey}
+          title={t(group.labelKey)}
+          count={group.paths.length}
+          defaultOpen
+        >
+          <div className="grid-2 alan-workbench">
+            {group.paths.map((to) => {
+              const labelKey = WORKBENCH_LABEL_KEYS[to];
+              if (!labelKey) return null;
+              const detail = t(WORKBENCH_DETAIL_KEYS[to]);
+              // Embedded: the host owns navigation (PLAN §2.1), so the card
+              // asks the host to open the page instead of routing inside the
+              // frame.
+              return embedded ? (
+                <button
+                  key={to}
+                  type="button"
+                  className="card alan-card alan-workbench-card"
+                  onClick={() => open(to)}
+                >
+                  <strong>{t(labelKey)}</strong>
+                  <span className="muted">{detail}</span>
+                </button>
+              ) : (
+                <Link key={to} className="card alan-card alan-workbench-card" to={to}>
+                  <strong>{t(labelKey)}</strong>
+                  <span className="muted">{detail}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </Section>
+      ))}
     </div>
   );
 }
@@ -412,12 +438,8 @@ export function PluginShell({ variant }: { variant: PluginVariant }) {
       <header className="alan-header">
         <div>
           <h1>{t("pluginTitle")}</h1>
-          <p className="muted">{t("alanGuardrail")}</p>
         </div>
         <div className="alan-header-actions">
-          <span className="alan-badge" aria-label={t("humanApprovalRequired")}>
-            {t("humanApprovalRequired")}
-          </span>
           {embedded ? (
             <button
               type="button"

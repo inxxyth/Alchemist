@@ -135,6 +135,7 @@ e2e-alan:
 	  e2e/artifact-viewer.spec.ts e2e/templates.spec.ts e2e/rtl-arabic.spec.ts \
 	  e2e/connectors.spec.ts e2e/whatsapp.spec.ts e2e/teams.spec.ts \
 	  e2e/host.spec.ts e2e/voice.spec.ts e2e/day24-performance.spec.ts \
+	  e2e/ui-quiet.spec.ts \
 	  2>&1 | tee ../evidence/alan/playwright-alan-day24.log'
 
 # ALAN-1 Day 24 — deterministic synthetic demo seed and 20 golden prompts.

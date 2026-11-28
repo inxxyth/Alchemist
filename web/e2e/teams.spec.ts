@@ -135,8 +135,10 @@ test("the notes card proposes and never assigns", async ({ page }) => {
     notes.getByRole("button", { name: /send|approve|assign/i }),
   ).toHaveCount(0);
 
-  // The brief cites both sources.
+  // The brief cites both sources. Wait for the read-only brief request to
+  // settle; the notes parse can finish before the overview cards do.
   const brief = page.getByTestId("alan-teams-brief");
   const evidence = brief.getByTestId("alan-teams-evidence-row");
+  await expect(evidence.first()).toBeVisible({ timeout: 20_000 });
   expect(await evidence.count()).toBeGreaterThanOrEqual(2);
 });

@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
-import { formatAsOf, shortHash, type ChatOverview } from "../../lib/chat";
+import { formatAsOf, type ChatOverview } from "../../lib/chat";
 import {
   BRIEF_TIME_LABEL,
   briefAsOf,
@@ -23,10 +23,17 @@ import {
   briefUnavailableText,
 } from "../../lib/brief";
 import type { MessageKey } from "../../lib/branding";
+import { humanize } from "../../lib/format";
 import { useAsync } from "../../lib/useAsync";
 import { useLocale } from "../LocaleProvider";
-import { ErrorState, Loading, StatTile } from "../Ui";
-import { BarChart, Donut, Sparkline } from "./Infographic";
+import {
+  ErrorState,
+  Loading,
+  Section,
+  StatTile,
+  StatusDot,
+} from "../Ui";
+import { Sparkline } from "./Infographic";
 import { ConnectorHealthCard, InboxCard } from "./ConnectorCards";
 import { HostIntegrationCard } from "./HostIntegrationCard";
 import { WhatsAppCard } from "./WhatsAppCard";
@@ -40,24 +47,22 @@ import { AttendanceOutreachCard, FamilyShieldCard } from "./OutreachCards";
 import { GradingModerationCard, PortalCosignCard } from "./ModerationCards";
 
 const TILE_LABELS: MessageKey[] = [
-  "tileWorkToday",
   "tileNeedsYou",
-  "tileFiles",
+  "tileWorkToday",
   "tileHoursReturned",
 ];
 
 const TILE_DETAILS: MessageKey[] = [
-  "tileWorkTodayDetail",
   "tileNeedsYouDetail",
-  "tileFilesDetail",
+  "tileWorkTodayDetail",
   "tileHoursReturnedDetail",
 ];
 
-function tileValues(data: ChatOverview): string[] {
+function tileValues(data: ChatOverview, locale: string): string[] {
+  const count = new Intl.NumberFormat(locale);
   return [
-    String(data.tiles.work_today.count ?? 0),
-    String(data.tiles.needs_you.count ?? 0),
-    String(data.tiles.files.count ?? 0),
+    count.format(data.tiles.needs_you.count ?? 0),
+    count.format(data.tiles.work_today.count ?? 0),
     (data.tiles.hours_returned.hours ?? 0).toFixed(1),
   ];
 }
@@ -85,15 +90,9 @@ export function Overview() {
     );
   }
 
-  const values = tileValues(data);
+  const values = tileValues(data, locale);
   const week = data.week.map((day) => day.count);
   const workflows = data.workflows.map((row) => row.count);
-  const workflowLabels = data.workflows.map((row) => row.workflow);
-  const approvalSeries = [
-    data.approvals.approved,
-    data.approvals.rejected,
-    data.approvals.pending,
-  ];
   const pending = data.tiles.needs_you.count ?? 0;
   const brief = data.brief;
   const briefLineItems = briefLines(brief);
@@ -112,9 +111,6 @@ export function Overview() {
         <p className="alan-greeting">{t("greeting")}</p>
         <p className="muted">
           {t("overviewAsOf", { as_of: formatAsOf(data.as_of) })}
-          {data.policy_pack_version
-            ? ` · ${t("packLabel", { pack: shortHash(data.policy_pack_version) })}`
-            : ""}
         </p>
       </div>
 
@@ -131,52 +127,58 @@ export function Overview() {
 
       <div className="grid-2">
         <article className="card alan-card">
-          <h2>{t("workDone7d")}</h2>
-          <Sparkline
-            values={week}
-            label={t("workDone7dAria")}
-            rtl={rtl}
-          />
-          <p className="muted">
-            {t("runsLastSeven", {
-              count: week.reduce((sum, count) => sum + count, 0),
-              timezone: data.timezone,
-            })}
-          </p>
+          <h2>{t("weekAtAGlance")}</h2>
+          <div className="alan-chart-pair">
+            <div>
+              <Sparkline
+                values={week}
+                label={t("workDone7dAria")}
+                rtl={rtl}
+              />
+              <p className="muted">
+                {t("runsLastSeven", {
+                  count: week.reduce((sum, count) => sum + count, 0),
+                  timezone: data.timezone,
+                })}
+              </p>
+            </div>
+            <div>
+              <h3>{t("workflowsToday")}</h3>
+              {workflows.length === 0 ? (
+                <p className="muted">{t("noRunsToday")}</p>
+              ) : (
+                <ul className="alan-workflow-list">
+                  {data.workflows.slice(0, 4).map((row) => (
+                    <li key={row.workflow}>
+                      <span>{humanize(row.workflow)}</span>
+                      <strong>{row.count}</strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
         </article>
 
         <article className="card alan-card">
-          <h2>{t("workflowsToday")}</h2>
-          <BarChart
-            values={workflows}
-            labels={workflowLabels}
-            label={t("workflowsTodayAria")}
-            rtl={rtl}
-          />
-          <p className="muted">
-            {workflows.length === 0
-              ? t("noRunsToday")
-              : workflowLabels.join(" · ")}
-          </p>
-        </article>
-
-        <article className="card alan-card">
-          <h2>{t("approvalOutcomes")}</h2>
-          <Donut values={approvalSeries} label={t("approvalOutcomesAria")} />
-          <ul className="alan-legend">
-            <li>
-              <span className="alan-dot alan-dot-good" aria-hidden="true" />
-              {t("approved", { count: data.approvals.approved })}
-            </li>
-            <li>
-              <span className="alan-dot alan-dot-critical" aria-hidden="true" />
-              {t("rejected", { count: data.approvals.rejected })}
-            </li>
-            <li>
-              <span className="alan-dot alan-dot-warning" aria-hidden="true" />
-              {t("pending", { count: data.approvals.pending })}
-            </li>
-          </ul>
+          <h2>{t("approvalSummary")}</h2>
+          <div className="alan-approval-summary">
+            <span>
+              <StatusDot tone="good">
+                {t("approved", { count: data.approvals.approved })}
+              </StatusDot>
+            </span>
+            <span>
+              <StatusDot tone="critical">
+                {t("rejected", { count: data.approvals.rejected })}
+              </StatusDot>
+            </span>
+            <span>
+              <StatusDot tone="warning">
+                {t("pending", { count: data.approvals.pending })}
+              </StatusDot>
+            </span>
+          </div>
           <p className="muted">
             {data.approvals.total === 0
               ? t("noDecisions")
@@ -240,21 +242,48 @@ export function Overview() {
 
           <p className="muted">{t("alanGuardrail")}</p>
         </article>
-
-        <WelfareCard />
-        <DataHealthCard />
-        <ConnectorHealthCard rows={data.connectors} />
-        <HostIntegrationCard />
-        <InboxCard />
-        <WhatsAppCard />
-        <TeamsStagedCard />
-        <TeamsBriefCard />
-        <TeamsNotesCard />
-        <FamilyShieldCard />
-        <AttendanceOutreachCard />
-        <GradingModerationCard />
-        <PortalCosignCard />
       </div>
+
+      <Section
+        title={t("needsYou")}
+        count={pending > 0 ? pending : undefined}
+        defaultOpen
+        testId="alan-overview-needs-you"
+      >
+        <div className="alan-signal-grid">
+          <WelfareCard />
+          <FamilyShieldCard />
+          <AttendanceOutreachCard />
+          <GradingModerationCard />
+          <PortalCosignCard />
+        </div>
+      </Section>
+
+      <Section
+        title={t("overviewOperations")}
+        defaultOpen
+        testId="alan-overview-operations"
+      >
+        <div className="alan-signal-grid">
+          <DataHealthCard />
+          <ConnectorHealthCard rows={data.connectors} />
+          <HostIntegrationCard />
+        </div>
+      </Section>
+
+      <Section
+        title={t("overviewChannels")}
+        defaultOpen
+        testId="alan-overview-channels"
+      >
+        <div className="alan-signal-grid">
+          <InboxCard />
+          <WhatsAppCard />
+          <TeamsStagedCard />
+          <TeamsBriefCard />
+          <TeamsNotesCard />
+        </div>
+      </Section>
 
       <article className="card alan-card alan-approvals">
         <h2>{t("needsYou")}</h2>
