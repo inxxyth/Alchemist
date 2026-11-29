@@ -1654,3 +1654,21 @@ leave, policy and ROI.
 **Verification:** `make test` **660 pytest + 14/14 live**; web **256 tests**;
 `tsc --noEmit` and `npm run build` green. Phase 1 remains open: deeper tool
 coverage and the 412-scenario benchmark re-run.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: the real morning brief (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.20 | `overview.brief` tool | DONE | `agent/tools.py`, `alan/tool_manifest.py`, `alan/concierge.py` | `pytest test_alan_brain_phase1.py test_alan_tool_manifest.py` green; live benchmark | Wraps `alan.brief.collect`: counted school-work rows plus a “since yesterday” view grouped from `audit_log`. Emits `overview` evidence, reads only, no model call and no invented zero. `chat` joins `READ_PERMISSIONS` so chat-surface read tools are reachable while the propose/write intersection is unchanged. |
+| BRAIN1.21 | Brief fallback, not a model claim | DONE | `agent/planner.py` | 20/20 brief benchmark; live | If the planner times out, returns an empty/invalid plan, or returns a bare unevidenced claim for a brief/change goal, Alan executes the real brief read. A genuine clarifying question still wins. Fixed a cursor bug that made the fallback plan look complete before step 1. |
+| BRAIN1.22 | Integral float tool arguments | DONE | `agent/policy.py`, `test_agent_run.py` | `pytest test_agent_run.py` green | Models emit `20.0` for an integer schema; integral floats are normalised to ints, fractions still fail `ARGS_INVALID`. |
+| BRAIN1.23 | Honest benchmark scoring + filters | DONE | `scripts/alan_agent_benchmark.py`, `scripts/alan_golden_prompts.py`, `test_alan_agent_benchmark.py` | `pytest test_alan_agent_benchmark.py` green | `NEEDS_INPUT` counts as a clarification; a domain target (`clinic`) accepts its tool pill (`clinic_visits`); `--category`/`--expected` filters; 0.5s poll stays under the API rate gate; failures keep `error_detail`. |
+
+**Live benchmark:** `brief` **20/20** (was 0/20 in the Phase 0 baseline).
+“Give me the morning brief and what needs me today.” and “What changed in the
+school since yesterday?” both return counted facts with `overview` evidence;
+“Please …” and leadership-meeting variants pass too.
+
+**Verification:** `make test` **669 pytest + 14/14 live**; `git diff --check`
+clean. Phase 1 remains open: the gate needs **30 multi-step scenarios**; the
+brief covers 20, so timetable coverage/repair is next.

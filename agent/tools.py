@@ -1154,6 +1154,82 @@ def clinic_visits_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     }, evidence=evidence)
 
 
+def overview_brief(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """The real morning brief plus a grounded "since yesterday" change view.
+
+    The brief counts current work from the school's own tables; the change
+    view counts yesterday's audit events by type. Both are reads, both carry
+    their source, and neither invents a number when a table is empty.
+    """
+    from alan import brief as brief_service
+
+    payload = brief_service.collect(ctx.school_id)
+    if str(payload.get("status")) == "REFUSED":
+        return _fail(
+            "NO_EVIDENCE",
+            str(payload.get("refusal_reason")
+                or "The brief could not read any of its sources."),
+        )
+
+    change_rows = _pg_rows(
+        ctx,
+        """
+        SELECT event_type, COUNT(*) AS count
+        FROM audit_log
+        WHERE school_id = %s
+          AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date =
+              ((NOW() AT TIME ZONE 'Asia/Dubai')::date - 1)
+        GROUP BY event_type
+        ORDER BY count DESC, event_type
+        """,
+        (ctx.school_id,),
+    )
+    changes = {str(row["event_type"]): int(row["count"] or 0)
+               for row in change_rows}
+    change_total = sum(changes.values())
+
+    lines = payload.get("lines") or []
+    unavailable = payload.get("unavailable") or []
+    summary = str(payload.get("answer") or "").strip()
+    if change_total:
+        detail = ", ".join(
+            f"{count} {event_type}" for event_type, count in changes.items())
+        summary = (summary + " " if summary else "") + (
+            f"Since yesterday: {change_total} audit event(s) ({detail}).")
+    elif summary:
+        summary += " No audit events were recorded yesterday."
+
+    as_of = str(payload.get("as_of") or datetime.now(timezone.utc).isoformat())
+    evidence = [{
+        "kind": "overview",
+        "id": f"overview:{payload.get('brief_date')}",
+        "source": "morning_brief+audit_log",
+        "as_of": as_of,
+        "row_count": len(lines),
+        "change_count": change_total,
+        "domains": sorted({str(line.get("domain")) for line in lines
+                           if line.get("domain")}),
+    }]
+    version = payload.get("policy_pack_version")
+    if version:
+        evidence[0]["policy_pack_version"] = version
+
+    return ToolResult(ok=True, observation={
+        "brief_date": payload.get("brief_date"),
+        "as_of": as_of,
+        "lines": [
+            {"key": line.get("key"), "label": line.get("label"),
+             "count": line.get("count"), "unit": line.get("unit"),
+             "domain": line.get("domain"), "source": line.get("source")}
+            for line in lines
+        ],
+        "unavailable": unavailable,
+        "changes_since_yesterday": changes,
+        "change_count": change_total,
+        "summary": summary,
+    }, evidence=evidence)
+
+
 def staff_leave_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """Teacher leave-day counts for a school-week window, from real rows."""
     start, end, label = _window_bounds(args)
@@ -1760,6 +1836,22 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_visits_summary,
+    ),
+    "overview.brief": ToolSpec(
+        name="overview.brief",
+        summary=(
+            "The morning brief for the school: counted items that need a human "
+            "today, plus what changed since yesterday from the audit log."
+        ),
+        params={
+            "type": "object",
+            "properties": {},
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=overview_brief,
     ),
     "staff.leave.summary": ToolSpec(
         name="staff.leave.summary",

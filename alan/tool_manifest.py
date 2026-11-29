@@ -313,6 +313,7 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("overview.summary", "dashboard", "Work today, needs you, files, hours.", "chat"),
     _read("overview.infographics", "dashboard", "Series for the overview charts.", "chat"),
     _read("overview.brief", "dashboard", "The latest morning brief.", "chat",
+          implemented=True,
           evidence=("source", "as_of", "row_count", "run_id")),
 )
 

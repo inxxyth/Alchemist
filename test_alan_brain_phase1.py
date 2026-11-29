@@ -383,3 +383,130 @@ def test_question_heuristic_keeps_claims_as_refusals():
     assert not looks_like_question("The carbon footprint is 41 tonnes.")
     assert not looks_like_question("No teacher leave requests overlap this week.")
     assert not looks_like_question("")
+
+
+class _FakeOverviewLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {
+            "thought": "Read the real morning brief.",
+            "plan": [{
+                "step": 1,
+                "tool": "overview.brief",
+                "args": {},
+                "why": "Count the school's own work rows.",
+            }],
+            "next": {"tool": "overview.brief", "args": {}},
+            "done": False,
+        }
+
+
+def test_overview_brief_runs_through_the_runtime(tenant):
+    sid, _ = tenant
+    services = replace(main._agent_services(), llm=_FakeOverviewLLM())
+    runtime = AgentRuntime(
+        services=services, school_id=sid, actor="brain_test",
+        role="service",
+        permissions=frozenset({"clinic", "dashboard", "compliance",
+                               "graph", "curriculum", "substitutes",
+                               "executive", "chat"}),
+        max_steps=12, max_llm_calls=2, deadline_s=10.0,
+    )
+    result = runtime.run(
+        "Give me the morning brief and what needs me today.",
+        intent="unknown")
+    assert result["status"] == "SUCCEEDED", (
+        result.get("refusal_reason"), result.get("outcome"))
+    answer = str(result.get("outcome", {}).get("answer", ""))
+    assert answer.startswith("Morning brief")
+    kinds = {str(item.get("kind"))
+             for step in result.get("steps") or []
+             for item in step.get("evidence") or []}
+    assert "overview" in kinds
+
+
+class _FakeEmptyPlanLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {"thought": "Could not decide.", "plan": [], "next": None,
+                "done": False}
+
+
+def test_brief_goal_falls_back_to_the_real_brief_read():
+    goal = "Give me the morning brief and what needs me today."
+    planner = LLMPlanner(
+        _FakeEmptyPlanLLM(), DeterministicPlanner(goal, "unknown"),
+        lambda: 10.0,
+        permissions=frozenset({"dashboard", "clinic"}),
+    )
+    decision = planner.first_plan(goal, [{"name": "overview.brief"}])
+    assert decision.done is False
+    assert decision.next["tool"] == "overview.brief"
+    assert decision.plan[0]["tool"] == "overview.brief"
+
+
+class _FakeClaimLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {"thought": "Guessing.", "plan": [], "next": None,
+                "done": True, "answer": "The school has 12 issues."}
+
+
+def test_brief_bare_claim_falls_back_instead_of_refusing():
+    goal = "Give me the morning brief and what needs me today."
+    planner = LLMPlanner(
+        _FakeClaimLLM(), DeterministicPlanner(goal, "unknown"),
+        lambda: 10.0,
+        permissions=frozenset({"dashboard"}),
+    )
+    decision = planner.first_plan(goal, [{"name": "overview.brief"}])
+    assert decision.done is False
+    assert decision.next["tool"] == "overview.brief"
+
+
+class _TimeoutLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        raise RuntimeError("planner timed out")
+
+
+def test_brief_goal_falls_back_when_the_model_times_out():
+    goal = "Give me the morning brief and what needs me today."
+    planner = LLMPlanner(
+        _TimeoutLLM(), DeterministicPlanner(goal, "unknown"),
+        lambda: 10.0,
+        permissions=frozenset({"dashboard"}),
+    )
+    decision = planner.first_plan(goal, [{"name": "overview.brief"}])
+    assert decision.done is False
+    assert decision.next["tool"] == "overview.brief"
+
+
+def test_brief_falls_back_end_to_end_when_the_model_returns_nothing(tenant):
+    sid, _ = tenant
+    services = replace(main._agent_services(), llm=_FakeEmptyPlanLLM())
+    runtime = AgentRuntime(
+        services=services, school_id=sid, actor="brain_test",
+        role="service",
+        permissions=frozenset({"dashboard", "clinic", "compliance",
+                               "executive", "chat"}),
+        max_steps=12, max_llm_calls=2, deadline_s=10.0,
+    )
+    result = runtime.run(
+        "Give me the morning brief and what needs me today.",
+        intent="unknown")
+    assert result["status"] == "SUCCEEDED", (
+        result.get("refusal_reason"), result.get("outcome"))
+    assert result["steps_used"] == 1
+
+
+def test_overview_brief_is_reachable_from_the_chat_surface():
+    from agent.tools import catalogue_for
+    from alan.concierge import READ_PERMISSIONS
+
+    names = {tool["name"] for tool in catalogue_for(frozenset(READ_PERMISSIONS))}
+    assert "overview.brief" in names

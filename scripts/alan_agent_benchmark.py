@@ -443,6 +443,7 @@ def score(scenario: Scenario, result: dict[str, Any]) -> dict[str, Any]:
         "passed": passed,
         "reason": reason,
         "elapsed_ms": result.get("elapsed_ms"),
+        "error_detail": (result.get("content") if status == "ERROR" else None),
         "note": scenario.note,
     }
 

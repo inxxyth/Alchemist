@@ -45,6 +45,9 @@ READ_TOOLS: frozenset[str] = frozenset({
 READ_PERMISSIONS: frozenset[str] = frozenset({
     "dashboard", "compliance", "graph", "clinic", "curriculum",
     "substitutes", "executive",
+    # Chat-surface read tools (the morning brief and overview) are read-only;
+    # the intersection still blocks every propose/write tool.
+    "chat",
 })
 
 #: risk type aliases.  The alias selects *which* risk's governing clause is

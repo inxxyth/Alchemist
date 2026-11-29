@@ -513,6 +513,23 @@ def _is_broad_goal(goal: str) -> bool:
     return any(cue in text for cue in _BROAD_CUES)
 
 
+_BRIEF_CUES = (
+    "morning brief", "what needs me", "what changed", "since yesterday",
+    "leadership meeting",
+)
+
+
+def _is_brief_goal(goal: str) -> bool:
+    text = str(goal or "").lower()
+    return any(cue in text for cue in _BRIEF_CUES)
+
+
+def _brief_plan() -> list[dict[str, Any]]:
+    """Deterministic brief route when the model returns no usable plan."""
+    return [_plan_step(1, "overview.brief", {},
+                       "Read the school's morning brief and change view.")]
+
+
 def _broad_coverage_steps() -> list[dict[str, Any]]:
     """Cross-domain read coverage for a leadership brief.
 
@@ -631,6 +648,37 @@ class LLMPlanner:
             }
         return _fn
 
+    def _brief_decision(self, goal: str, catalogue: list[dict[str, Any]],
+                        thought: str = "") -> Optional[Decision]:
+        """A brief goal always reads the real brief, never a model claim.
+
+        Used when the model returns an empty/unusable plan, a bare unevidenced
+        answer, or times out. The tools are real reads; no answer is invented.
+        """
+        if not _is_brief_goal(goal):
+            return None
+        allowed = {
+            str(tool.get("name"))
+            for tool in catalogue
+            if isinstance(tool, dict) and tool.get("name")
+        }
+        if allowed and "overview.brief" not in allowed:
+            return None
+        candidate = _brief_plan()
+        self.deterministic.plan = candidate
+        # Next_step advances the cursor when it hands out step 1; advancing it
+        # here would make the plan look already complete and refuse.
+        self.deterministic._cursor = 0
+        return Decision(
+            done=False,
+            next={"tool": candidate[0]["tool"],
+                  "args": dict(candidate[0]["args"]),
+                  "why": candidate[0]["why"]},
+            thought=thought[:500],
+            plan=candidate,
+            llm_calls=1,
+        )
+
     def first_plan(self, goal: str, catalogue: list[dict[str, Any]],
                    ctx: Any = None) -> Decision:
         fallback = self.deterministic.first_plan(goal, catalogue, ctx)
@@ -655,25 +703,44 @@ class LLMPlanner:
                 allow_fallback_model=False,
             )
         except Exception as exc:
+            brief = self._brief_decision(
+                goal, catalogue,
+                "LLM planner failed; reading the real brief.")
+            if brief is not None:
+                return brief
             raise PlannerTimeout(str(exc)) from exc
-        if raw.get("done") and str(raw.get("answer") or "").strip():
-            answer = str(raw.get("answer")).strip()[:1000]
-            return Decision(
-                done=True,
-                answer=answer,
-                thought=str(raw.get("thought") or "")[:500],
-                clarify=bool(raw.get("needs_input")) or looks_like_question(answer),
-                llm_calls=1,
-            )
-        plan = raw.get("plan")
-        if not isinstance(plan, list) or not plan:
-            fallback.llm_calls = 1
-            return fallback
+
+        thought = str(raw.get("thought") or "")
+        answer = str(raw.get("answer") or "").strip()
         allowed_tools = {
             str(tool.get("name"))
             for tool in catalogue
             if isinstance(tool, dict) and tool.get("name")
         }
+        if raw.get("done") and answer:
+            clarify = (bool(raw.get("needs_input"))
+                       or looks_like_question(answer))
+            # A bare unevidenced claim is never an answer. For a brief goal,
+            # execute the real brief read; otherwise keep the refusal path.
+            if clarify or not _is_brief_goal(goal):
+                return Decision(
+                    done=True,
+                    answer=answer[:1000],
+                    thought=thought[:500],
+                    clarify=clarify,
+                    llm_calls=1,
+                )
+            brief = self._brief_decision(goal, catalogue, thought)
+            if brief is not None:
+                return brief
+
+        plan = raw.get("plan")
+        if not isinstance(plan, list) or not plan:
+            brief = self._brief_decision(goal, catalogue, thought)
+            if brief is not None:
+                return brief
+            fallback.llm_calls = 1
+            return fallback
         cleaned: list[dict[str, Any]] = []
         for index, item in enumerate(plan[:8], start=1):
             if not isinstance(item, dict) or not isinstance(item.get("tool"), str):
@@ -687,10 +754,16 @@ class LLMPlanner:
                 "why": str(item.get("why") or "")[:240],
             })
         if not cleaned:
+            brief = self._brief_decision(goal, catalogue, thought)
+            if brief is not None:
+                return brief
             fallback.llm_calls = 1
             return fallback
-        if _is_broad_goal(goal) and len(cleaned) < 3:
-            present = {str(step.get("tool")) for step in cleaned}
+        present = {str(step.get("tool")) for step in cleaned}
+        # overview.brief already reads every brief domain; augmenting it
+        # would double the work and exhaust the chat budget.
+        if (_is_broad_goal(goal) and len(cleaned) < 3
+                and "overview.brief" not in present):
             for step in _broad_coverage_steps():
                 if step["tool"] in present:
                     continue

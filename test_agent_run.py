@@ -320,6 +320,16 @@ def test_7_invalid_args_are_rejected(seeded):
     assert run["refusal_code"] == "ARGS_INVALID"
 
 
+def test_7b_integral_float_arguments_are_coerced(seeded):
+    # Models emit 7.0 for an integer field; only a fraction is invalid.
+    planner = ScriptedPlanner([{
+        "tool": "attendance.classify", "args": {"grade_level": 7.0},
+    }])
+    run = _run("Why did Grade 7 attendance drop?", planner=planner)
+    assert run["status"] == "SUCCEEDED", run
+    assert run["steps_used"] == 1
+
+
 def test_8_alternating_loop_is_detected(seeded):
     planner = ScriptedPlanner([
         {"tool": "roster.query", "args": {"grades": [7]}},

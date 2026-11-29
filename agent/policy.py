@@ -287,9 +287,26 @@ def _matches_type(value: Any, expected: str) -> bool:
     return False
 
 
+def _coerce_scalar(value: Any, expected: Any) -> Any:
+    """Accept a JSON number where the tool declares an integer.
+
+    Models routinely emit ``20.0`` for an integer argument. Rejecting that is
+    a typing accident, not a safety property; only integral values are
+    accepted, so a genuine fraction still fails.
+    """
+    if (expected == "integer" and isinstance(value, float)
+            and not isinstance(value, bool) and value.is_integer()):
+        return int(value)
+    return value
+
+
 def validate_args_schema(args: Any,
                          schema: dict[str, Any]) -> tuple[bool, str]:
-    """Check required keys, declared types and enum membership."""
+    """Check required keys, declared types and enum membership.
+
+    Integral floats are normalised to integers in place so a model's ``20.0``
+    reaches a tool that declares ``20``.
+    """
     if not isinstance(args, dict):
         return False, "Arguments must be a JSON object"
 
@@ -307,6 +324,12 @@ def validate_args_schema(args: Any,
         expected = (spec or {}).get("type")
         if expected is not None:
             allowed = expected if isinstance(expected, list) else [expected]
+            for item in allowed:
+                coerced = _coerce_scalar(value, item)
+                if coerced is not value:
+                    value = coerced
+                    args[key] = coerced
+                    break
             if not any(_matches_type(value, item) for item in allowed):
                 rendered = "|".join(str(item) for item in allowed)
                 return False, (
@@ -321,7 +344,8 @@ def validate_args_schema(args: Any,
             item_type = items.get("type")
             if item_type is not None and isinstance(value, list):
                 for index, item in enumerate(value):
-                    if not _matches_type(item, item_type):
+                    value[index] = _coerce_scalar(item, item_type)
+                    if not _matches_type(value[index], item_type):
                         return False, (
                             f"Argument '{key}[{index}]' must be of type "
                             f"{item_type}, got {type(item).__name__}"

@@ -48,7 +48,7 @@ PERF_PATH = ROOT / "evidence" / "alan" / "day24-performance.json"
 PASS_THRESHOLD = 19
 
 CHAT_TIMEOUT_S = 45.0
-POLL_S = 0.1
+POLL_S = 0.5
 
 
 # ---------------------------------------------------------------------------

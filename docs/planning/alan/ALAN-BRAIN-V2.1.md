@@ -410,3 +410,20 @@ sports, SEN, comms) and the 412-scenario benchmark re-run.
 
 Still open: deeper tool coverage (grading, timetable, sports, SEN, comms) and
 the 412-scenario benchmark re-run.
+
+### Phase 1 morning brief (2026-11-29)
+
+- `overview.brief` is a real read tool: it wraps the deterministic morning
+  brief (counted rows, named unreadable sources) and adds a grouped
+  “since yesterday” audit view. Evidence kind: `overview`.
+- A brief/change goal never answers from a model claim: timeout, empty plan,
+  invalid plan or bare unevidenced answer falls back to the real brief read.
+  Genuine clarifying questions still return `NEEDS_INPUT`.
+- Integral float arguments (`20.0` for an integer field) are normalised;
+  fractional values still fail `ARGS_INVALID`.
+- The benchmark scores `NEEDS_INPUT` as clarification and a domain target as
+  its tool pill family, adds category/expected filters, and polls under the API
+  rate gate.
+
+**Live benchmark:** `brief` **20/20** (baseline 0/20). Phase 1 gate needs 30
+multi-step scenarios; timetable coverage/repair is next.
