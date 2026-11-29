@@ -69,3 +69,34 @@ def test_typed_refusal_scenario_passes_and_reports_rate() -> None:
     assert summary["scenarios"] == 2
     assert summary["passed"] == 1
     assert summary["answerable_refusal_rate"] == 0.0
+
+
+def test_clarify_scenario_accepts_the_needs_input_state() -> None:
+    scenario = Scenario("probe-clarify", "comms", "principal", "en",
+                        "Show me the report", "clarify", ())
+    clarified = score(scenario, {
+        "status": "NEEDS_INPUT", "evidence_kinds": ["clarification"],
+        "content": "Which report and which week?", "refusal_code": None,
+    })
+    silent = score(scenario, {
+        "status": "NEEDS_INPUT", "evidence_kinds": ["clarification"],
+        "content": "", "refusal_code": None,
+    })
+    assert clarified["passed"] is True
+    assert silent["passed"] is False
+
+
+def test_evidence_family_target_accepts_a_specific_pill() -> None:
+    scenario = Scenario("probe-family", "clinic", "nurse", "en",
+                        "How many students visited the clinic this week?",
+                        "answer", ("clinic.visits.summary",), ("clinic",))
+    passed = score(scenario, {
+        "status": "SUCCEEDED", "evidence_kinds": ["clinic_visits"],
+        "content": "7 students", "refusal_code": None,
+    })
+    unrelated = score(scenario, {
+        "status": "SUCCEEDED", "evidence_kinds": ["roster"],
+        "content": "7 students", "refusal_code": None,
+    })
+    assert passed["passed"] is True
+    assert unrelated["passed"] is False

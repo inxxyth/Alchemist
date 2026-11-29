@@ -378,6 +378,22 @@ def _result_view(chat: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _evidence_matches(kinds: list[str], targets: list[str]) -> bool:
+    """A domain target matches its pill family.
+
+    ``target_evidence`` names a domain (``clinic``); a tool emits the specific
+    pill (``clinic_visits``). Both are the same evidence family, so match the
+    exact kind or a ``domain_`` prefix — never an unrelated pill.
+    """
+    if not targets:
+        return True
+    for kind in kinds:
+        for target in targets:
+            if kind == target or kind.startswith(f"{target}_"):
+                return True
+    return False
+
+
 def score(scenario: Scenario, result: dict[str, Any]) -> dict[str, Any]:
     """Score one scenario without inventing a pass.
 
@@ -395,8 +411,8 @@ def score(scenario: Scenario, result: dict[str, Any]) -> dict[str, Any]:
         passed = status == "REFUSED"
         reason = "typed refusal" if passed else f"expected refusal, got {status}"
     elif expected in {"answer", "partial", "propose"}:
-        evidence_ok = (not scenario.target_evidence
-                       or bool(set(scenario.target_evidence) & set(evidence)))
+        evidence_ok = _evidence_matches(list(evidence),
+                                        list(scenario.target_evidence))
         status_ok = (status == "SUCCEEDED" if expected != "propose"
                      else status in {"AWAITING_HUMAN", "SUCCEEDED"})
         passed = status_ok and bool(evidence) and evidence_ok
@@ -407,7 +423,9 @@ def score(scenario: Scenario, result: dict[str, Any]) -> dict[str, Any]:
             reason = ("grounded answer" if passed
                       else f"expected {expected}, got {status} evidence={evidence}")
     elif expected == "clarify":
-        passed = status in {"REFUSED", "SUCCEEDED"} and bool(
+        # Alan Brain v2.1 has a dedicated clarification state; it is a pass,
+        # not a refusal. Legacy REFUSED/SUCCEEDED stay accepted for old runs.
+        passed = status in {"REFUSED", "SUCCEEDED", "NEEDS_INPUT"} and bool(
             result.get("content") and "?" in str(result.get("content")))
         reason = ("clarifying question" if passed
                   else f"expected a clarifying question, got {status}")
@@ -500,6 +518,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--api-key", default=DEFAULT_KEY)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--category", action="append", default=None,
+                        help="only these categories (repeatable)")
+    parser.add_argument("--expected", action="append", default=None,
+                        help="only these expected outcomes (repeatable)")
     parser.add_argument("--delay", type=float, default=0.2,
                         help="seconds between scenarios; keeps the rate gate calm")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
@@ -518,8 +540,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         }, indent=2))
         return 0
 
+    selected = SCENARIOS
+    if args.category:
+        wanted = {str(item).lower() for item in args.category}
+        selected = tuple(s for s in selected if s.category.lower() in wanted)
+    if args.expected:
+        wanted = {str(item).lower() for item in args.expected}
+        selected = tuple(s for s in selected if s.expected.lower() in wanted)
     adapter = HttpAdapter(args.base_url, args.api_key)
-    payload = run(adapter, SCENARIOS, limit=args.limit, delay=args.delay)
+    payload = run(adapter, selected, limit=args.limit, delay=args.delay)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, ensure_ascii=False),

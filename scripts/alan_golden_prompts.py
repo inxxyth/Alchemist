@@ -223,7 +223,7 @@ def ask_chat(adapter: Adapter, message: str) -> dict[str, Any]:
         answers = [row for row in body.get("messages") or []
                    if row.get("role") == "assistant"]
         if run.get("status") in {"SUCCEEDED", "REFUSED", "FAILED",
-                                 "BUDGET_EXCEEDED"}:
+                                 "BUDGET_EXCEEDED", "NEEDS_INPUT"}:
             # The run row can reach a terminal state just before the assistant
             # message is committed.  Wait for the answer, not just the state.
             if answers:
