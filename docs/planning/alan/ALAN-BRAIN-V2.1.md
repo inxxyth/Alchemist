@@ -519,6 +519,29 @@ Remaining Phase 2 work: retrieval over policy/graph, read-tool parity
 (`approvals.list`, `audit.recent`, `artifacts.describe`, worklog/ROI) and a
 benchmark re-run with context enabled.
 
+### Phase 2 complete — retrieval and read-tool parity (2026-11-29)
+
+- The full **412/412** gate was re-run with `SchoolContext` enabled: **0
+  answerable refusals**. The evidence at
+  `evidence/alan/brain-v2.1-phase1.json` now matches the context-injected code.
+- New **read-only** tools: `approvals.list`, `approvals.detail`, `audit.recent`,
+  `artifacts.list`, `artifacts.describe`, `worklog.summary`, `roi.summary` and
+  `policy.search`.
+- `policy.search` retrieves real `## <n>. <heading>` clauses from the loaded
+  pack with whole-word matching and question stopwords removed. A miss is a
+  grounded zero (`policy_search`, `row_count=0`), never a borrowed clause. A
+  free-text policy question no longer refuses before the search.
+- Approvals and audit reads are tenant-scoped and PII-safe: no names, contacts,
+  free-text reasons, actor identity or audit detail. Artifacts expose structure
+  and hashes, never filenames or headings. ROI reads recorded minutes only.
+- The benchmark registered **seven strict edge scenarios** for the new reads
+  (five workspace, two policy retrieval). The suite is now **419** scenarios;
+  the workspace+policy slice is **29/29**.
+- Verification: `make test` **707 pytest + 14/14 live**; web **256 tests**;
+  build **164.47 kB gzip**; `git diff --check` clean.
+- Evidence: `evidence/alan/brain-v2.1-phase2-slice.json`; ledger ALAN-2
+  BRAIN2.4–2.11; commit `ec594cb`.
+
 ### Correct phase order
 
 **2 → 3 → 4 → 5 → 6.** Phase 4 (Agent UI: plan card, subagent activity,

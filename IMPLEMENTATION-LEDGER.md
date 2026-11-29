@@ -1823,3 +1823,29 @@ clean.
 **Verification:** `make test` **694 pytest + 14/14 live**; `git diff --check`
 clean. The committed 412/412 benchmark evidence predates context injection; a
 full re-run with context is the next gate.
+
+### ALAN-2 — Alan Brain v2.1 Phase 2: senses, retrieval and read-tool parity (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN2.4 | Re-run the full gate with `SchoolContext` enabled | DONE | `evidence/alan/brain-v2.1-phase1.json` | `python3 scripts/alan_agent_benchmark.py --run --delay 0.5 --out evidence/alan/brain-v2.1-phase1.json` → **412/412**, **0 answerable refusals** | The committed evidence predated context injection; the re-run proves context did not regress grounding. Commit `456001e`. |
+| BRAIN2.5 | `policy.search` retrieval over the loaded pack | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/concierge.py`, `alan/tool_manifest.py`, `test_agent_tools.py` | 29/29 workspace+policy slice; live "late pickups" → Daily Recording Standard §2 | Deterministic whole-word search with question stopwords removed and a term-centred excerpt. A miss is a grounded zero (`policy_search`, `row_count=0`), never an invented clause. An unresolved free-text policy question now routes to retrieval instead of refusing. |
+| BRAIN2.6 | `approvals.list` / `approvals.detail` | DONE | `agent/tools.py`, `alan/tool_manifest.py`, `test_agent_tools.py` | workspace slice 5/5; tenant test | Direct tenant-scoped SQL (the store's `get` is not school-scoped). Returns action, category, status, age and whitelisted payload metadata. No names, contacts or free-text reasons. |
+| BRAIN2.7 | `audit.recent` | DONE | `agent/tools.py`, `alan/tool_manifest.py`, `test_agent_tools.py` | workspace slice 5/5; PII test | Event type, action, outcome and time only. No actor identity and no free-text `detail`. |
+| BRAIN2.8 | `artifacts.list` / `artifacts.describe` | DONE | `agent/tools.py`, `alan/tool_manifest.py`, `test_agent_tools.py` | workspace slice 5/5; filename test | Metadata and structural counts (pages/slides/sheets, hash, availability). Filenames, headings, sheet names and `created_by` stay out of the trace. |
+| BRAIN2.9 | `worklog.summary` / `roi.summary` | DONE | `agent/tools.py`, `alan/tool_manifest.py`, `test_agent_tools.py` | workspace slice 5/5; ledger test | Worklog counts runs by status, tool steps, approvals staged and artifacts. ROI reads `roi_events` minutes/hours with unit basis; never estimates and never invents a money figure. |
+| BRAIN2.10 | Benchmark registration for the new reads | DONE | `scripts/alan_agent_benchmark.py`, `test_alan_agent_benchmark.py`, `evidence/alan/brain-v2.1-phase2-slice.json` | `--category workspace --category policy` → **29/29** | Seven strict edge scenarios added: five workspace reads and two free-text policy retrievals. Registered suite is now **419**. |
+| BRAIN2.11 | Evidence and manifest parity | DONE | `alan/evidence.py`, `alan/tool_manifest.py` | `test_alan_tool_manifest.py`, `test_alan_evidence.py` | New pill kinds carry honest `row_count`; every new tool has a manifest contract with a permission, a `read` effect and an evidence vocabulary. |
+
+**Phase 2 gate:** read-tool parity across approvals, audit, artifacts, worklog,
+ROI and policy retrieval; `SchoolContext` and `memory.get` already committed;
+full 412 gate re-run with context is green; workspace/policy slice is green.
+
+**Verification:** `make test` **707 pytest + 14/14 live**; web **256 tests**;
+`tsc --noEmit` and `npm run build` green (164.47 kB gzip); `git diff --check`
+clean. Benchmark: **412/412** full with context, **29/29** workspace+policy
+slice, registered suite **419**.
+
+**Guardrails unchanged:** every new tool is `read`; no write tool, no direct
+send, tenant-scoped reads only, no free-text PII in observations, curfew and
+audit untouched, additive DDL only.
