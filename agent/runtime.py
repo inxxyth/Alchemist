@@ -119,9 +119,16 @@ class AgentRuntime:
                  llm_calls: int) -> DeterministicPlanner:
         """Replace a failed LLM planner with the deterministic shipping path."""
         det = DeterministicPlanner(goal, intent)
-        det.first_plan(goal, catalogue_for(self.permissions))
-        # Continue from the work already completed under the old plan.
-        det._cursor = min(tool_calls, max(0, len(det.plan) - 1))
+        if plan:
+            # The LLM already produced a valid plan. If a later planner call
+            # fails, execute that plan deterministically instead of throwing
+            # the work away (especially for an unknown intent with no template).
+            det.plan = [dict(step) for step in plan]
+            det._cursor = min(tool_calls, len(det.plan))
+        else:
+            det.first_plan(goal, catalogue_for(self.permissions))
+            # Continue from the work already completed under the old plan.
+            det._cursor = min(tool_calls, max(0, len(det.plan) - 1))
         self._record_plan(
             run_id, det.plan, intent, version=2,
             why="LLM planner unavailable or over budget; deterministic planner active",
@@ -160,20 +167,20 @@ class AgentRuntime:
                 f"to '{self.school_id}'.",
             )
 
-        if intent == "unknown":
+        llm_calls = 0
+        use_llm = (self._planner_override is None
+                   and getattr(self.services.llm, "has_api_key", False))
+
+        if intent == "unknown" and not use_llm:
             self._record(run_id, "PLAN", observation={
                 "refused_before_tools": True,
-                "reason": "unknown intent",
+                "reason": "unknown intent and no live planner",
             }, status="REFUSED", error_code=policy.REFUSAL_NO_EVIDENCE)
             return trace.refuse(
                 run_id, policy.REFUSAL_NO_EVIDENCE,
                 "No admissible evidence source for this goal; refusing before "
                 "running an unrelated tool.",
             )
-
-        llm_calls = 0
-        use_llm = (self._planner_override is None
-                   and getattr(self.services.llm, "has_api_key", False))
         det = DeterministicPlanner(goal, intent)
         planner: Any = self._planner_override or (
             LLMPlanner(self.services.llm, det,
@@ -392,6 +399,19 @@ class AgentRuntime:
                 })
 
                 if result.refusal_code:
+                    # Evidence policy 2.0: in a multi-step plan, a missing
+                    # category is a partial gap, not a reason to throw away
+                    # evidence already collected. A first-step miss still
+                    # refuses; a later miss is recorded and the plan continues.
+                    if (result.refusal_code == policy.REFUSAL_NO_EVIDENCE
+                            and any(item.get("evidence") for item in history)):
+                        history.append({
+                            "step_no": self.step_no, "tool": tool_name,
+                            "status": "REFUSED",
+                            "observation": result.observation,
+                            "evidence": [],
+                        })
+                        continue
                     return trace.refuse(run_id, result.refusal_code,
                                         result.refusal_reason or result.refusal_code)
 

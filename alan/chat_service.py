@@ -41,7 +41,7 @@ from .ddl import PG_CONFIG
 PG_CONNECT_TIMEOUT = 5
 
 #: A user cancel is applied between steps; the runtime checks every iteration.
-CHAT_RUN_DEADLINE_S = 25.0
+CHAT_RUN_DEADLINE_S = 60.0
 #: A row older than this with status PLANNING/RUNNING is an orphan (process
 #: restart, killed worker) and is cancelled before a new run can start.
 CHAT_RUN_STALE_S = 180

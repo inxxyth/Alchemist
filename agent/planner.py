@@ -457,7 +457,7 @@ class LLMPlanner:
 
     def _timeout(self) -> float:
         try:
-            return max(0.1, min(6.0, float(self._timeout_fn())))
+            return max(0.5, min(20.0, float(self._timeout_fn())))
         except Exception:
             return 1.0
 
@@ -524,7 +524,10 @@ class LLMPlanner:
     def first_plan(self, goal: str, catalogue: list[dict[str, Any]],
                    ctx: Any = None) -> Decision:
         fallback = self.deterministic.first_plan(goal, catalogue, ctx)
-        if fallback.done:
+        # An unknown goal is exactly where the LLM router is most useful: the
+        # keyword classifier has no plan, but the model can choose from the
+        # catalogue. It still returns NO_EVIDENCE if no tool fits.
+        if fallback.done and self.deterministic.intent != "unknown":
             return fallback
         try:
             raw = self.llm.chat_json(

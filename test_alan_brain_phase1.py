@@ -20,12 +20,16 @@ from datetime import date, datetime, timedelta, timezone
 os.environ.setdefault("MSOE_LLM_EXTERNAL", "off")
 os.environ.setdefault("MSOE_DATA_REGION", "uae-north")
 
+from dataclasses import replace
+
 import psycopg2
 import pytest
 from fastapi.testclient import TestClient
 
 import clinic_service
 import main
+from agent import AgentRuntime
+from agent.planner import DeterministicPlanner, LLMPlanner
 from agent.tools import TOOLS, ToolContext
 from alan.ddl import PG_CONFIG, ensure_schema
 
@@ -218,3 +222,92 @@ def test_chat_answers_staff_leave_instead_of_refusing(tenant):
                for pill in body["answer"]["evidence"])
     assert any(block.get("kind") == "metric"
                for block in body["answer"].get("blocks") or [])
+
+
+class _FakePlannerLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {
+            "thought": "Use the clinic aggregate.",
+            "plan": [{
+                "step": 1,
+                "tool": "clinic.visits.summary",
+                "args": {"window": "this_week"},
+                "why": "Count real clinic rows.",
+            }],
+            "next": {
+                "tool": "clinic.visits.summary",
+                "args": {"window": "this_week"},
+                "why": "Count real clinic rows.",
+            },
+            "done": False,
+        }
+
+
+def test_llm_planner_can_plan_an_unknown_goal():
+    goal = "Prepare the school for next week"
+    deterministic = DeterministicPlanner(goal, "unknown")
+    planner = LLMPlanner(
+        _FakePlannerLLM(), deterministic, lambda: 10.0,
+        permissions=frozenset({"clinic", "dashboard", "compliance"}),
+    )
+    decision = planner.first_plan(goal, [])
+    assert decision.done is False
+    assert decision.next["tool"] == "clinic.visits.summary"
+    assert decision.plan[0]["tool"] == "clinic.visits.summary"
+
+
+class _FakeRuntimeLLM:
+    has_api_key = True
+
+    def __init__(self):
+        self.calls = 0
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            return {
+                "thought": "Start with the clinic aggregate.",
+                "plan": [{
+                    "step": 1,
+                    "tool": "clinic.visits.summary",
+                    "args": {"window": "this_week"},
+                    "why": "Count real clinic rows for the brief.",
+                }],
+                "next": {
+                    "tool": "clinic.visits.summary",
+                    "args": {"window": "this_week"},
+                    "why": "Count real clinic rows for the brief.",
+                },
+                "done": False,
+            }
+        if self.calls == 2:
+            return {
+                "thought": "Execute the planned clinic step.",
+                "done": False,
+                "next": {
+                    "tool": "clinic.visits.summary",
+                    "args": {"window": "this_week"},
+                    "why": "Count real clinic rows for the brief.",
+                },
+            }
+        return {"thought": "The evidence is enough.", "done": True,
+                "answer": "", "next": None}
+
+
+def test_unknown_goal_runs_the_llm_plan_end_to_end(tenant):
+    sid, _ = tenant
+    services = replace(main._agent_services(), llm=_FakeRuntimeLLM())
+    runtime = AgentRuntime(
+        services=services, school_id=sid, actor="brain_test",
+        role="service",
+        permissions=frozenset({"clinic", "dashboard", "compliance",
+                               "graph", "curriculum", "substitutes",
+                               "executive"}),
+        max_steps=4, max_llm_calls=2, deadline_s=10.0,
+    )
+    result = runtime.run("Give me the clinic part of the leadership brief",
+                         intent="unknown")
+    assert result["status"] == "SUCCEEDED", (result.get("refusal_reason"), result)
+    assert "clinic" in str(result.get("outcome", {}).get("answer", "")).lower()

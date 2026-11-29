@@ -1585,3 +1585,21 @@ clean; no write, send, approve or submit route added.
 **Live smoke (2026-11-29):** `LLMClient.chat` on `beam-free` returned
 `ALAN_BEAM_OK` with `provider: opencode-go`, `last_provider: opencode-go`,
 `last_error: None`, usage cost **0**. No key was printed or committed.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1 continuation (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.7 | Unknown goals reach the LLM planner | DONE | `agent/runtime.py`, `agent/planner.py`, `alan/chat_service.py`, `test_alan_brain_phase1.py` | `pytest test_alan_brain_phase1.py` **6 passed**; `make test` **657 pytest + 14/14 live** | If the keyword router cannot classify a goal, the runtime still passes it to `LLMPlanner` when a live key exists. The model can choose from the 21-tool catalogue or return `NO_EVIDENCE`. Offline mode keeps the typed refusal. |
+| BRAIN1.8 | Preserve an LLM plan when a later call fails | DONE | `agent/runtime.py` | focused suite green; live broad goal | If the first plan is valid but a follow-up planner call times out, the runtime executes the plan deterministically instead of discarding it. This fixed the “valid 8-step plan, then throw it away” failure. |
+| BRAIN1.9 | Partial gaps in a multi-step plan | DONE | `agent/runtime.py` | live broad goal; focused suite green | A missing category after earlier evidence (e.g. no `SEN_IEP_OVERDUE` rows) is recorded as a gap and the plan continues, instead of aborting the whole run. A first-step miss still refuses. |
+| BRAIN1.10 | Live planner budget | DONE | `agent/planner.py`, `alan/chat_service.py` | live Beam Free plan | Planner call cap raised from 6s to 20s; chat run deadline raised from 25s to 60s. The model now has room to plan over the full catalogue. |
+
+**Live check:** “Give me the leadership brief for tomorrow” reached the LLM,
+produced a multi-step plan and executed the first read (roster) with evidence.
+The answer was still narrower than the full brief; the next slice must keep the
+model on the plan and synthesize all executed steps. This is recorded as work
+remaining, not claimed complete.
+
+**Verification:** `make test` **657 pytest + 14/14 live**; `git diff --check`
+clean.

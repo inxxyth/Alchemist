@@ -354,3 +354,16 @@ OPENCODE_GO_API_KEY=...        # from the OpenCode Console; never committed
 - The model is replaceable: Beam Free for development, a stronger model for
   production once credit is arranged.
 - `MSOE_LLM_EXTERNAL=off` still wins over every key.
+
+
+### Phase 1 continuation (2026-11-29)
+
+- Unknown goals now reach `LLMPlanner` instead of being refused by the keyword
+  router.
+- A valid LLM plan is preserved if a later planner call fails; it is executed
+  deterministically.
+- A missing category in a multi-step plan is a partial gap, not a run-wide
+  abort, once earlier evidence exists.
+- Planner timeout is 20s per call; chat run deadline is 60s.
+- Live Beam Free produced a multi-step leadership plan and executed the roster
+  read. Full synthesis across all executed steps is still next.
