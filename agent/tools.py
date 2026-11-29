@@ -1306,6 +1306,53 @@ def _short_lesson_topic(value: Any) -> str:
     return " ".join(words[-4:]).title() or "Lesson"
 
 
+def memory_get(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Read the caller's explicit, non-authoritative preferences.
+
+    Memory never supplies a school fact; it only shapes language, tone and
+    format. The agent cannot set or delete a preference: those are explicit
+    user actions on the memory API.
+    """
+    from alan import memory as memory_service
+
+    rows = memory_service.list_memories(ctx.school_id, ctx.actor)
+    key = str(args.get("key") or "").strip()
+    if key:
+        rows = [row for row in rows if str(row.get("key")) == key]
+    as_of = datetime.now(timezone.utc).isoformat()
+    preferences = {
+        str(row.get("key")): row.get("value") for row in rows
+    }
+    if rows:
+        summary = "Remembered preferences: " + ", ".join(
+            f"{name}={value}" for name, value in sorted(preferences.items())
+        ) + ". These shape presentation only, never school facts."
+    else:
+        summary = ("No explicit preference is remembered for this user. "
+                   "Memory never supplies a school fact.")
+    evidence = [{
+        "kind": "memory",
+        "id": f"memory:{ctx.actor}:{name}",
+        "scope": "user",
+        "key": name,
+        "as_of": as_of,
+    } for name in sorted(preferences)] or [{
+        "kind": "memory",
+        "id": f"memory:{ctx.actor}:none",
+        "scope": "user",
+        "key": "none",
+        "as_of": as_of,
+        "row_count": 0,
+    }]
+    return ToolResult(ok=True, observation={
+        "scope": "user",
+        "preferences": preferences,
+        "count": len(preferences),
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
 def teacher_lesson(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """Build a lesson-plan deck specification and its rubric, without a write.
 
@@ -2961,6 +3008,22 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_visits_summary,
+    ),
+    "memory.get": ToolSpec(
+        name="memory.get",
+        summary=(
+            "Read this user's explicit preferences (language, tone, format, "
+            "slides, voice locale). Presentation only, never a school fact."
+        ),
+        params={
+            "type": "object",
+            "properties": {"key": {"type": "string"}},
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=memory_get,
     ),
     "lesson.plan": ToolSpec(
         name="lesson.plan",

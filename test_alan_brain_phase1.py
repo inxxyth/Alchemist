@@ -973,3 +973,64 @@ def test_lesson_plan_builds_a_deck_spec(tenant):
     assert result.observation["criteria_count"] == 3
     assert result.observation["rendered"] is False
     assert "NO_EVIDENCE" in result.observation["summary"]
+
+
+def test_school_context_counts_real_rows_without_pii(tenant):
+    from agent.context import build_school_context, render_context
+
+    sid, _ = tenant
+    context = build_school_context(
+        services=main._agent_services(), school_id=sid,
+        permissions=frozenset({"dashboard", "compliance", "clinic",
+                               "curriculum", "executive", "chat"}),
+    )
+    sections = context["sections"]
+    assert sections["roster"]["status"] == "OK"
+    assert sections["roster"]["active_students"] >= 2
+    assert sections["clinic"]["open_episodes"] >= 2
+    text = render_context(context)
+    assert "Roster:" in text
+    assert "brain.parent@example.test" not in text
+    assert "Brain Parent" not in text
+
+
+class _CapturePromptLLM:
+    has_api_key = True
+
+    def __init__(self):
+        self.user_prompt = ""
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        self.user_prompt = user_prompt
+        return {
+            "thought": "Read the roster.",
+            "plan": [{"step": 1, "tool": "roster.query", "args": {}}],
+            "next": {"tool": "roster.query", "args": {}},
+            "done": False,
+        }
+
+
+def test_planner_prompt_includes_the_school_context():
+    goal = "Tell me the learner headcount in form seven"
+    fake = _CapturePromptLLM()
+    planner = LLMPlanner(
+        fake, DeterministicPlanner(goal, "unknown"), lambda: 10.0,
+        permissions=frozenset({"dashboard"}),
+        context="Roster: 534 active student(s).",
+    )
+    planner.first_plan(goal, [{"name": "roster.query"}])
+    assert "SCHOOL CONTEXT" in fake.user_prompt
+    assert "Roster: 534 active student(s)." in fake.user_prompt
+
+
+def test_memory_get_reads_only_explicit_preferences(tenant):
+    from alan import memory as memory_service
+
+    sid, _ = tenant
+    memory_service.upsert_memory(sid, "brain_test", "tone", "concise")
+    result = TOOLS["memory.get"].handler(_ctx(sid), {})
+    assert result.ok, result.refusal_reason
+    assert result.observation["preferences"]["tone"] == "concise"
+    assert result.evidence[0]["kind"] == "memory"
+    assert result.evidence[0]["scope"] == "user"
+    assert "never school facts" in result.observation["summary"]

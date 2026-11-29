@@ -313,7 +313,8 @@ TOOLS: tuple[ToolContract, ...] = (
     # `memory.set` / `memory.delete` are user-initiated API actions on the
     # memory drawer, not agent tools: no non-authoritative preference is written
     # by a tool call.
-    _read("memory.get", "memory", "Read one non-authoritative preference.", "chat", evidence=MEMORY_EVIDENCE),
+    _read("memory.get", "memory", "Read one non-authoritative preference.",
+          "chat", implemented=True, evidence=MEMORY_EVIDENCE),
     _read("memory.list", "memory", "List the caller's preferences.", "chat", evidence=MEMORY_EVIDENCE),
 
     # --- worklog / ROI -----------------------------------------------------

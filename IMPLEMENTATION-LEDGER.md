@@ -1811,3 +1811,15 @@ remain separate approved flows, and no chat path writes.
 **Verification:** `make test` **691 pytest + 14/14 live**; web **256 tests**;
 `tsc --noEmit` and `npm run build` green (164.47 kB gzip); `git diff --check`
 clean.
+
+### ALAN-2 — Alan Brain v2.1 Phase 2: SchoolContext and memory read (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN2.1 | `SchoolContext` | DONE | `agent/context.py`, `test_alan_brain_phase1.py` | context tests green | Compact, permission-scoped map: GST date/weekday, roster, 30-day attendance, open clinic episodes, grading queue, leave next 7 days, SEN reviews, pending approvals, artifacts and active connectors. Each section is a real query in its own pooled connection; a missing table is named, and a section the caller may not see is omitted. No names, contacts or free text. |
+| BRAIN2.2 | Context in the planner prompt | DONE | `agent/runtime.py`, `agent/planner.py`, `test_alan_brain_phase1.py` | prompt test green | The context is built once per LLM run and rendered under an explicit “orientation only; cite tool evidence for every answer” line. Deterministic curated routes are unchanged. |
+| BRAIN2.3 | `memory.get` | DONE | `agent/tools.py`, `alan/tool_manifest.py`, `test_alan_brain_phase1.py` | memory test green | Reads the caller’s explicit preferences only (language, tone, format, slides, voice locale). The agent cannot set or delete memory; those remain explicit user actions on the memory API. |
+
+**Verification:** `make test` **694 pytest + 14/14 live**; `git diff --check`
+clean. The committed 412/412 benchmark evidence predates context injection; a
+full re-run with context is the next gate.

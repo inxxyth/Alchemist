@@ -685,11 +685,13 @@ class LLMPlanner:
 
     def __init__(self, llm: Any, deterministic: DeterministicPlanner,
                  timeout_fn: Callable[[], float],
-                 permissions: Optional[frozenset[str]] = None) -> None:
+                 permissions: Optional[frozenset[str]] = None,
+                 context: str = "") -> None:
         self.llm = llm
         self.deterministic = deterministic
         self._timeout_fn = timeout_fn
         self.permissions = frozenset(permissions or ())
+        self.context = str(context or "")[:2000]
 
     def _catalogue(self) -> list[dict[str, Any]]:
         if not self.permissions:
@@ -724,6 +726,10 @@ class LLMPlanner:
                 *, first: bool) -> str:
         clean_goal = pii_guard.redact_free_text(goal)[0]
         tools = json.dumps(catalogue, sort_keys=True, default=str)[:5000]
+        context_block = (
+            f"SCHOOL CONTEXT (orientation only; cite tool evidence):\n"
+            f"{self.context}\n" if self.context else ""
+        )
         schema = (
             '{"thought": string, "next": {"tool": string, "args": object} | null, '
             '"done": boolean, "answer": string|null, "refusal_code": string|null'
@@ -737,6 +743,7 @@ class LLMPlanner:
             f"BUDGET: steps {budget.get('steps_used', 0)}/{budget.get('max_steps')}, "
             f"llm {budget.get('llm_calls', 0)}/{budget.get('max_llm_calls')}, "
             f"deadline in {budget.get('remaining_s', 0):.1f}s\n"
+            f"{context_block}"
             f"TOOLS: {tools}\n"
             f"HISTORY:\n{self._history_text(history)}\n\n"
             f"Return STRICT JSON only, schema: {schema}\n"

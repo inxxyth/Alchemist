@@ -8,6 +8,7 @@ import uuid
 from typing import Any, Optional
 
 from . import policy, trace
+from .context import build_school_context, render_context
 from .planner import (
     Decision,
     DeterministicPlanner,
@@ -188,10 +189,19 @@ class AgentRuntime:
                 "running an unrelated tool.",
             )
         det = DeterministicPlanner(goal, intent)
+        context_text = ""
+        if use_llm and self._planner_override is None:
+            try:
+                context_text = render_context(build_school_context(
+                    services=self.services, school_id=self.school_id,
+                    permissions=self.permissions))
+            except Exception:  # noqa: BLE001 - context is optional orientation
+                context_text = ""
         planner: Any = self._planner_override or (
             LLMPlanner(self.services.llm, det,
                        lambda: self.deadline_at - time.monotonic(),
-                       permissions=self.permissions)
+                       permissions=self.permissions,
+                       context=context_text)
             if use_llm else det
         )
 

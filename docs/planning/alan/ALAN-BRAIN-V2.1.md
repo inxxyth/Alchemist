@@ -501,6 +501,27 @@ Artifact rendering and approval execution remain separate approved flows; no
 chat path writes. Multi-step categories (brief, staffing, campaign, sports,
 SEN, timetable, WhatsApp, Teams, parent plan) all pass.
 
-Next: Phase 2 (`SchoolContext`, memory/retrieval, tool parity) and Phase 3
-(subagents, parallel dispatch), then Phase 6 hardening (cost/latency,
-injection/PII/tenant, docs).
+### Phase 2 progress — SchoolContext and memory read (2026-11-29)
+
+- `agent/context.py` builds a compact, permission-scoped school context:
+  GST date/weekday, roster, 30-day attendance, open clinic episodes, grading
+  queue, leave next 7 days, SEN reviews, pending approvals, artifacts and
+  active connectors. Each section is a real query; a missing table is named,
+  and a section the caller may not see is omitted.
+- The context is rendered into the LLM planner prompt with an explicit
+  “orientation only; cite tool evidence” line. It is never evidence.
+- `memory.get` reads the caller’s explicit preferences (language, tone,
+  format, slides, voice locale). The agent still cannot set or delete memory;
+  those remain explicit user actions on the memory API.
+- Tests: context counts/no-PII, prompt injection, memory read.
+
+Remaining Phase 2 work: retrieval over policy/graph, read-tool parity
+(`approvals.list`, `audit.recent`, `artifacts.describe`, worklog/ROI) and a
+benchmark re-run with context enabled.
+
+### Correct phase order
+
+**2 → 3 → 4 → 5 → 6.** Phase 4 (Agent UI: plan card, subagent activity,
+inline artifacts, approval cards, follow-ups, Simple/Expert) and Phase 5
+(Proactivity: scheduled scans, event briefs, task proposals, end-of-day wrap)
+are not skipped. Phase 6 hardening is last.
