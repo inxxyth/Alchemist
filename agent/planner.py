@@ -268,6 +268,32 @@ class DeterministicPlanner:
                            {"window": _window_from_goal(self.goal)},
                            "Count distinct clinic visitors and visits from the real episode rows."),
             ]
+        if self.intent == "timetable":
+            text = self.goal.lower()
+            day = ("today" if "today" in text
+                   else "tomorrow" if "tomorrow" in text else "tomorrow")
+            args: dict[str, Any] = {"day": day}
+            return [
+                _plan_step(1, "timetable.repair", args,
+                           "Cover the day's absent lessons and protect statutory minutes."),
+            ]
+        if self.intent == "sen":
+            args: dict[str, Any] = {}
+            if self.grades:
+                args["grade_level"] = self.grades[0]
+            student_id = _student_id_from_goal(self.goal)
+            if student_id is not None:
+                args["student_id"] = student_id
+            return [
+                _plan_step(1, "sen.gaps", args,
+                           "Read SEN profiles and their regulator-visible gaps."),
+            ]
+        if self.intent == "sports":
+            return [
+                _plan_step(1, "sports.entries",
+                           {"event_query": self.goal},
+                           "Resolve the event and read its clearance blockers."),
+            ]
         if self.intent == "overview_brief":
             return [
                 _plan_step(1, "overview.brief", {},

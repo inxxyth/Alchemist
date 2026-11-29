@@ -1754,3 +1754,20 @@ full benchmark re-run.
 
 **Verification:** `make test` **682 pytest + 14/14 live**; `git diff --check`
 clean.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: sports, SEN and timetable (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.36 | `sports.entries` | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/tool_manifest.py` | sports **20/20** live | Resolves an event by id or the goal’s own words (U14, football, inter-house), then reads nominations with consent/clinic/category blockers. “Which nominated players are not cleared?” aggregates every event. Student names stay out of the trace. |
+| BRAIN1.37 | `sen.gaps` | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/tool_manifest.py` | SEN **20/20** live | Reads `sen_profiles` through the binder dataset: profiles, IEP/PASS/intervention gaps and counts for a grade or student. A binder request reads scope; it does not render or write. |
+| BRAIN1.38 | `timetable.repair` | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/concierge.py`, `alan/tool_manifest.py` | timetable **20/20** live | Resolves today/tomorrow/weekday in GST and absent teachers from real leave rows, then drafts cover with statutory-minute protection. No approval, outbox or timetable write. |
+| BRAIN1.39 | Demo timetable covers the next school day | DONE | `scripts/seed_alan_demo.py`, `test_alan_golden_prompts.py` | seed test green | The demo grid now includes the next school day and a real approved leave for `ALAN-T-01`, so “a teacher is out tomorrow” is reproducible without inventing an absence. |
+| BRAIN1.40 | “Cover the Grade 7 absence” is timetable work | DONE | `agent/policy.py` | live timetable sweep | Timetable intent now precedes substitute coverage for “cover the Grade N absence”; “who can cover …” still routes to substitute ranking. |
+
+**Live benchmark (Beam Free):** sports **20/20**, SEN **20/20**, timetable
+**20/20**. Cumulative: **331/412** scenarios (baseline 73). Remaining:
+WhatsApp/Teams/parent-plan comms, teacher studio and the full re-run.
+
+**Verification:** `make test` **685 pytest + 14/14 live**; `git diff --check`
+clean.

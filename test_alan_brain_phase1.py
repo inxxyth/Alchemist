@@ -697,3 +697,113 @@ def test_graph_zero_path_is_grounded(tenant):
     assert result.ok, result.refusal_reason
     assert result.evidence[0]["kind"] == "graph"
     assert result.evidence[0]["path_count"] == 0
+
+
+def test_sports_entries_returns_real_blockers(tenant):
+    sid, _ = tenant
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT student_id FROM students WHERE school_id = %s "
+                "ORDER BY student_id LIMIT 1", (sid,))
+            student_id = int(cur.fetchone()[0])
+            cur.execute(
+                "INSERT INTO sports_categories "
+                "(school_id, name, age_group, gender) "
+                "VALUES (%s, 'U14 Football', 'U14', 'mixed') "
+                "RETURNING category_id", (sid,))
+            category_id = int(cur.fetchone()[0])
+            cur.execute(
+                "INSERT INTO sports_events "
+                "(school_id, category_id, name, venue) "
+                "VALUES (%s, %s, 'U14 Inter-house Football', 'Pitch') "
+                "RETURNING event_id", (sid, category_id))
+            event_id = int(cur.fetchone()[0])
+            cur.execute(
+                "INSERT INTO sports_entries "
+                "(school_id, event_id, student_id, status) "
+                "VALUES (%s, %s, %s, 'NOMINATED')",
+                (sid, event_id, student_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+    result = TOOLS["sports.entries"].handler(
+        _ctx(sid), {"event_query": "U14 inter-house football team sheet"})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "sports"
+    assert result.evidence[0]["row_count"] == 1
+    assert result.evidence[0]["blocked"] >= 1
+    assert result.observation["entries"][0]["student_id"] == student_id
+    assert "student_name" not in result.observation["entries"][0]
+
+    aggregate = TOOLS["sports.entries"].handler(
+        _ctx(sid),
+        {"event_query": "Which nominated players are not cleared to play?"})
+    assert aggregate.ok, aggregate.refusal_reason
+    assert aggregate.observation["event_count"] >= 1
+    assert aggregate.observation["blocked"] >= 1
+    assert aggregate.evidence[0]["kind"] == "sports"
+
+
+def test_sen_gaps_reads_profiles_and_reports_real_gaps(tenant):
+    sid, _ = tenant
+    empty = TOOLS["sen.gaps"].handler(_ctx(sid), {"grade_level": 8})
+    assert empty.ok, empty.refusal_reason
+    assert empty.evidence[0]["kind"] == "sen"
+    assert empty.evidence[0]["row_count"] == 0
+
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT student_id FROM students WHERE school_id = %s "
+                "ORDER BY student_id LIMIT 1", (sid,))
+            student_id = int(cur.fetchone()[0])
+            cur.execute(
+                """
+                INSERT INTO sen_profiles
+                    (school_id, student_id, sen_category, tier,
+                     iep_review_date, pass_sync_status)
+                VALUES (%s, %s, 'Specific Learning Difficulty', 2,
+                        DATE '2025-01-15', 'PENDING_PASS_SYNC')
+                """,
+                (sid, student_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+    result = TOOLS["sen.gaps"].handler(_ctx(sid), {"grade_level": 8})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["row_count"] >= 1
+    assert result.observation["gap_count"] >= 1
+    assert result.observation["profiles"][0]["student_id"] == student_id
+
+
+def test_timetable_repair_drafts_a_real_plan(tenant):
+    sid, _ = tenant
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO timetable_slots
+                    (school_id, class_name, subject, teacher_ref, room,
+                     day_of_week, period, term)
+                VALUES (%s, 'BRAIN-8A', 'English', 'BRAIN-T-1', 'R-1',
+                        1, 1, 'TERM-1')
+                ON CONFLICT (school_id, class_name, term, day_of_week, period)
+                DO UPDATE SET teacher_ref = EXCLUDED.teacher_ref
+                """,
+                (sid,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    result = TOOLS["timetable.repair"].handler(
+        _ctx(sid), {"day": 1, "absent_teacher_refs": ["BRAIN-T-1"]})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "timetable"
+    assert result.observation["absent_teacher_refs"] == ["BRAIN-T-1"]
+    assert result.observation["status"] in {"OK", "PARTIAL"}

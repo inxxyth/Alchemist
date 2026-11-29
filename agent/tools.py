@@ -11,6 +11,7 @@ existing approval store; execution remains the human approval path.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -1171,6 +1172,404 @@ def clinic_visits_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     }, evidence=evidence)
 
 
+_SPORTS_STOP = frozenset({
+    "show", "the", "team", "sheet", "and", "blockers", "which", "nominated",
+    "players", "are", "not", "cleared", "play", "please", "can", "you",
+    "for", "with", "from", "who", "what", "is", "of", "a", "an", "to",
+})
+
+
+def _sports_aggregate(ctx: ToolContext,
+                      events: list[dict[str, Any]]) -> ToolResult:
+    """Clearance blockers across every event in the tenant's sports calendar."""
+    from alan import sports as sports_service
+
+    as_of = datetime.now(timezone.utc).isoformat()
+    entries: list[dict[str, Any]] = []
+    evidence: list[dict[str, Any]] = []
+    cleared = 0
+    blocked = 0
+    for event in events[:50]:
+        sheet = sports_service.team_sheet(
+            ctx.school_id, event_id=int(event["event_id"]))
+        meta = sheet.get("event") or {}
+        if not meta:
+            continue
+        cleared += int(sheet.get("cleared") or 0)
+        blocked += int(sheet.get("blocked") or 0)
+        event_entries = sheet.get("entries") or []
+        for item in event_entries:
+            entries.append({
+                "event_id": int(event["event_id"]),
+                "event_name": meta.get("name"),
+                "student_id": item.get("student_id"),
+                "grade_level": item.get("grade_level"),
+                "house": item.get("house"),
+                "status": item.get("status"),
+                "blockers": [str(b.get("code"))
+                             for b in item.get("blockers") or []],
+            })
+        evidence.append({
+            "kind": "sports",
+            "id": f"sports:{event['event_id']}",
+            "source": "sports_entries",
+            "as_of": sheet.get("as_of") or as_of,
+            "row_count": len(event_entries),
+            "event_id": int(event["event_id"]),
+            "cleared": int(sheet.get("cleared") or 0),
+            "blocked": int(sheet.get("blocked") or 0),
+            "sheet_ready": bool(sheet.get("sheet_ready")),
+        })
+    if not entries:
+        summary = (f"No nominations exist across {len(events)} sports "
+                   "event(s); 0 entry.")
+    else:
+        summary = (
+            f"{len(entries)} nominated player(s) across {len(evidence)} event(s): "
+            f"{cleared} cleared, {blocked} blocked.")
+        blocked_entries = [item for item in entries
+                           if item.get("status") == "BLOCKED"]
+        if blocked_entries:
+            summary += " Blockers: " + "; ".join(
+                f"student {item['student_id']} "
+                f"({', '.join(item.get('blockers') or [])})"
+                for item in blocked_entries[:10]
+            ) + "."
+    return ToolResult(ok=True, observation={
+        "event_count": len(evidence),
+        "total": len(entries),
+        "cleared": cleared,
+        "blocked": blocked,
+        "entries": entries[:50],
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence or [{
+        "kind": "sports",
+        "source": "sports_entries",
+        "as_of": as_of,
+        "row_count": 0,
+        "event_count": len(events),
+    }])
+
+
+_WEEKDAY_NAMES = {
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+    "friday": 4, "saturday": 5, "sunday": 6,
+}
+
+
+def _resolve_school_day(value: Any) -> tuple[int, date]:
+    """Resolve 'today'/'tomorrow'/a weekday name to (weekday, date) in GST."""
+    gst = ZoneInfo("Asia/Dubai")
+    today = datetime.now(gst).date()
+    text = str(value or "tomorrow").strip().lower()
+    if isinstance(value, int):
+        day = int(value)
+        delta = (day - today.weekday()) % 7 or 7
+        return day, today + timedelta(days=delta)
+    if text.isdigit() and 0 <= int(text) <= 6:
+        day = int(text)
+        delta = (day - today.weekday()) % 7 or 7
+        return day, today + timedelta(days=delta)
+    if "today" in text:
+        return today.weekday(), today
+    if "tomorrow" in text:
+        target = today + timedelta(days=1)
+        return target.weekday(), target
+    for name, day in _WEEKDAY_NAMES.items():
+        if name in text:
+            delta = (day - today.weekday()) % 7 or 7
+            return day, today + timedelta(days=delta)
+    target = today + timedelta(days=1)
+    return target.weekday(), target
+
+
+def timetable_repair(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Draft a cover plan for absent teachers without losing statutory minutes.
+
+    Absent teachers come from the caller or from real leave rows for the
+    target date. The service draft is read-only: no approval, no outbox, no
+    timetable write. An uncoverable statutory lesson stays a visible gap.
+    """
+    from alan import timetable as timetable_service
+
+    day, target_date = _resolve_school_day(args.get("day"))
+    refs = [
+        str(ref).strip()
+        for ref in (args.get("absent_teacher_refs") or [])
+        if str(ref).strip()
+    ]
+    if not refs:
+        rows = _pg_rows(
+            ctx,
+            """
+            SELECT DISTINCT s.source_staff_id
+            FROM leave_requests lr
+            JOIN staff s ON s.staff_id = lr.staff_id
+             AND s.school_id = lr.school_id
+            WHERE lr.school_id = %s AND lr.leave_date = %s
+              AND lr.status NOT IN ('REJECTED','CANCELLED')
+              AND s.source_staff_id IS NOT NULL
+            ORDER BY 1
+            """,
+            (ctx.school_id, target_date),
+        )
+        refs = [str(row["source_staff_id"]) for row in rows]
+    if not refs:
+        return _fail(
+            "NEEDS_INPUT",
+            (f"No approved leave names a teacher for {target_date.isoformat()}; "
+             "which teacher is out?"),
+        )
+    try:
+        draft = timetable_service.repair(
+            ctx.school_id, day_of_week=day, absent_teacher_refs=refs,
+            term=str(args.get("term") or "TERM-1"), actor=ctx.actor,
+        )
+    except ValueError as exc:
+        return _fail("ARGS_INVALID", str(exc))
+
+    assignments = draft.get("assignments") or []
+    uncovered = draft.get("uncovered") or []
+    statutory = draft.get("statutory") or {}
+    as_of = str(draft.get("as_of") or datetime.now(timezone.utc).isoformat())
+    if str(draft.get("status")) == "NO_EVIDENCE":
+        summary = (f"No timetable slot exists for {target_date.isoformat()}; "
+                   "0 lesson(s) to repair.")
+    else:
+        summary = (
+            f"Timetable repair for {target_date.isoformat()}: "
+            f"{len(assignments)} lesson(s) covered, {len(uncovered)} uncovered; "
+            f"statutory minutes {statutory.get('minutes_covered', 0)}/"
+            f"{statutory.get('minutes_total', 0)} "
+            f"({statutory.get('percent', 0)}%).")
+        trade_offs = draft.get("trade_offs") or []
+        if trade_offs:
+            summary += " Trade-offs: " + " ".join(trade_offs[:5])
+    evidence = [{
+        "kind": "timetable",
+        "id": (f"timetable-repair:{target_date.isoformat()}:"
+               f"{','.join(sorted(refs))[:80]}"),
+        "source": "timetable_slots",
+        "as_of": as_of,
+        "row_count": len(assignments),
+        "day_of_week": day,
+        "uncovered_count": len(uncovered),
+        "statutory_percent": statutory.get("percent"),
+        "absent_teacher_refs": sorted(refs)[:20],
+    }]
+    return ToolResult(ok=True, observation={
+        "date": target_date.isoformat(),
+        "day_of_week": day,
+        "term": draft.get("term"),
+        "absent_teacher_refs": sorted(refs),
+        "assignments": assignments,
+        "uncovered": uncovered,
+        "cover_load": draft.get("cover_load") or {},
+        "statutory": statutory,
+        "trade_offs": draft.get("trade_offs") or [],
+        "status": draft.get("status"),
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
+def sen_gaps(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """SEN profiles and regulator-visible gaps for a grade or student.
+
+    Counts come from ``sen_profiles`` through the binder dataset; an empty
+    scope is a grounded zero, never a fabricated gap. No binder artifact is
+    written here — rendering stays in the approved artifact flow.
+    """
+    from alan import sen_binder
+
+    grade = args.get("grade_level")
+    student_id = args.get("student_id")
+    try:
+        dataset = sen_binder.build_dataset(
+            ctx.school_id,
+            grade_level=int(grade) if grade is not None else None,
+            student_id=int(student_id) if student_id is not None else None,
+        )
+    except Exception as exc:  # noqa: BLE001 - binder errors are typed
+        return _fail(str(getattr(exc, "code", "NO_EVIDENCE")), str(exc))
+
+    profiles = dataset.get("profiles") or []
+    gaps = dataset.get("gaps") or []
+    counts = dataset.get("counts") or {}
+    as_of = str(dataset.get("as_of") or datetime.now(timezone.utc).isoformat())
+    scope = dataset.get("scope") or {}
+    scope_label = (
+        f"Grade {int(grade)}" if grade is not None
+        else (f"student {int(student_id)}" if student_id is not None
+              else "all grades")
+    )
+    if not profiles:
+        summary = (
+            f"No SEN profile matches {scope_label}; 0 profile(s), 0 gap(s).")
+    else:
+        summary = " ".join(str(part) for part in dataset.get("summary") or [])
+        if not summary:
+            summary = (f"{len(profiles)} SEN profile(s) in {scope_label}; "
+                       f"{len(gaps)} gap(s).")
+    evidence = [{
+        "kind": "sen",
+        "id": (f"sen:{scope.get('grade_level')}:{scope.get('student_id')}:"
+               f"{dataset.get('evidence_hash') or 'none'}"),
+        "source": "sen_profiles",
+        "as_of": as_of,
+        "row_count": len(profiles),
+        "gap_count": len(gaps),
+        "counts": counts,
+    }]
+    version = dataset.get("policy_pack_version")
+    if version:
+        evidence[0]["policy_pack_version"] = version
+
+    return ToolResult(ok=True, observation={
+        "scope": scope,
+        "profile_count": len(profiles),
+        "gap_count": len(gaps),
+        "counts": counts,
+        "profiles": [
+            {"student_id": row.get("student_id"),
+             "grade_level": row.get("grade_level"),
+             "sen_category": row.get("sen_category"),
+             "tier": row.get("tier"),
+             "iep_review_date": str(row.get("iep_review_date") or ""),
+             "pass_sync_status": row.get("pass_sync_status")}
+            for row in profiles[:50]
+        ],
+        "gaps": [
+            {"student_id": row.get("student_id"),
+             "grade_level": row.get("grade_level"),
+             "risk_type": row.get("risk_type"),
+             "detail": row.get("detail")}
+            for row in gaps[:50]
+        ],
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
+def sports_entries(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """One event's nominations with clearance blockers, names stripped.
+
+    The event is resolved by id or by the goal's own words (U14, football,
+    inter-house); a query with no matching event refuses rather than reading a
+    different team's sheet. Names stay out of the trace and the prompt.
+    """
+    from alan import sports as sports_service
+
+    event_id = args.get("event_id")
+    resolved: Optional[dict[str, Any]] = None
+    events: list[dict[str, Any]] = []
+    if event_id is None:
+        events = _pg_rows(
+            ctx,
+            """
+            SELECT e.event_id, e.name, e.scheduled_on,
+                   c.name AS category, c.age_group
+            FROM sports_events e
+            LEFT JOIN sports_categories c ON c.category_id = e.category_id
+            WHERE e.school_id = %s
+            ORDER BY e.scheduled_on NULLS LAST, e.event_id
+            """,
+            (ctx.school_id,),
+        )
+        if not events:
+            return _fail("NO_EVIDENCE", "No sports event exists in this school.")
+        query = str(args.get("event_query") or "").lower()
+        tokens = {
+            token for token in re.findall(r"[a-z0-9]+", query)
+            if len(token) > 2 and token not in _SPORTS_STOP
+        }
+        best: Optional[dict[str, Any]] = None
+        best_score = 0
+        for event in events:
+            haystack = " ".join(
+                str(event.get(key) or "")
+                for key in ("name", "category", "age_group")
+            ).lower()
+            score = sum(1 for token in tokens if token in haystack)
+            if score > best_score:
+                best, best_score = event, score
+        resolved = best
+        if best is not None:
+            event_id = int(best["event_id"])
+
+    if event_id is None:
+        # No event/age words ("which nominated players are not cleared?"):
+        # aggregate every event rather than guessing one team.
+        return _sports_aggregate(ctx, events)
+
+    sheet = sports_service.team_sheet(ctx.school_id, event_id=int(event_id))
+    event = sheet.get("event") or {}
+    if not event:
+        return _fail(
+            "NO_EVIDENCE",
+            str(sheet.get("message") or "No sports event with that id exists."),
+        )
+    entries = sheet.get("entries") or []
+    cleared = int(sheet.get("cleared") or 0)
+    blocked = int(sheet.get("blocked") or 0)
+    as_of = str(sheet.get("as_of") or datetime.now(timezone.utc).isoformat())
+    event_name = str(event.get("name") or "Sports event")
+    if not entries:
+        summary = f"No nominations exist for {event_name}; 0 entries."
+    else:
+        summary = (
+            f"{event_name}: {len(entries)} nominated player(s), "
+            f"{cleared} cleared, {blocked} blocked."
+        )
+        blocked_entries = [item for item in entries
+                           if item.get("status") == "BLOCKED"]
+        if blocked_entries:
+            summary += " Blockers: " + "; ".join(
+                f"student {item['student_id']} "
+                f"({', '.join(str(b.get('code')) for b in item.get('blockers') or [])})"
+                for item in blocked_entries[:10]
+            ) + "."
+    evidence = [{
+        "kind": "sports",
+        "id": f"sports:{event_id}",
+        "source": "sports_entries",
+        "as_of": as_of,
+        "row_count": len(entries),
+        "event_id": int(event_id),
+        "cleared": cleared,
+        "blocked": blocked,
+        "sheet_ready": bool(sheet.get("sheet_ready")),
+    }]
+    return ToolResult(ok=True, observation={
+        "event": {
+            "event_id": int(event_id),
+            "name": event.get("name"),
+            "scheduled_on": event.get("scheduled_on"),
+            "category": event.get("category"),
+            "age_group": event.get("age_group"),
+            "gender": event.get("gender"),
+        },
+        "total": len(entries),
+        "cleared": cleared,
+        "blocked": blocked,
+        "sheet_ready": bool(sheet.get("sheet_ready")),
+        "entries": [
+            {
+                "student_id": item.get("student_id"),
+                "grade_level": item.get("grade_level"),
+                "house": item.get("house"),
+                "status": item.get("status"),
+                "blockers": [str(b.get("code")) for b in item.get("blockers") or []],
+            }
+            for item in entries[:50]
+        ],
+        "resolved_by_query": bool(resolved),
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
 def timetable_coverage_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """Classes with uncovered periods because a teacher is on leave.
 
@@ -2056,6 +2455,66 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_visits_summary,
+    ),
+    "timetable.repair": ToolSpec(
+        name="timetable.repair",
+        summary=(
+            "Draft a cover plan for absent teachers on a school day, protecting "
+            "statutory minutes and showing uncovered lessons. Writes nothing."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "day": {"type": "string"},
+                "absent_teacher_refs": {"type": "array",
+                                        "items": {"type": "string"}},
+                "term": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="timetable.generate",
+        effect="read",
+        idempotent=True,
+        handler=timetable_repair,
+    ),
+    "sen.gaps": ToolSpec(
+        name="sen.gaps",
+        summary=(
+            "SEN profiles and IEP/intervention/PASS gaps for a grade or "
+            "student, from sen_profiles. Reads only; no binder write."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "grade_level": {"type": "integer"},
+                "student_id": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=sen_gaps,
+    ),
+    "sports.entries": ToolSpec(
+        name="sports.entries",
+        summary=(
+            "One sports event's nominations with clearance blockers: consent, "
+            "clinic return-to-play and category eligibility. Student names stay "
+            "out of the trace."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "event_id": {"type": "integer"},
+                "event_query": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="sports",
+        effect="read",
+        idempotent=True,
+        handler=sports_entries,
     ),
     "timetable.coverage.summary": ToolSpec(
         name="timetable.coverage.summary",

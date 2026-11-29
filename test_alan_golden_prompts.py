@@ -150,7 +150,8 @@ def test_seed_is_idempotent_and_leaves_no_outbox(school):
     assert before["sen_profiles"] == 1
     assert before["clinic_episodes"] == 1
     assert before["grading_submissions"] == 2
-    assert before["timetable_slots"] == 6
+    # The demo grid covers the fixed Tuesday and the next school day.
+    assert before["timetable_slots"] == 12
     assert before["sports_entries"] == 3
     assert before["approvals"] == 3
     assert before["outbox"] == 0

@@ -44,7 +44,7 @@ READ_TOOLS: frozenset[str] = frozenset({
 #: if a future planner tried to emit one.
 READ_PERMISSIONS: frozenset[str] = frozenset({
     "dashboard", "compliance", "graph", "clinic", "curriculum",
-    "substitutes", "executive",
+    "substitutes", "executive", "sports", "timetable.generate",
     # Chat-surface read tools (the morning brief and overview) are read-only;
     # the intersection still blocks every propose/write tool.
     "chat",

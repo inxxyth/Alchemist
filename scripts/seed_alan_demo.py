@@ -462,7 +462,13 @@ def _seed_grading(cur, school_id: str, student_ids: dict[int, int]) -> dict[str,
     }
 
 
-def _seed_timetable(cur, school_id: str) -> dict[str, Any]:
+def _seed_timetable(cur, school_id: str,
+                    reference: Optional[date] = None) -> dict[str, Any]:
+    reference = reference or date.today()
+    target = reference + timedelta(days=1)
+    while target.weekday() >= 5:
+        target += timedelta(days=1)
+    target_day = target.weekday()
     # Two classes, three periods; one statutory lesson loses its teacher.
     slots = [
         ("ALAN-7A", "English", "ALAN-T-01", "R-101", 1, 1),
@@ -472,23 +478,66 @@ def _seed_timetable(cur, school_id: str) -> dict[str, Any]:
         ("ALAN-7A", "Art", "ALAN-T-05", "R-105", 1, 3),
         ("ALAN-8A", "Physical Education", "ALAN-T-06", "Gym", 1, 3),
     ]
-    for class_name, subject, teacher, room, day, period in slots:
+    # Keep the fixed Tuesday grid for the demo, and add the same grid on the
+    # next school day so "a teacher is out tomorrow" has a real timetable.
+    for study_day in sorted({1, target_day}):
+        for class_name, subject, teacher, room, day, period in slots:
+            cur.execute(
+                """
+                INSERT INTO timetable_slots
+                    (school_id, class_name, subject, teacher_ref, room,
+                     day_of_week, period, term)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 'TERM-1')
+                ON CONFLICT (school_id, class_name, term, day_of_week, period)
+                DO UPDATE SET
+                    subject = EXCLUDED.subject,
+                    teacher_ref = EXCLUDED.teacher_ref,
+                    room = EXCLUDED.room
+                """,
+                (school_id, class_name, subject, teacher, room, study_day,
+                 period),
+            )
+
+    # Real staff rows map the timetable's teacher_ref to a leave request.
+    for ref, name, email, subject in (
+        ("ALAN-T-01", "Alan Teacher One", "alan.t01@example.test", "English"),
+        ("ALAN-T-02", "Alan Teacher Two", "alan.t02@example.test", "Mathematics"),
+        ("ALAN-T-03", "Alan Teacher Three", "alan.t03@example.test", "Science"),
+        ("ALAN-T-04", "Alan Teacher Four", "alan.t04@example.test", "Arabic"),
+        ("ALAN-T-05", "Alan Teacher Five", "alan.t05@example.test", "Art"),
+        ("ALAN-T-06", "Alan Teacher Six", "alan.t06@example.test",
+         "Physical Education"),
+    ):
         cur.execute(
             """
-            INSERT INTO timetable_slots
-                (school_id, class_name, subject, teacher_ref, room,
-                 day_of_week, period, term)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'TERM-1')
-            ON CONFLICT (school_id, class_name, term, day_of_week, period)
-            DO UPDATE SET
-                subject = EXCLUDED.subject,
-                teacher_ref = EXCLUDED.teacher_ref,
-                room = EXCLUDED.room
+            INSERT INTO staff
+                (school_id, source_staff_id, full_name, email, role,
+                 subjects, is_available, max_periods, assigned)
+            VALUES (%s, %s, %s, %s, 'teacher', ARRAY[%s], TRUE, 6, 0)
+            ON CONFLICT (school_id, source_staff_id) DO UPDATE SET
+                full_name = EXCLUDED.full_name,
+                email = EXCLUDED.email,
+                subjects = EXCLUDED.subjects
             """,
-            (school_id, class_name, subject, teacher, room, day, period),
+            (school_id, ref, name, email, subject),
         )
-    return {"slots": len(slots), "absent_teacher_ref": "ALAN-T-01",
-            "day_of_week": 1, "term": "TERM-1"}
+    cur.execute(
+        """
+        INSERT INTO leave_requests
+            (school_id, staff_id, leave_date, periods, reason, status,
+             source_leave_id)
+        SELECT %s, staff_id, %s, 1.0, 'Synthetic demo leave', 'APPROVED',
+               'ALAN-DEMO-LEAVE-01'
+        FROM staff
+        WHERE school_id = %s AND source_staff_id = 'ALAN-T-01'
+        ON CONFLICT (school_id, source_leave_id) DO NOTHING
+        """,
+        (school_id, target, school_id),
+    )
+    return {"slots": len(slots) * len({1, target_day}),
+            "absent_teacher_ref": "ALAN-T-01",
+            "target_date": target.isoformat(),
+            "day_of_week": target_day, "term": "TERM-1"}
 
 
 def _seed_sports(cur, school_id: str, student_ids: dict[int, int],
@@ -720,7 +769,7 @@ def seed(school_id: str = "default", *, reset: bool = False,
             attendance = _seed_attendance(cur, sid, student_ids, reference)
             sen = _seed_sen(cur, sid, student_ids, reference)
             connectors = _seed_connectors(cur, sid)
-            timetable = _seed_timetable(cur, sid)
+            timetable = _seed_timetable(cur, sid, reference)
             # Service helpers open their own connections; commit the plain SQL
             # first so they see the students.
             conn.commit()

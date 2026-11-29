@@ -469,3 +469,17 @@ preview that is **165 scenarios** passing.
 Live categories now at 100%: clinic 63/63, grading 41/41, attendance 41/41,
 policy 22/22, staffing 21/21, roster 21/21, brief 20/20, graph 20/20, campaign
 preview 20/20, security 2/2 — **271/412**.
+
+### Phase 1 sports, SEN and timetable (2026-11-29)
+
+- `sports.entries`: event resolution by id or goal words; clearance blockers
+  from consent, clinic return-to-play and category eligibility; names stripped.
+- `sen.gaps`: profiles and IEP/PASS/intervention gaps for a grade or student.
+- `timetable.repair`: today/tomorrow/weekday in GST, absent teachers from real
+  leave rows, statutory-minute protection, no write.
+- The demo seed includes the next school day and an approved leave so the
+  disruption path is reproducible.
+
+Live categories at 100%: sports 20/20, SEN 20/20, timetable 20/20 —
+**331/412** cumulative. Remaining: WhatsApp/Teams/parent-plan comms, teacher
+studio, curfew and the full re-run.

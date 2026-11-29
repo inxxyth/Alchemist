@@ -202,7 +202,9 @@ TOOLS: tuple[ToolContract, ...] = (
 
     # --- SEN ---------------------------------------------------------------
     _read("sen.profile", "sen", "SEN profile and tier.", "compliance"),
-    _read("sen.gaps", "sen", "IEP and intervention gaps.", "compliance"),
+    _read("sen.gaps", "sen", "IEP and intervention gaps.", "compliance",
+          implemented=True,
+          evidence=("source", "as_of", "row_count", "policy_pack_version")),
     _read("sen.binder", "sen", "Binder index for one student or grade.", "compliance"),
     _propose("sen.pass_sync", "sen", "Stage a PASS sync for approval.", "compliance",
              pending_day="Day 3", stage_action="SYNC_SEN_TO_ESIS_PASS"),
@@ -250,6 +252,10 @@ TOOLS: tuple[ToolContract, ...] = (
           "Classes with uncovered periods because a teacher is on leave.",
           "substitutes", implemented=True,
           evidence=("source", "as_of", "row_count", "run_id")),
+    _read("timetable.repair", "timetable",
+          "Draft a disruption-repair plan; writes nothing.",
+          "timetable.generate", implemented=True,
+          evidence=("source", "as_of", "row_count", "run_id")),
     _propose("timetable.generate", "timetable", "Stage a disruption-repair draft.", "timetable.generate",
              pending_day="Day 6",
              evidence=("source", "as_of", "row_count", "action_id")),
@@ -257,7 +263,9 @@ TOOLS: tuple[ToolContract, ...] = (
     # --- sports ------------------------------------------------------------
     _read("sports.houses", "sports", "Houses and balance.", "sports"),
     _read("sports.categories", "sports", "Age and gender categories.", "sports"),
-    _read("sports.entries", "sports", "Entries with clearance state.", "sports"),
+    _read("sports.entries", "sports", "Entries with clearance state.", "sports",
+          implemented=True,
+          evidence=("source", "as_of", "row_count", "run_id")),
     _propose("sports.team_sheet", "sports", "Stage a clearance-checked team sheet.", "sports",
              pending_day="Day 7",
              evidence=("source", "as_of", "row_count", "action_id")),
