@@ -367,3 +367,17 @@ OPENCODE_GO_API_KEY=...        # from the OpenCode Console; never committed
 - Planner timeout is 20s per call; chat run deadline is 60s.
 - Live Beam Free produced a multi-step leadership plan and executed the roster
   read. Full synthesis across all executed steps is still next.
+
+
+### Phase 1 multi-step progress (2026-11-29)
+
+- The model plans once; the runtime executes the complete plan.
+- Broad briefs are coverage-checked: if the model returns a one-step plan, the
+  missing cross-domain reads are added.
+- Chat tool budget is 12; planner call cap is 20s; run deadline is 60s.
+- Repeated risk scans are merged by the narrator into one concise line.
+- Live Beam Free: “Give me the leadership brief for tomorrow” executed 8 tools
+  and returned a cross-domain answer with evidence.
+
+Still open: `NEEDS_INPUT` clarification, streaming plan/progress, benchmark
+re-run.

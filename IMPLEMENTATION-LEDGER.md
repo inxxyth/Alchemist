@@ -1603,3 +1603,16 @@ remaining, not claimed complete.
 
 **Verification:** `make test` **657 pytest + 14/14 live**; `git diff --check`
 clean.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: multi-step planning and synthesis (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.11 | Plan-once execution | DONE | `agent/planner.py`, `test_agent_run.py` | `pytest test_agent_run.py test_alan_brain_phase1.py` **34 passed** | The LLM plans once; the runtime executes the whole plan deterministically instead of re-asking after every tool. This removes a cost/latency trap and stops the model from abandoning a valid plan after one step. |
+| BRAIN1.12 | Broad-goal coverage check | DONE | `agent/planner.py`, `alan/chat_service.py` | live leadership brief | If a broad goal (brief/leadership/overview/plan/prepare) yields fewer than 3 steps, the planner keeps the model's steps and augments them with missing cross-domain reads: roster, risk, attendance, clinic patterns, staff leave, policy and ROI. Chat tool budget is 12. |
+| BRAIN1.13 | Concise synthesis | DONE | `agent/planner.py`, `test_alan_brain_phase1.py` | composer test **passed**; live brief | Repeated risk scans are merged into one line; summaries are de-duplicated. The live leadership brief now covers roster, risk, attendance, clinic visits, clinic patterns, staff leave, policy and ROI in one answer. |
+| BRAIN1.14 | Live multi-step proof | DONE | none (runtime) | live Beam Free | “Give me the leadership brief for tomorrow” executed **8 tools** and returned one cross-domain answer with evidence. Planner call count dropped to **1** for the plan; the plan is executed deterministically. |
+
+**Verification:** `make test` **658 pytest + 14/14 live**; `git diff --check`
+clean. Phase 1 is still **open**: clarification (`NEEDS_INPUT`), streaming
+plan/progress and the 412-scenario benchmark re-run remain.

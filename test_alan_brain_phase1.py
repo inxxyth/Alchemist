@@ -305,9 +305,30 @@ def test_unknown_goal_runs_the_llm_plan_end_to_end(tenant):
         permissions=frozenset({"clinic", "dashboard", "compliance",
                                "graph", "curriculum", "substitutes",
                                "executive"}),
-        max_steps=4, max_llm_calls=2, deadline_s=10.0,
+        max_steps=12, max_llm_calls=2, deadline_s=10.0,
     )
     result = runtime.run("Give me the clinic part of the leadership brief",
                          intent="unknown")
     assert result["status"] == "SUCCEEDED", (result.get("refusal_reason"), result)
     assert "clinic" in str(result.get("outcome", {}).get("answer", "")).lower()
+
+
+def test_composer_merges_repeated_risk_scans():
+    from agent.planner import DeterministicPlanner
+    planner = DeterministicPlanner("leadership brief", "unknown")
+    answer = planner._compose_answer([
+        {"tool": "risk.scan", "observation": {
+            "scanned": 100, "risk_counts": {"VACCINATION_EXPIRED": 92},
+            "summary": "Risk scan examined 100 flagged student(s); 92 vaccination expired.",
+        }},
+        {"tool": "risk.scan", "observation": {
+            "scanned": 100, "risk_counts": {"CHRONIC_ATTENDANCE": 10},
+            "summary": "Risk scan examined 100 flagged student(s); 10 chronic attendance.",
+        }},
+        {"tool": "roster.query", "observation": {
+            "summary": "The active roster has 534 student(s).",
+        }},
+    ])
+    assert answer.count("Risk scan examined") == 1
+    assert "chronic attendance 10" in answer
+    assert "vaccination expired 92" in answer

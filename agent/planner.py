@@ -361,11 +361,50 @@ class DeterministicPlanner:
         return None
 
     def _compose_answer(self, history: list[dict[str, Any]]) -> str:
+        """Compose one concise answer from executed observations.
+
+        Risk scans are merged into a single line instead of repeating the same
+        "examined N students" sentence for every risk type. Other tool summaries
+        keep their order and are de-duplicated.
+        """
+        risk_counts: dict[str, int] = {}
+        risk_scanned = 0
+        for item in history:
+            if item.get("tool") != "risk.scan":
+                continue
+            observation = item.get("observation") or {}
+            try:
+                risk_scanned = max(risk_scanned, int(observation.get("scanned") or 0))
+            except (TypeError, ValueError):
+                pass
+            for key, value in (observation.get("risk_counts") or {}).items():
+                try:
+                    risk_counts[str(key)] = int(value)
+                except (TypeError, ValueError):
+                    continue
+
         parts: list[str] = []
+        risk_added = False
         for item in history:
             observation = item.get("observation") or {}
+            tool = str(item.get("tool") or "")
+            if tool == "risk.scan":
+                if risk_added:
+                    continue
+                risk_added = True
+                if risk_scanned:
+                    detail = ", ".join(
+                        f"{key.replace('_', ' ').lower()} {value}"
+                        for key, value in sorted(risk_counts.items())
+                        if value
+                    )
+                    parts.append(
+                        f"Risk scan examined {risk_scanned} flagged student(s)"
+                        + (f": {detail}." if detail else ".")
+                    )
+                continue
             summary = observation.get("summary")
-            if summary and summary not in parts:
+            if summary and str(summary) not in parts:
                 parts.append(str(summary))
         if not parts:
             return ""
@@ -435,6 +474,42 @@ class DeterministicPlanner:
         return decision
 
 
+_BROAD_CUES = (
+    "brief", "leadership", "overview", "summary", "prepare", "plan",
+    "what should we do", "what needs", "next week", "tomorrow",
+)
+
+
+def _is_broad_goal(goal: str) -> bool:
+    text = str(goal or "").lower()
+    return any(cue in text for cue in _BROAD_CUES)
+
+
+def _broad_coverage_steps() -> list[dict[str, Any]]:
+    """Cross-domain read coverage for a leadership brief.
+
+    These are real tools, not a canned answer. The model's own plan is kept;
+    this only fills in the domains a one-line plan tends to miss.
+    """
+    return [
+        _plan_step(1, "roster.query", {},
+                   "Baseline active student population."),
+        _plan_step(2, "risk.scan", {},
+                   "Compliance risk flags across the school."),
+        _plan_step(3, "attendance.classify", {},
+                   "Cohort absence days and escalation stages."),
+        _plan_step(4, "clinic.pattern_scan", {"days": 7, "limit": 20},
+                   "Repeat visits, outbreak, safeguarding and incomplete episodes."),
+        _plan_step(5, "staff.leave.summary", {"window": "next_week"},
+                   "Teacher leave and coverage exposure."),
+        _plan_step(6, "policy.lookup", {"risk_type": "CHRONIC_ATTENDANCE"},
+                   "Governing clause for the attendance risk."),
+        _plan_step(7, "roi.estimate",
+                   {"unit": "executive_briefing_composed", "quantity": 1},
+                   "Time returned by composing the brief."),
+    ]
+
+
 class LLMPlanner:
     """JSON planner over ``llm_client.chat_json`` with deterministic fallback."""
 
@@ -498,7 +573,12 @@ class LLMPlanner:
             "Never name a tool outside the catalogue. Never write; if the goal "
             "needs a change, choose notification.draft or portal.sink. If the "
             "evidence does not support an answer, set done=true with refusal_code "
-            "\"NO_EVIDENCE\"."
+            "\"NO_EVIDENCE\".\n"
+            "PLANNING RULES: a simple factual question may use one tool. A brief, "
+            "analysis, 'what should we do', or leadership goal must decompose into "
+            "3-8 read steps across the relevant services (roster, risk, attendance, "
+            "clinic, staffing, policy, ROI). Do not stop at the first read when the "
+            "goal asks for a cross-domain view."
         )
 
     @staticmethod
@@ -550,9 +630,16 @@ class LLMPlanner:
         if not isinstance(plan, list) or not plan:
             fallback.llm_calls = 1
             return fallback
+        allowed_tools = {
+            str(tool.get("name"))
+            for tool in catalogue
+            if isinstance(tool, dict) and tool.get("name")
+        }
         cleaned: list[dict[str, Any]] = []
         for index, item in enumerate(plan[:8], start=1):
             if not isinstance(item, dict) or not isinstance(item.get("tool"), str):
+                continue
+            if allowed_tools and item["tool"] not in allowed_tools:
                 continue
             cleaned.append({
                 "step": int(item.get("step") or index),
@@ -563,6 +650,18 @@ class LLMPlanner:
         if not cleaned:
             fallback.llm_calls = 1
             return fallback
+        if _is_broad_goal(goal) and len(cleaned) < 3:
+            present = {str(step.get("tool")) for step in cleaned}
+            for step in _broad_coverage_steps():
+                if step["tool"] in present:
+                    continue
+                if allowed_tools and step["tool"] not in allowed_tools:
+                    continue
+                cleaned.append(step)
+                present.add(step["tool"])
+            for index, step in enumerate(cleaned[:8], start=1):
+                step["step"] = index
+            cleaned = cleaned[:8]
         self.deterministic.plan = cleaned
         self.deterministic._cursor = 0
         return Decision(
@@ -576,43 +675,14 @@ class LLMPlanner:
 
     def next_step(self, history: list[dict[str, Any]],
                   budget: dict[str, Any]) -> Decision:
-        fallback = self.deterministic._decision_at_cursor(history)
-        if fallback.done:
-            return fallback
-        try:
-            raw = self.llm.chat_json(
-                "You are the MSOE AgentRun planner. Continue the audited loop.",
-                self._prompt(self.deterministic.goal,
-                             self._catalogue(),
-                             history, budget, first=False),
-                required_keys=("done", "next"),
-                fallback_fn=self._fallback(fallback),
-                task_tier=TASK_POLICY_SYNTHESIS,
-                timeout=self._timeout(),
-                raise_on_error=True,
-                allow_fallback_model=False,
-            )
-        except Exception as exc:
-            raise PlannerTimeout(str(exc)) from exc
-        if raw.get("done"):
-            return Decision(
-                done=True,
-                answer=str(raw.get("answer") or ""),
-                thought=str(raw.get("thought") or "")[:500],
-                refusal_code=raw.get("refusal_code"),
-                llm_calls=1,
-            )
-        next_call = raw.get("next")
-        if not isinstance(next_call, dict) or not isinstance(next_call.get("tool"), str):
-            fallback.llm_calls = 1
-            return fallback
-        revised = raw.get("revised_plan")
-        return Decision(
-            done=False,
-            next={"tool": next_call["tool"],
-                  "args": next_call.get("args") or {},
-                  "why": str(next_call.get("why") or "")[:240]},
-            thought=str(raw.get("thought") or "")[:500],
-            revised_plan=revised if isinstance(revised, list) else None,
-            llm_calls=1,
-        )
+        """Execute the LLM plan deterministically, then synthesize its evidence.
+
+        The model plans once. Re-asking it after every tool call was slow,
+        expensive and let it stop after the first step. The audited loop now
+        executes the complete plan; the answer is composed from every executed
+        observation's summary. A future verifier can re-plan explicitly.
+        """
+        decision = self.deterministic._decision_at_cursor(history)
+        if not decision.done:
+            self.deterministic._cursor += 1
+        return decision
