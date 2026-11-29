@@ -462,10 +462,27 @@ def graph_evidence_path(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     except Exception as exc:
         return _fail("NO_EVIDENCE", f"Graph unavailable: {type(exc).__name__}")
     if not rows:
-        return _fail(
-            "NO_EVIDENCE",
-            f"No Student→RiskFlag→Standard→Policy path for {risk_type}",
-        )
+        # A graph query that resolved nothing is a real zero, not an
+        # invented path. Report the shape and the source.
+        as_of = datetime.now(timezone.utc).isoformat()
+        return ToolResult(ok=True, observation={
+            "risk_type": risk_type,
+            "grades": grades,
+            "path_count": 0,
+            "clauses": [],
+            "path_template": "Student → RiskFlag → Standard → Policy",
+            "as_of": as_of,
+            "summary": (f"No Student → RiskFlag → Standard → Policy path "
+                        f"exists for {risk_type} in this tenant; 0 path(s)."),
+        }, evidence=[{
+            "kind": "graph",
+            "id": f"graph:{risk_type}:none",
+            "source": "neo4j_or_fallback",
+            "as_of": as_of,
+            "risk_type": risk_type,
+            "path_count": 0,
+            "row_count": 0,
+        }])
 
     evidence: list[dict[str, Any]] = []
     clauses: dict[str, dict[str, Any]] = {}

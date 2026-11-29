@@ -1723,3 +1723,34 @@ full 412 re-run.
 
 **Verification:** `make test` **678 pytest + 14/14 live**; `git diff --check`
 clean.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: attendance, graph and roster sweep (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.32 | Ambiguous causal attendance asks scope | DONE | `alan/concierge.py`, `agent/planner.py` | attendance **41/41** live | “Why did attendance drop?” has no cohort or window; the concierge leaves it to the planner, which returns `NEEDS_INPUT` (“Which grade and time window?”). Grade-specific and list questions still answer. |
+| BRAIN1.33 | “Day 3” is not Grade 3 | DONE | `alan/concierge.py`, `test_alan_brain_phase1.py` | live attendance ladder scenarios | The bare-number grade fallback now applies only when the whole argument is a number (`/roster 7`), not to a number inside prose. |
+| BRAIN1.34 | Zero graph paths are grounded | DONE | `agent/tools.py`, `agent/policy.py` | graph **20/20** live | `graph.evidence_path` returns a `graph` zero with its risk type and source when no path exists; policy intent admits `graph`/`student_risk` evidence, so a path request is answerable without inventing a hop. |
+| BRAIN1.35 | Roster cohort wording is not grading | DONE | `agent/policy.py` | roster **21/21** live | “Which grades have the most active students?” classifies as roster, not grading. |
+
+**Live benchmark (Beam Free):**
+
+| Category | Passed |
+|---|---|
+| clinic | 63/63 |
+| grading | 41/41 |
+| attendance | 41/41 |
+| policy | 22/22 |
+| staffing | 21/21 |
+| roster | 21/21 |
+| brief | 20/20 |
+| graph | 20/20 |
+| campaign preview | 20/20 |
+| security | 2/2 |
+
+**271 of 412** scenarios now pass (baseline: 73). Phase 1 remains open:
+sports/SEN/timetable/teacher tools, WhatsApp/Teams/parent-plan comms and the
+full benchmark re-run.
+
+**Verification:** `make test` **682 pytest + 14/14 live**; `git diff --check`
+clean.

@@ -357,6 +357,16 @@ class DeterministicPlanner:
                    ctx: Any = None) -> Decision:
         # "How many teachers are on leave?" has no week. Asking is better than
         # silently choosing one; the runtime renders this as NEEDS_INPUT.
+        if (self.intent == "attendance" and not self.grades
+                and self.goal.lower().startswith("why")
+                and not _has_explicit_window(goal)):
+            return Decision(
+                done=True,
+                clarify=True,
+                answer=("Which grade and time window should I use for the "
+                        "attendance drop?"),
+                thought="The causal attendance goal has no cohort or window.",
+            )
         if self.intent == "staff_leave" and not _has_explicit_window(goal):
             return Decision(
                 done=True,

@@ -665,3 +665,35 @@ def test_service_plus_policy_question_routes_to_the_service():
     policy_only = concierge.route(
         "What does policy say about staged attendance warnings?")
     assert policy_only.intent == "policy"
+
+
+def test_bare_numbers_are_not_grades_in_prose():
+    from alan.concierge import grades_in
+
+    assert grades_in("Which students are at Day 3 on the ladder?") == []
+    assert grades_in("7") == [7]
+    assert grades_in("Grade 7 and Grade 9") == [7, 9]
+
+
+def test_ambiguous_attendance_goal_is_left_to_the_planner():
+    from alan import concierge
+
+    routed = concierge.route("Why did attendance drop?")
+    assert routed.intent == "attendance"
+    assert routed.steps == ()
+
+
+def test_roster_cohort_wording_is_not_grading():
+    from agent.policy import classify_intent
+
+    assert classify_intent(
+        "Which grades have the most active students?") == "roster"
+
+
+def test_graph_zero_path_is_grounded(tenant):
+    sid, _ = tenant
+    result = TOOLS["graph.evidence_path"].handler(
+        _ctx(sid), {"risk_type": "SEN_IEP_OVERDUE", "grades": [8]})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "graph"
+    assert result.evidence[0]["path_count"] == 0

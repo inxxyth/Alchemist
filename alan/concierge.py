@@ -199,11 +199,12 @@ def grades_in(text: str) -> list[int]:
     grades = [int(g) for g in parsed if 1 <= int(g) <= 12]
     if grades:
         return grades
-    # ``/roster 7`` has no "grade" keyword for the parser.
-    return [
-        int(token) for token in normalized.replace(",", " ").split()
-        if token.isdigit() and 1 <= int(token) <= 12
-    ]
+    # ``/roster 7`` has no "grade" keyword for the parser, but a bare number
+    # inside prose ("Day 3") is not a grade.
+    tokens = normalized.replace(",", " ").split()
+    if len(tokens) == 1 and tokens[0].isdigit() and 1 <= int(tokens[0]) <= 12:
+        return [int(tokens[0])]
+    return []
 
 
 def resolve_risk(text: str) -> Optional[str]:
@@ -244,8 +245,20 @@ def _roster(text: str) -> Route:
     )
 
 
+_ATTENDANCE_WINDOW_MARKERS = (
+    "this week", "last week", "next week", "this term", "last term",
+    "today", "tomorrow", "yesterday", "since ", "until ", "between ",
+)
+
+
 def _attendance(text: str) -> Route:
+    lowered = str(text or "").lower()
     grades = grades_in(text)
+    if (lowered.startswith("why") and not grades
+            and not any(marker in lowered
+                        for marker in _ATTENDANCE_WINDOW_MARKERS)):
+        # No cohort and no window: the planner asks instead of guessing.
+        return Route(intent="attendance", steps=())
     grade_args: dict[str, Any] = {}
     if grades:
         grade_args["grade_level"] = grades[0]
@@ -333,8 +346,16 @@ def route(message: str) -> Route:
     )
     evidence_path_question = (
         "evidence path" in lowered
+        or "trace the" in lowered
+        or "riskflag" in lowered
+        or "path for" in lowered
         or any(phrase in text for phrase in _ARABIC_EVIDENCE_PATH)
     )
+
+    # An explicit path request wins over a policy-only answer: the graph tool
+    # carries the clause as part of the path.
+    if risk is not None and evidence_path_question:
+        return _graph(risk, text)
 
     intent = agent_policy.classify_intent(text)
     # "What does policy say about staged attendance warnings?" classifies as
@@ -350,12 +371,6 @@ def route(message: str) -> Route:
             and not (data_question and intent not in {"policy", "unknown"})):
         return _policy(risk)
 
-    # An Arabic evidence-path question selects the same graph tool as the
-    # English phrase, before keyword classification can drift to a service.
-    if risk is not None and evidence_path_question:
-        return _graph(risk, text)
-
-    intent = agent_policy.classify_intent(text)
     if intent == "roster":
         return _roster(text)
     if intent == "attendance":

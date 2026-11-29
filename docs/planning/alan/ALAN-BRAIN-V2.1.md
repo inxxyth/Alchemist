@@ -455,3 +455,17 @@ the full 412 re-run remain.
 
 Live: clinic **63/63**, grading **41/41**; with brief, staffing and campaign
 preview that is **165 scenarios** passing.
+
+### Phase 1 core sweep (2026-11-29)
+
+- Ambiguous causal attendance asks for grade/window (`NEEDS_INPUT`); list and
+  grade-specific questions answer.
+- “Day 3” is no longer read as Grade 3; a bare number is a grade only when it
+  is the whole argument.
+- A graph query with no path returns a grounded zero (`graph` evidence) rather
+  than `NO_EVIDENCE`; policy intent admits path evidence.
+- “Which grades have the most active students?” classifies as roster.
+
+Live categories now at 100%: clinic 63/63, grading 41/41, attendance 41/41,
+policy 22/22, staffing 21/21, roster 21/21, brief 20/20, graph 20/20, campaign
+preview 20/20, security 2/2 — **271/412**.
