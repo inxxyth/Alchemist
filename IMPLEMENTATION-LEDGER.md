@@ -1580,9 +1580,8 @@ clean; no write, send, approve or submit route added.
 
 | ID | Task | Status | Files changed | Evidence/command | Notes |
 |----|------|--------|---------------|------------------|-------|
-| BRAIN1.6 | OpenCode Go development provider | DONE | `llm_client.py`, `docker-compose.yml`, `.env` (local, gitignored), `test_llm_provider.py`, `Makefile`, `docs/planning/alan/ALAN-BRAIN-V2.1.md` | `pytest test_llm_provider.py test_model_router.py test_alan_brain_phase1.py test_alan_chat.py test_alan_arabic.py` **48 passed** | `MSOE_LLM_PROVIDER=opencode-go` selects the OpenAI-compatible endpoint `https://opencode.ai/inference/go/openai/v1` with `OPENCODE_GO_MODEL=beam-free`. `OPENCODE_API_KEY` is an accepted fallback env name. OpenRouter remains the default when the switch is unset; `MSOE_LLM_EXTERNAL=off` still wins. The local `.env` has the provider settings and an empty `OPENCODE_GO_API_KEY`; add the Console key and recreate the API. |
+| BRAIN1.6 | OpenCode Go development provider | DONE | `llm_client.py`, `docker-compose.yml`, `.env` (local, gitignored), `test_llm_provider.py`, `Makefile`, `docs/planning/alan/ALAN-BRAIN-V2.1.md` | `pytest test_llm_provider.py` **4 passed**; live smoke **`ALAN_BEAM_OK`**, provider `opencode-go`, cost 0; `make test` **655 pytest + 14/14 live** | `MSOE_LLM_PROVIDER=opencode-go` selects `https://opencode.ai/inference/go/openai/v1` with `OPENCODE_GO_MODEL=beam-free`. The client sends `User-Agent: alchemist-alan/2.1` and a stable `x-opencode-session`; without those OpenCode Go rejects the request with Cloudflare 1010 / MissingSessionID. `OPENCODE_API_KEY` is an accepted fallback env name. OpenRouter remains the default when the switch is unset; `MSOE_LLM_EXTERNAL=off` still wins. |
 
-**Note:** no key was invented or printed. With the key absent, `/health`
-reports the configured provider but `provider: deterministic`; the live
-provider only becomes active after the key is added and the container is
-recreated.
+**Live smoke (2026-11-29):** `LLMClient.chat` on `beam-free` returned
+`ALAN_BEAM_OK` with `provider: opencode-go`, `last_provider: opencode-go`,
+`last_error: None`, usage cost **0**. No key was printed or committed.

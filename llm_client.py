@@ -28,6 +28,7 @@ import re
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from datetime import date, timedelta
 from typing import Any, Callable, Optional
 
@@ -605,6 +606,10 @@ class LLMClient:
         # Services draft parent notifications concurrently; guard the
         # status fields so parallel call sites don't race on them.
         self._status_lock = threading.Lock()
+        # OpenCode Go routes and caches per conversation. A stable process
+        # session is enough for the first slice; a thread-scoped id can replace
+        # it when the brain passes the chat thread through.
+        self.session_id = os.environ.get("OPENCODE_GO_SESSION") or uuid.uuid4().hex
 
     # -- capability probe ---------------------------------------------------
 
@@ -668,16 +673,24 @@ class LLMClient:
             "max_tokens": self.max_tokens,
         }
         body = json.dumps(payload).encode("utf-8")
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "alchemist-alan/2.1",
+        }
+        if self.provider == "opencode-go":
+            # OpenCode Go requires a client identity and a stable session for
+            # routing/prompt caching. Without these it is a Cloudflare 1010.
+            headers["x-opencode-session"] = self.session_id
+        else:
+            headers["HTTP-Referer"] = "https://msoe.local"
+            headers["X-Title"] = "MSOE Agentic Backend"
         req = urllib.request.Request(
             url,
             data=body,
             method="POST",
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://msoe.local",
-                "X-Title": "MSOE Agentic Backend",
-            },
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(
@@ -698,13 +711,18 @@ class LLMClient:
             data = json.loads(raw)
             content = data["choices"][0]["message"]["content"] or ""
         except Exception as exc:
-            raise RuntimeError(f"OpenRouter response parse error: {exc}") from exc
+            raise RuntimeError(f"{self.provider_label} response parse error: {exc}") from exc
 
         with self._status_lock:
-            self.last_provider = "openrouter"
+            self.last_provider = self.provider
             self.last_model = model or self.model
             self.last_error = None
-        return {"content": content, "model": data.get("model", model or self.model)}
+        return {
+            "content": content,
+            "model": data.get("model", model or self.model),
+            "provider": self.provider,
+            "usage": data.get("usage"),
+        }
 
     def _chat_or_none(self, system: str, user: str) -> Optional[str]:
         """Chat with model + fallback model; None if every attempt fails."""
