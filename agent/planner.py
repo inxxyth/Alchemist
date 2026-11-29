@@ -268,12 +268,34 @@ class DeterministicPlanner:
                            {"window": _window_from_goal(self.goal)},
                            "Count distinct clinic visitors and visits from the real episode rows."),
             ]
-        if self.intent == "staff_leave":
+        if self.intent == "overview_brief":
             return [
+                _plan_step(1, "overview.brief", {},
+                           "Read the school's morning brief and change view."),
+            ]
+        if self.intent == "campaign_preview":
+            args: dict[str, Any] = {"audience": "family", "language": "auto"}
+            if self.grades:
+                args["grade_level"] = self.grades[0]
+            if "student" in self.goal.lower() and "family" not in self.goal.lower():
+                args["audience"] = "student"
+            return [
+                _plan_step(1, "campaigns.preview", args,
+                           "Preview the real cohort, skips, languages and curfew."),
+            ]
+        if self.intent == "staff_leave":
+            plans = [
                 _plan_step(1, "staff.leave.summary",
                            {"window": _window_from_goal(self.goal)},
                            "Count teacher leave days from the real leave rows."),
             ]
+            if any(term in self.goal.lower()
+                   for term in ("class", "uncovered", "cover", "period")):
+                plans.append(_plan_step(
+                    2, "timetable.coverage.summary",
+                    {"window": _window_from_goal(self.goal)},
+                    "Match leave days to timetable slots and name uncovered classes."))
+            return plans
         if self.intent == "grading":
             return self._grading_plan()
         if self.intent == "clinic":
@@ -333,6 +355,16 @@ class DeterministicPlanner:
 
     def first_plan(self, goal: str, catalogue: list[dict[str, Any]],
                    ctx: Any = None) -> Decision:
+        # "How many teachers are on leave?" has no week. Asking is better than
+        # silently choosing one; the runtime renders this as NEEDS_INPUT.
+        if self.intent == "staff_leave" and not _has_explicit_window(goal):
+            return Decision(
+                done=True,
+                clarify=True,
+                answer=("Which week should I use for the leave count — this "
+                        "week, last week, or next week?"),
+                thought="The leave goal has no explicit time window.",
+            )
         self.plan = self._base_plan()
         if not self.plan:
             return Decision(
@@ -519,6 +551,18 @@ _BRIEF_CUES = (
 )
 
 
+_WINDOW_MARKERS = (
+    "this week", "last week", "next week", "today", "tomorrow", "yesterday",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+    "sunday", "since ", "until ", "between ",
+)
+
+
+def _has_explicit_window(goal: str) -> bool:
+    text = str(goal or "").lower()
+    return any(marker in text for marker in _WINDOW_MARKERS)
+
+
 def _is_brief_goal(goal: str) -> bool:
     text = str(goal or "").lower()
     return any(cue in text for cue in _BRIEF_CUES)
@@ -625,7 +669,12 @@ class LLMPlanner:
             "clinic, staffing, policy, ROI). Do not stop at the first read when the "
             "goal asks for a cross-domain view. If the goal is genuinely ambiguous "
             "(missing grade, date, week, student or scope), do not guess: return "
-            "done=true, plan=[], and one concise clarifying question in answer."
+            "done=true, plan=[], and one concise clarifying question in answer.\n"
+            "SERVICE ROUTING: teacher leave or uncovered classes -> "
+            "staff.leave.summary and timetable.coverage.summary; morning brief, "
+            "what changed or what needs me -> overview.brief; circular, campaign "
+            "or \"who would receive\" -> campaigns.preview. Use roster.query only "
+            "for student counts and grading.* only for grading goals."
         )
 
     @staticmethod
@@ -682,6 +731,12 @@ class LLMPlanner:
     def first_plan(self, goal: str, catalogue: list[dict[str, Any]],
                    ctx: Any = None) -> Decision:
         fallback = self.deterministic.first_plan(goal, catalogue, ctx)
+        # A recognised service has a curated, permission-safe route built from
+        # its own real reads. Use it and reserve the model for goals no
+        # template covers: that is where generalisation actually pays, and it
+        # stops a model from drifting to unrelated tools for a simple question.
+        if self.deterministic.intent != "unknown" and not fallback.done:
+            return fallback
         # An unknown goal is exactly where the LLM router is most useful: the
         # keyword classifier has no plan, but the model can choose from the
         # catalogue. It still returns NO_EVIDENCE if no tool fits.

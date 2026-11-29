@@ -437,18 +437,20 @@ def test_12_plan_revision_increments_version(seeded):
 # 12. LLM timeout, idempotency, PII, retention, parity
 # ---------------------------------------------------------------------------
 
-def test_13_llm_timeout_degrades_to_deterministic(seeded):
+def test_13_recognised_intent_stays_deterministic_when_the_model_times_out(seeded):
     class TimeoutLLM:
         has_api_key = True
 
         def chat_json(self, *args, **kwargs):
             raise RuntimeError("simulated model timeout")
 
+    # A curated service route must not depend on a model call at all; the
+    # model is reserved for goals no template covers.
     run = _run("Why did Grade 7 attendance drop?", llm=TimeoutLLM())
     assert run["status"] == "AWAITING_HUMAN"
-    assert run["llm_calls"] >= 1
+    assert run["llm_calls"] == 0
     plan_steps = [s for s in run["steps"] if s["phase"] == "PLAN"]
-    assert any("deterministic" in str((s.get("observation") or {}).get("why", ""))
+    assert any("Plan v1" in str((s.get("observation") or {}).get("why", ""))
                for s in plan_steps)
 
 
@@ -559,7 +561,8 @@ def test_20_llm_planner_happy_path(seeded):
                     "thought": "roster evidence is sufficient"}
 
     fake = FakeLLM()
-    run = _run("How many active students are in Grade 7?", llm=fake)
+    # Unknown wording reaches the model; recognised service goals are curated.
+    run = _run("Tell me the learner headcount in form seven", llm=fake)
     assert run["status"] == "SUCCEEDED", run
     # Alan Brain v2.1 plan-once: one LLM call plans, then the whole plan is
     # executed deterministically and synthesized from its summaries.

@@ -1154,6 +1154,191 @@ def clinic_visits_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     }, evidence=evidence)
 
 
+def timetable_coverage_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Classes with uncovered periods because a teacher is on leave.
+
+    Leave dates are matched to timetable weekdays through ``staff.source_staff_id``
+    -> ``timetable_slots.teacher_ref``. A day with no leave row is a real zero,
+    not an assumed absence; the tool never names a cover teacher.
+    """
+    start, end, label = _window_bounds(args)
+    leave_rows = _pg_rows(
+        ctx,
+        """
+        SELECT lr.leave_date, lr.status, s.source_staff_id, s.full_name
+        FROM leave_requests lr
+        JOIN staff s ON s.staff_id = lr.staff_id
+         AND s.school_id = lr.school_id
+        WHERE lr.school_id = %s
+          AND lr.leave_date >= %s AND lr.leave_date < %s
+        ORDER BY lr.leave_date
+        """,
+        (ctx.school_id, start, end),
+    )
+    on_leave = {
+        (row["leave_date"].weekday(), str(row["source_staff_id"]))
+        for row in leave_rows
+        if row.get("source_staff_id")
+    }
+    slots = _pg_rows(
+        ctx,
+        """
+        SELECT slot_id, class_name, subject, teacher_ref, day_of_week, period
+        FROM timetable_slots
+        WHERE school_id = %s
+        ORDER BY day_of_week, period, class_name
+        """,
+        (ctx.school_id,),
+    )
+    uncovered = [
+        slot for slot in slots
+        if (int(slot["day_of_week"]), str(slot.get("teacher_ref") or ""))
+        in on_leave
+    ]
+    classes = sorted({str(slot["class_name"]) for slot in uncovered})
+    teachers = sorted({
+        str(row["source_staff_id"]) for row in leave_rows
+        if row.get("source_staff_id")
+    })
+    as_of = datetime.now(timezone.utc).isoformat()
+    if not leave_rows:
+        summary = (
+            f"No approved leave requests fall {label}; 0 uncovered period(s).")
+    elif not uncovered:
+        summary = (
+            f"{len(teachers)} teacher(s) are on leave {label}; the timetable has "
+            "0 uncovered period(s) in those slots.")
+    else:
+        summary = (
+            f"{len(teachers)} teacher(s) are on leave {label}; "
+            f"{len(uncovered)} uncovered period(s) across {len(classes)} class(es): "
+            + ", ".join(classes[:8]) + ".")
+    evidence = [{
+        "kind": "timetable",
+        "id": f"timetable-coverage:{start.isoformat()}:{end.isoformat()}",
+        "source": "timetable_slots+leave_requests",
+        "as_of": as_of,
+        "row_count": len(uncovered),
+        "leave_days": len(leave_rows),
+        "teacher_count": len(teachers),
+        "class_count": len(classes),
+        "window": label,
+    }]
+    return ToolResult(ok=True, observation={
+        "window": label,
+        "since": start.isoformat(),
+        "until": end.isoformat(),
+        "as_of": as_of,
+        "leave_rows": len(leave_rows),
+        "teacher_count": len(teachers),
+        "uncovered_count": len(uncovered),
+        "class_count": len(classes),
+        "classes": classes,
+        "uncovered": [
+            {"class_name": slot["class_name"], "subject": slot["subject"],
+             "day_of_week": int(slot["day_of_week"]),
+             "period": int(slot["period"])}
+            for slot in uncovered[:50]
+        ],
+        "summary": summary,
+    }, evidence=evidence)
+
+
+def campaigns_preview(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Resolve a circular cohort and show recipients, skips, languages and curfew.
+
+    This is a dry run. It resolves real student/family rows, masks addresses,
+    scrubs the draft and writes nothing: no approval, no send. Missing wording
+    uses an explicit placeholder so a "who would receive this?" question is
+    still answerable from the roster, not from invented copy.
+    """
+    from alan import campaigns as campaign_service
+
+    request = {
+        key: args[key]
+        for key in (
+            "audience", "grade_level", "class_name", "language", "priority",
+            "subject", "body", "include_inactive", "citations",
+        )
+        if key in args
+    }
+    placeholder = not (str(args.get("subject") or "").strip()
+                       and str(args.get("body") or "").strip())
+    if not str(request.get("subject") or "").strip():
+        request["subject"] = "Parent circular (placeholder)"
+    if not str(request.get("body") or "").strip():
+        request["body"] = "Parent circular (placeholder)"
+    try:
+        preview = campaign_service.preview(ctx.school_id, request)
+    except campaign_service.CampaignError as exc:
+        return _fail(str(exc.code or "INVALID_CAMPAIGN"), exc.message)
+    except Exception as exc:  # noqa: BLE001 - the tool returns a typed failure
+        return _fail("NO_EVIDENCE", f"Campaign preview failed: {type(exc).__name__}")
+
+    recipients = preview.get("recipients") or []
+    skips = preview.get("skips") or []
+    languages = preview.get("language_counts") or {}
+    recipient_count = int(preview.get("recipient_count") or 0)
+    skip_count = int(preview.get("skip_count") or 0)
+    grade = preview.get("grade_level")
+    audience = str(preview.get("audience") or "family")
+    language_detail = ", ".join(
+        f"{count} {code}" for code, count in sorted(languages.items()))
+    curfew = preview.get("curfew") or {}
+    summary = (
+        f"Campaign preview for the {audience} audience"
+        + (f" in Grade {int(grade)}" if grade is not None else "")
+        + f": {recipient_count} recipient(s)"
+        + (f" ({language_detail})" if language_detail else "")
+        + f"; {skip_count} skipped."
+        + (" Wording is a placeholder; supply subject and body to preview copy."
+           if placeholder else "")
+        + (" Curfew is open." if curfew.get("allowed_now")
+           else f" Curfew holds routine release: {curfew.get('reason') or 'held'}.")
+        + " Nothing was sent and no approval was created."
+    )
+    evidence = [{
+        "kind": "campaign",
+        "id": f"campaign:{preview.get('plan_version')}",
+        "source": "campaign_preview",
+        "as_of": preview.get("as_of"),
+        "row_count": recipient_count,
+        "skip_count": skip_count,
+        "plan_version": preview.get("plan_version"),
+        "audience": audience,
+        "grade_level": int(grade) if grade is not None else None,
+        "placeholder_wording": placeholder,
+        "curfew_allowed_now": bool(curfew.get("allowed_now")),
+    }]
+    version = preview.get("policy_pack_version")
+    if version:
+        evidence[0]["policy_pack_version"] = version
+
+    return ToolResult(ok=True, observation={
+        "status": preview.get("status"),
+        "audience": audience,
+        "grade_level": int(grade) if grade is not None else None,
+        "language": preview.get("language"),
+        "language_counts": languages,
+        "recipient_count": recipient_count,
+        "skip_count": skip_count,
+        "skips": skips[:10],
+        "recipients": [
+            {"recipient": item.get("recipient"),
+             "language": item.get("language"),
+             "routing": item.get("routing")}
+            for item in recipients[:10]
+        ],
+        "merged_siblings": preview.get("merged_siblings"),
+        "redaction_count": preview.get("redaction_count"),
+        "placeholder_wording": placeholder,
+        "curfew": curfew,
+        "plan_version": preview.get("plan_version"),
+        "as_of": preview.get("as_of"),
+        "summary": summary,
+    }, evidence=evidence)
+
+
 def overview_brief(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """The real morning brief plus a grounded "since yesterday" change view.
 
@@ -1836,6 +2021,56 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_visits_summary,
+    ),
+    "timetable.coverage.summary": ToolSpec(
+        name="timetable.coverage.summary",
+        summary=(
+            "Classes with uncovered periods because a teacher is on leave in a "
+            "school-week window; real leave rows matched to timetable weekdays."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "window": {"type": "string",
+                           "enum": ["this_week", "last_week", "next_week"]},
+                "since": {"type": "string"},
+                "until": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="substitutes",
+        effect="read",
+        idempotent=True,
+        handler=timetable_coverage_summary,
+    ),
+    "campaigns.preview": ToolSpec(
+        name="campaigns.preview",
+        summary=(
+            "Dry-run a family/student circular: real recipient and skip counts, "
+            "languages, sibling merges, PII scrub and curfew. Writes nothing."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "audience": {"type": "string",
+                             "enum": ["family", "student", "teachers"]},
+                "grade_level": {"type": "integer"},
+                "class_name": {"type": "string"},
+                "language": {"type": "string",
+                             "enum": ["auto", "en", "ar", "fr", "hi"]},
+                "priority": {"type": "string",
+                             "enum": ["ROUTINE", "URGENT_COMPLIANCE"]},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "include_inactive": {"type": "boolean"},
+                "citations": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": [],
+        },
+        permission="executive",
+        effect="read",
+        idempotent=True,
+        handler=campaigns_preview,
     ),
     "overview.brief": ToolSpec(
         name="overview.brief",

@@ -57,7 +57,7 @@ EVIDENCE_KEYS: frozenset[str] = frozenset({
     "template_id", "template_version", "spec_hash", "sha256", "bytes",
     "artifact_id", "message_id", "timestamp", "pii_safe_summary",
     "session_id", "provider", "transcript_ref",
-    "scope", "key", "action_id",
+    "scope", "key", "action_id", "plan_version",
 })
 
 READ_EVIDENCE: tuple[str, ...] = ("source", "as_of", "query_hash", "row_count")
@@ -246,6 +246,10 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("timetable.read", "timetable", "Read a class or teacher grid.", "timetable.self"),
     _read("timetable.self", "timetable", "The caller's own periods only.", "timetable.self"),
     _read("timetable.conflicts", "timetable", "Clashes and statutory-minute gaps.", "timetable.generate"),
+    _read("timetable.coverage.summary", "timetable",
+          "Classes with uncovered periods because a teacher is on leave.",
+          "substitutes", implemented=True,
+          evidence=("source", "as_of", "row_count", "run_id")),
     _propose("timetable.generate", "timetable", "Stage a disruption-repair draft.", "timetable.generate",
              pending_day="Day 6",
              evidence=("source", "as_of", "row_count", "action_id")),
@@ -315,6 +319,10 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("overview.brief", "dashboard", "The latest morning brief.", "chat",
           implemented=True,
           evidence=("source", "as_of", "row_count", "run_id")),
+    _read("campaigns.preview", "comms",
+          "Preview a circular cohort, skips, languages and curfew.",
+          "executive", implemented=True,
+          evidence=("source", "as_of", "row_count", "plan_version")),
 )
 
 TOOL_NAMES: frozenset[str] = frozenset(tool.name for tool in TOOLS)

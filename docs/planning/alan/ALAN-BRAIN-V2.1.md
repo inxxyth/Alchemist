@@ -427,3 +427,18 @@ the 412-scenario benchmark re-run.
 
 **Live benchmark:** `brief` **20/20** (baseline 0/20). Phase 1 gate needs 30
 multi-step scenarios; timetable coverage/repair is next.
+
+### Phase 1 curated routes and coverage (2026-11-29)
+
+- A recognised service goal runs its curated deterministic plan (real reads);
+  the LLM plans goals no template covers. This removed model drift to
+  roster/grading tools for leave and circular questions.
+- New tools: `campaigns.preview` (cohort, skips, languages, curfew; writes
+  nothing) and `timetable.coverage.summary` (leave dates matched to timetable
+  slots).
+- Leave without a window returns `NEEDS_INPUT` with a week choice.
+- Live benchmark: brief **20/20**, staffing **21/21**, campaign preview
+  **20/20** — **61 scenarios**, clearing the Phase 1 gate of 30.
+
+Phase 1 stays open: clinic/grading sweeps, sports/SEN/WhatsApp/Teams tools and
+the full 412 re-run remain.

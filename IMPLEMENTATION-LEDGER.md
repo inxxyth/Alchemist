@@ -1672,3 +1672,28 @@ school since yesterday?” both return counted facts with `overview` evidence;
 **Verification:** `make test` **669 pytest + 14/14 live**; `git diff --check`
 clean. Phase 1 remains open: the gate needs **30 multi-step scenarios**; the
 brief covers 20, so timetable coverage/repair is next.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: curated service routes (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.24 | Recognised goals use their curated route | DONE | `agent/planner.py`, `agent/policy.py`, `test_agent_run.py`, `test_alan_brain_phase1.py` | staffing **21/21**, campaign **20/20**, brief **20/20** live | A classified service goal runs its deterministic plan built from that service’s real reads. The model is reserved for goals no template covers, where generalisation actually pays. This stopped models drifting to roster/grading tools for leave and circular questions. |
+| BRAIN1.25 | `timetable.coverage.summary` | DONE | `agent/tools.py`, `alan/tool_manifest.py` | live | Matches leave dates to timetable weekdays via `staff.source_staff_id` → `timetable_slots.teacher_ref`; names uncovered classes and periods, or a real zero. Evidence kind `timetable`. |
+| BRAIN1.26 | `campaigns.preview` | DONE | `agent/tools.py`, `alan/tool_manifest.py` | campaign **20/20** | Dry run over `alan.campaigns`: real recipient/skip counts, language mix, sibling merges, PII scrub and curfew. Placeholder wording is explicit when no subject/body is supplied. Writes no approval and sends nothing. |
+| BRAIN1.27 | Leave without a window asks which week | DONE | `agent/planner.py` | staffing edge scenario | “How many teachers are on leave?” returns `NEEDS_INPUT` with a week choice; naming this/last/next week answers. |
+| BRAIN1.28 | Evidence intent map widened | DONE | `agent/policy.py` | verifier tests green | `staff_leave` admits `timetable` coverage evidence; `campaign_preview` admits `campaign`; `overview_brief` admits `overview`. Numbers stay grounded in intent-relevant executed steps. |
+
+**Live benchmark (Beam Free):**
+
+| Category | Passed |
+|---|---|
+| brief | **20/20** |
+| staffing | **21/21** |
+| comms — campaign preview | **20/20** |
+
+That is **61 scenarios** passing against 0 in Phase 0 and clears the Phase 1
+gate of 30. Phase 1 remains open by design: clinic/grading benchmark sweeps,
+sports/SEN/WhatsApp/Teams tools and the full 412 re-run are still ahead.
+
+**Verification:** `make test` **676 pytest + 14/14 live**; `git diff --check`
+clean.

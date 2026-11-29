@@ -510,3 +510,135 @@ def test_overview_brief_is_reachable_from_the_chat_surface():
 
     names = {tool["name"] for tool in catalogue_for(frozenset(READ_PERMISSIONS))}
     assert "overview.brief" in names
+
+
+def test_campaign_preview_uses_the_real_cohort(tenant):
+    sid, _ = tenant
+    result = TOOLS["campaigns.preview"].handler(
+        _ctx(sid), {"grade_level": 8, "audience": "family"})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "campaign"
+    assert result.evidence[0]["row_count"] >= 1
+    assert result.observation["placeholder_wording"] is True
+    # No approval or outbox row: a preview is a dry run.
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM approval_actions WHERE school_id = %s",
+                (sid,))
+            assert cur.fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+class _FakeCampaignLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {
+            "thought": "Preview the Grade 8 family circular.",
+            "plan": [{
+                "step": 1,
+                "tool": "campaigns.preview",
+                "args": {"grade_level": 8, "audience": "family",
+                         "language": "auto"},
+                "why": "Resolve the real cohort without sending.",
+            }],
+            "next": {"tool": "campaigns.preview",
+                     "args": {"grade_level": 8, "audience": "family"}},
+            "done": False,
+        }
+
+
+def test_campaign_preview_runs_through_the_runtime(tenant):
+    sid, _ = tenant
+    services = replace(main._agent_services(), llm=_FakeCampaignLLM())
+    runtime = AgentRuntime(
+        services=services, school_id=sid, actor="brain_test",
+        role="service",
+        permissions=frozenset({"executive", "dashboard", "chat"}),
+        max_steps=8, max_llm_calls=2, deadline_s=10.0,
+    )
+    result = runtime.run(
+        "Preview a Grade 8 family circular.", intent="unknown")
+    assert result["status"] == "SUCCEEDED", (
+        result.get("refusal_reason"), result.get("outcome"))
+    kinds = {str(item.get("kind"))
+             for step in result.get("steps") or []
+             for item in step.get("evidence") or []}
+    assert "campaign" in kinds
+
+
+def test_new_service_goals_are_classified():
+    from agent.policy import classify_intent
+
+    assert classify_intent(
+        "How many teachers took leave next week?") == "staff_leave"
+    assert classify_intent(
+        "Preview a Grade 7 family circular in Arabic and English."
+    ) == "campaign_preview"
+    assert classify_intent(
+        "Give me the morning brief and what needs me today."
+    ) == "overview_brief"
+
+
+class _DriftingLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {
+            "thought": "Read the roster.",
+            "plan": [{"step": 1, "tool": "roster.query", "args": {}}],
+            "next": {"tool": "roster.query", "args": {}},
+            "done": False,
+        }
+
+
+def test_recognised_route_ignores_a_drifting_model():
+    goal = "How many teachers took leave next week?"
+    planner = LLMPlanner(
+        _DriftingLLM(), DeterministicPlanner(goal, "staff_leave"),
+        lambda: 10.0,
+        permissions=frozenset({"executive", "substitutes", "dashboard"}),
+    )
+    catalogue = [
+        {"name": "staff.leave.summary"},
+        {"name": "roster.query"},
+    ]
+    decision = planner.first_plan(goal, catalogue)
+    assert decision.plan
+    assert decision.plan[0]["tool"] == "staff.leave.summary"
+
+
+def test_campaign_and_brief_have_deterministic_routes():
+    campaign = DeterministicPlanner(
+        "Preview a Grade 8 family circular in Arabic and English.",
+        "campaign_preview")
+    plan = campaign.first_plan(
+        "Preview a Grade 8 family circular in Arabic and English.", [])
+    assert plan.plan[0]["tool"] == "campaigns.preview"
+    assert plan.plan[0]["args"]["grade_level"] == 8
+
+    brief = DeterministicPlanner(
+        "Give me the morning brief and what needs me today.", "overview_brief")
+    plan = brief.first_plan(
+        "Give me the morning brief and what needs me today.", [])
+    assert plan.plan[0]["tool"] == "overview.brief"
+
+
+def test_leave_coverage_goal_plans_a_timetable_read():
+    goal = "Which classes have uncovered periods because of leave next week?"
+    planner = DeterministicPlanner(goal, "staff_leave")
+    decision = planner.first_plan(goal, [])
+    tools = [step["tool"] for step in decision.plan]
+    assert tools == ["staff.leave.summary", "timetable.coverage.summary"]
+
+
+def test_staff_leave_without_a_window_asks_which_week():
+    goal = "How many teachers are on leave?"
+    planner = DeterministicPlanner(goal, "staff_leave")
+    decision = planner.first_plan(goal, [])
+    assert decision.done is True
+    assert decision.clarify is True
+    assert "week" in decision.answer.lower()
