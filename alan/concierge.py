@@ -45,8 +45,12 @@ READ_TOOLS: frozenset[str] = frozenset({
 READ_PERMISSIONS: frozenset[str] = frozenset({
     "dashboard", "compliance", "graph", "clinic", "curriculum",
     "substitutes", "executive", "sports", "timetable.generate",
+    # Alan Brain v2.1 Phase 2 read-tool parity: pending approvals and the
+    # audit trail are readable in chat for roles that hold these permissions.
+    # The tools are `read`; no write or external send becomes reachable.
+    "approvals", "audit",
     # Chat-surface read tools (the morning brief and overview) are read-only;
-    # the intersection still blocks every propose/write tool.
+    # the intersection still blocks every write-effect tool.
     "chat",
 })
 
@@ -392,9 +396,10 @@ def route(message: str) -> Route:
     if intent == "policy":
         if risk is not None:
             return _policy(risk)
-        return _refusal(
-            ARABIC_REFUSALS["policy_no_risk"] if arabic else
-            "Name a risk type or a known phrase so a clause can be resolved.")
+        # No named risk: retrieval over the loaded pack answers from real
+        # clauses, and a genuine miss is a grounded zero. Refusing before the
+        # search would be the "architectural refusal" this program removes.
+        return Route(intent="policy")
     if intent in {"fees", "vaccination", "inclusion", "compliance"}:
         if risk is not None:
             return _policy(risk)

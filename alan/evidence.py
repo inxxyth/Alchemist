@@ -176,6 +176,30 @@ def pill_from_evidence(item: Mapping[str, Any], *, as_of: str, qhash: str,
                 pill[key] = item[key]
         return pill
 
+    if kind in {"approval", "audit", "artifact", "worklog", "roi",
+                "policy_search"}:
+        sources = {
+            "approval": "approval_actions",
+            "audit": "audit_log",
+            "artifact": "chat_artifacts",
+            "worklog": "agent_runs",
+            "roi": "roi_events",
+            "policy_search": "policy_pack",
+        }
+        pill = _pill(
+            kind,
+            source=str(item.get("source") or sources.get(kind, "alchemist")),
+            as_of=as_of, qhash=qhash,
+            row_count=int(item.get("row_count") or 0),
+            version=version,
+        )
+        for key in ("id", "action_id", "artifact_id", "clause_id", "run_id",
+                    "sha256", "bytes", "status", "minutes_total",
+                    "hours_total", "documents_searched"):
+            if item.get(key) not in (None, ""):
+                pill[key] = item[key]
+        return pill
+
     # Unknown evidence kind: keep the citation honest and minimal.
     pill = _pill(kind, source=str(item.get("source") or "alchemist"),
                  as_of=as_of, qhash=qhash, row_count=1, version=version)

@@ -2802,6 +2802,781 @@ def _num_or_none(value: Any) -> Any:
     except (TypeError, ValueError):
         return None
 
+
+# ---------------------------------------------------------------------------
+# Workspace reads — approvals, audit, artifacts, worklog and ROI
+# ---------------------------------------------------------------------------
+#
+# These tools close the read-tool parity gap in Alan Brain v2.1 Phase 2. They
+# are all ``read``: no approval is staged, no outbox row is written and no file
+# is delivered. Free text (a human reason, an audit detail, a filename, a
+# citation heading) is deliberately not returned: those fields can carry a
+# student or parent fact, and the school-facing approvals/artifact UI already
+# shows the full record to the human who is allowed to see it.
+
+def _since_utc(value: Any, *, default_days: int = 1) -> datetime:
+    """Parse an ISO date/datetime into an aware UTC instant.
+
+    A missing value means "the last ``default_days`` days"; an unparseable one
+    is a typed argument refusal, never a silent fallback to a wider window.
+    """
+    if value in (None, ""):
+        return datetime.now(timezone.utc) - timedelta(days=default_days)
+    text = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(
+            "since must be an ISO date or datetime (e.g. 2026-11-01)") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+_APPROVAL_SAFE_PAYLOAD_KEYS: tuple[str, ...] = (
+    "risk_type", "student_id", "grade_level", "channel", "language",
+    "priority", "outreach_kind", "batch_id", "template_name", "assessment_id",
+    "grading_submission_id", "episode_id", "attendance_date", "leave_date",
+    "periods", "family_id", "event_count", "redaction_count", "source_apps",
+    "stage", "window",
+)
+_APPROVAL_SAFE_BASIS_KEYS: tuple[str, ...] = (
+    "source", "policy_title", "clause_number", "stage", "attendance_window",
+)
+
+
+def approvals_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Pending approvals for this school, without names, contacts or reasons."""
+    action = str(args.get("action") or "").strip() or None
+    limit = max(1, min(int(args.get("limit") or 20), 100))
+    action_clause = "AND action = %s" if action else ""
+    params: list[Any] = [ctx.school_id]
+    if action:
+        params.append(action)
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT action_id, action, category, created_at
+        FROM approval_actions
+        WHERE school_id = %s AND status = 'PENDING_HUMAN_APPROVAL'
+          {action_clause}
+        ORDER BY created_at ASC, action_id ASC
+        LIMIT %s
+        """,
+        tuple(params + [limit]),
+    )
+    count_rows = _pg_rows(
+        ctx,
+        """
+        SELECT action, COUNT(*) AS count
+        FROM approval_actions
+        WHERE school_id = %s AND status = 'PENDING_HUMAN_APPROVAL'
+        GROUP BY action ORDER BY count DESC, action ASC
+        """,
+        (ctx.school_id,),
+    )
+    by_action = {str(row["action"]): int(row["count"] or 0)
+                 for row in count_rows}
+    total = sum(by_action.values())
+    as_of = datetime.now(timezone.utc).isoformat()
+
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        created = row.get("created_at")
+        age_hours = None
+        if isinstance(created, datetime):
+            age_hours = round(
+                max(0.0, (datetime.now(timezone.utc) - created).total_seconds()
+                    / 3600.0), 1)
+        items.append({
+            "action_id": row.get("action_id"),
+            "action": row.get("action"),
+            "category": row.get("category"),
+            "created_at": created.isoformat() if isinstance(created, datetime)
+            else created,
+            "age_hours": age_hours,
+        })
+
+    if total == 0:
+        summary = "No approvals are pending human approval."
+    else:
+        detail = ", ".join(f"{count} {name}" for name, count in by_action.items())
+        oldest = items[0] if items else {}
+        age = oldest.get("age_hours")
+        summary = (
+            f"{total} approval(s) pending human approval: {detail}."
+            + (f" The oldest is {oldest.get('action_id')} at {age} hour(s) old."
+               if oldest and age is not None else "")
+        )
+
+    return ToolResult(ok=True, observation={
+        "pending_count": total,
+        "by_action": by_action,
+        "items": items,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "approval",
+        "id": "approvals:pending",
+        "source": "approval_actions",
+        "as_of": as_of,
+        "row_count": total,
+        "by_action": by_action,
+    }])
+
+
+def approvals_detail(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """One approval's status and safe payload metadata, tenant-scoped."""
+    action_id = str(args.get("action_id") or "").strip()
+    if not action_id:
+        return _fail(policy.REFUSAL_ARGS_INVALID, "action_id is required")
+    row = _pg_one(
+        ctx,
+        """
+        SELECT action_id, action, category, status, created_at, resolved_at,
+               resolution, payload,
+               (reason <> '') AS reason_recorded
+        FROM approval_actions
+        WHERE school_id = %s AND action_id = %s
+        """,
+        (ctx.school_id, action_id),
+    )
+    if row is None:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            f"No approval '{action_id}' exists for this school.",
+        )
+    payload = row.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError):
+            payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    metadata = {
+        key: payload.get(key)
+        for key in _APPROVAL_SAFE_PAYLOAD_KEYS
+        if payload.get(key) not in (None, "", [], {})
+    }
+    basis = payload.get("basis")
+    safe_basis = {
+        key: basis.get(key)
+        for key in _APPROVAL_SAFE_BASIS_KEYS
+        if isinstance(basis, dict) and basis.get(key) not in (None, "", [], {})
+    } if isinstance(basis, dict) else {}
+    created = row.get("created_at")
+    age_hours = None
+    if isinstance(created, datetime):
+        age_hours = round(
+            max(0.0, (datetime.now(timezone.utc) - created).total_seconds()
+                / 3600.0), 1)
+    as_of = datetime.now(timezone.utc).isoformat()
+    status = str(row.get("status") or "")
+    summary = (
+        f"Approval {action_id} is {row.get('action')} ({row.get('category')}), "
+        f"status {status}."
+        + (f" It has been waiting {age_hours} hour(s)."
+           if status == "PENDING_HUMAN_APPROVAL" and age_hours is not None
+           else "")
+        + (f" Resolution: {row.get('resolution')}."
+           if row.get("resolution") else "")
+    )
+    return ToolResult(ok=True, observation={
+        "action_id": action_id,
+        "action": row.get("action"),
+        "category": row.get("category"),
+        "status": status,
+        "created_at": created.isoformat() if isinstance(created, datetime)
+        else created,
+        "resolved_at": (row.get("resolved_at").isoformat()
+                        if isinstance(row.get("resolved_at"), datetime)
+                        else row.get("resolved_at")),
+        "resolution": row.get("resolution"),
+        "age_hours": age_hours,
+        "reason_recorded": bool(row.get("reason_recorded")),
+        "resolution_recorded": bool(row.get("resolution")),
+        "payload_metadata": metadata,
+        "basis": safe_basis,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "approval",
+        "id": action_id,
+        "action_id": action_id,
+        "source": "approval_actions",
+        "as_of": as_of,
+        "row_count": 1,
+        "status": status,
+    }])
+
+
+def audit_recent(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Recent audit events by type/outcome; no actor and no free-text detail."""
+    try:
+        since = _since_utc(args.get("since"), default_days=1)
+    except ValueError as exc:
+        return _fail(policy.REFUSAL_ARGS_INVALID, str(exc))
+    event_type = str(args.get("event_type") or "").strip() or None
+    limit = max(1, min(int(args.get("limit") or 20), 100))
+    type_clause = "AND event_type = %s" if event_type else ""
+    params: list[Any] = [ctx.school_id, since]
+    if event_type:
+        params.append(event_type)
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT event_type, action, outcome, occurred_at
+        FROM audit_log
+        WHERE school_id = %s AND occurred_at >= %s {type_clause}
+        ORDER BY occurred_at DESC, id DESC
+        LIMIT %s
+        """,
+        tuple(params + [limit]),
+    )
+    by_type_rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT event_type, COUNT(*) AS count
+        FROM audit_log
+        WHERE school_id = %s AND occurred_at >= %s {type_clause}
+        GROUP BY event_type ORDER BY count DESC, event_type ASC
+        """,
+        tuple(params),
+    )
+    by_outcome_rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT outcome, COUNT(*) AS count
+        FROM audit_log
+        WHERE school_id = %s AND occurred_at >= %s {type_clause}
+        GROUP BY outcome ORDER BY count DESC, outcome ASC
+        """,
+        tuple(params),
+    )
+    by_type = {str(row["event_type"]): int(row["count"] or 0)
+               for row in by_type_rows}
+    by_outcome = {str(row["outcome"]): int(row["count"] or 0)
+                  for row in by_outcome_rows}
+    total = sum(by_type.values())
+    as_of = datetime.now(timezone.utc).isoformat()
+    events = [{
+        "event_type": row.get("event_type"),
+        "action": row.get("action"),
+        "outcome": row.get("outcome"),
+        "occurred_at": (row.get("occurred_at").isoformat()
+                        if isinstance(row.get("occurred_at"), datetime)
+                        else row.get("occurred_at")),
+    } for row in rows]
+
+    if total == 0:
+        summary = (f"No audit events were recorded since "
+                   f"{since.date().isoformat()}.")
+    else:
+        type_text = ", ".join(f"{count} {name}"
+                              for name, count in by_type.items())
+        latest = events[0] if events else {}
+        summary = (
+            f"{total} audit event(s) since {since.date().isoformat()}: "
+            f"{type_text}."
+            + (f" Most recent: {latest.get('action')} "
+               f"({latest.get('outcome')})." if latest else "")
+        )
+    return ToolResult(ok=True, observation={
+        "since": since.isoformat(),
+        "event_type": event_type,
+        "count": total,
+        "by_type": by_type,
+        "by_outcome": by_outcome,
+        "events": events,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "audit",
+        "id": f"audit:{since.date().isoformat()}",
+        "source": "audit_log",
+        "as_of": as_of,
+        "row_count": total,
+        "by_type": by_type,
+    }])
+
+
+def artifacts_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Registered artifact metadata for this school; no filenames or headings."""
+    kind = str(args.get("kind") or "").strip().upper() or None
+    limit = max(1, min(int(args.get("limit") or 20), 100))
+    kind_clause = "AND kind = %s" if kind else ""
+    params: list[Any] = [ctx.school_id]
+    if kind:
+        params.append(kind)
+    rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT artifact_id, kind, bytes, status, template_id, created_at
+        FROM chat_artifacts
+        WHERE school_id = %s {kind_clause}
+        ORDER BY created_at DESC, artifact_id DESC
+        LIMIT %s
+        """,
+        tuple(params + [limit]),
+    )
+    count_rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT kind, COUNT(*) AS count
+        FROM chat_artifacts
+        WHERE school_id = %s {kind_clause}
+        GROUP BY kind ORDER BY kind ASC
+        """,
+        tuple(params),
+    )
+    by_kind = {str(row["kind"]): int(row["count"] or 0)
+               for row in count_rows}
+    total = sum(by_kind.values())
+    as_of = datetime.now(timezone.utc).isoformat()
+    items = [{
+        "artifact_id": row.get("artifact_id"),
+        "kind": row.get("kind"),
+        "bytes": int(row.get("bytes") or 0),
+        "status": row.get("status"),
+        "template_id": row.get("template_id"),
+        "created_at": (row.get("created_at").isoformat()
+                       if isinstance(row.get("created_at"), datetime)
+                       else row.get("created_at")),
+    } for row in rows]
+    if total == 0:
+        summary = "No artifacts are registered for this school."
+    else:
+        detail = ", ".join(f"{count} {name}" for name, count in by_kind.items())
+        summary = f"{total} artifact(s) registered: {detail}."
+    return ToolResult(ok=True, observation={
+        "count": total,
+        "by_kind": by_kind,
+        "items": items,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "artifact",
+        "id": "artifacts:list",
+        "source": "chat_artifacts",
+        "as_of": as_of,
+        "row_count": total,
+        "by_kind": by_kind,
+    }])
+
+
+def artifacts_describe(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """One artifact's structural metadata. The file itself is not delivered."""
+    from alan import artifact_registry
+
+    artifact_id = str(args.get("artifact_id") or "").strip()
+    if not artifact_id:
+        return _fail(policy.REFUSAL_ARGS_INVALID, "artifact_id is required")
+    row = artifact_registry.get_artifact(ctx.school_id, artifact_id)
+    if row is None:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            f"No artifact '{artifact_id}' is registered for this school.",
+        )
+    detail = artifact_registry.describe(row)
+    as_of = datetime.now(timezone.utc).isoformat()
+    available = bool(detail.get("available"))
+    observation = {
+        "artifact_id": row.get("artifact_id"),
+        "kind": row.get("kind"),
+        "status": row.get("status"),
+        "bytes": int(row.get("bytes") or 0),
+        "sha256": row.get("sha256"),
+        "template_id": row.get("template_id"),
+        "template_version": row.get("template_version"),
+        "spec_hash": row.get("spec_hash"),
+        "as_of": row.get("as_of"),
+        "available": available,
+        "pages": int(detail.get("pages") or 0),
+        "slides": int(detail.get("slides") or 0),
+        "sheets": int(detail.get("sheets") or 0),
+        "has_macros": bool(detail.get("has_macros")),
+        "has_external_links": bool(detail.get("has_external_links")),
+        "citation_count": len(row.get("citations") or []),
+        "summary": (
+            f"Artifact {row.get('artifact_id')} is a {row.get('kind')} "
+            f"({int(row.get('bytes') or 0)} bytes)."
+            + (f" It reopens as {int(detail.get('pages') or 0)} page(s), "
+               f"{int(detail.get('slides') or 0)} slide(s), "
+               f"{int(detail.get('sheets') or 0)} sheet(s)."
+               if available else
+               " Its metadata is registered but the file is not available.")
+        ),
+    }
+    return ToolResult(ok=True, observation=observation, evidence=[{
+        "kind": "artifact",
+        "id": str(row.get("artifact_id")),
+        "artifact_id": row.get("artifact_id"),
+        "sha256": row.get("sha256"),
+        "bytes": int(row.get("bytes") or 0),
+        "source": "chat_artifacts",
+        "as_of": as_of,
+        "row_count": 1,
+        "available": available,
+    }])
+
+
+def worklog_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """What Alan did in a window: runs, steps, approvals staged and artifacts."""
+    try:
+        since = _since_utc(args.get("since"), default_days=7)
+    except ValueError as exc:
+        return _fail(policy.REFUSAL_ARGS_INVALID, str(exc))
+    limit = max(1, min(int(args.get("limit") or 10), 50))
+    run_rows = _pg_rows(
+        ctx,
+        """
+        SELECT status, COUNT(*) AS count
+        FROM agent_runs
+        WHERE school_id = %s AND started_at >= %s
+        GROUP BY status ORDER BY status ASC
+        """,
+        (ctx.school_id, since),
+    )
+    by_status = {str(row["status"]): int(row["count"] or 0)
+                 for row in run_rows}
+    total_runs = sum(by_status.values())
+    step_row = _pg_one(
+        ctx,
+        """
+        SELECT COUNT(*) AS count FROM agent_steps
+        WHERE school_id = %s AND started_at >= %s
+        """,
+        (ctx.school_id, since),
+    ) or {}
+    approval_row = _pg_one(
+        ctx,
+        """
+        SELECT COUNT(*) AS count FROM approval_actions
+        WHERE school_id = %s AND created_at >= %s
+        """,
+        (ctx.school_id, since),
+    ) or {}
+    artifact_row = _pg_one(
+        ctx,
+        """
+        SELECT COUNT(*) AS count FROM chat_artifacts
+        WHERE school_id = %s AND created_at >= %s
+        """,
+        (ctx.school_id, since),
+    ) or {}
+    latest = _pg_rows(
+        ctx,
+        """
+        SELECT run_id, status, intent, steps_used, started_at, ended_at
+        FROM agent_runs
+        WHERE school_id = %s AND started_at >= %s
+        ORDER BY started_at DESC
+        LIMIT %s
+        """,
+        (ctx.school_id, since, limit),
+    )
+    steps = int(step_row.get("count") or 0)
+    approvals = int(approval_row.get("count") or 0)
+    artifacts = int(artifact_row.get("count") or 0)
+    as_of = datetime.now(timezone.utc).isoformat()
+    if total_runs == 0:
+        summary = (f"No Alan runs were recorded since "
+                   f"{since.date().isoformat()}.")
+    else:
+        detail = ", ".join(f"{count} {name.lower()}"
+                           for name, count in by_status.items())
+        summary = (
+            f"Since {since.date().isoformat()}: {total_runs} run(s) "
+            f"({detail}), {steps} tool step(s), {approvals} approval(s) "
+            f"staged and {artifacts} artifact(s) registered."
+        )
+    return ToolResult(ok=True, observation={
+        "since": since.isoformat(),
+        "run_count": total_runs,
+        "runs_by_status": by_status,
+        "step_count": steps,
+        "approval_count": approvals,
+        "artifact_count": artifacts,
+        "latest_runs": [{
+            "run_id": row.get("run_id"),
+            "status": row.get("status"),
+            "intent": row.get("intent"),
+            "steps_used": int(row.get("steps_used") or 0),
+            "started_at": (row.get("started_at").isoformat()
+                           if isinstance(row.get("started_at"), datetime)
+                           else row.get("started_at")),
+            "ended_at": (row.get("ended_at").isoformat()
+                         if isinstance(row.get("ended_at"), datetime)
+                         else row.get("ended_at")),
+        } for row in latest],
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "worklog",
+        "id": f"worklog:{since.date().isoformat()}",
+        "source": "agent_runs",
+        "as_of": as_of,
+        "row_count": total_runs,
+        "steps": steps,
+        "approvals": approvals,
+        "artifacts": artifacts,
+    }])
+
+
+def roi_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Minutes of recorded manual work returned, school-scoped and additive.
+
+    This reads the ROI ledger; it never estimates a unit or invents a money
+    figure. The unit basis travels with each line so a principal can redo the
+    arithmetic.
+    """
+    try:
+        since = _since_utc(args.get("since"), default_days=30)
+    except ValueError as exc:
+        return _fail(policy.REFUSAL_ARGS_INVALID, str(exc))
+    clauses = ["school_id = %s", "created_at >= %s"]
+    params: list[Any] = [ctx.school_id, since]
+    engagement_id = str(args.get("engagement_id") or "").strip() or None
+    service = str(args.get("service") or "").strip() or None
+    if engagement_id:
+        clauses.append("engagement_id = %s")
+        params.append(engagement_id)
+    if service:
+        clauses.append("service = %s")
+        params.append(service)
+    where = " AND ".join(clauses)
+    total_row = _pg_one(
+        ctx,
+        f"""
+        SELECT COUNT(*) AS events, COALESCE(SUM(minutes_total), 0) AS minutes
+        FROM roi_events WHERE {where}
+        """,
+        tuple(params),
+    ) or {}
+    unit_rows = _pg_rows(
+        ctx,
+        f"""
+        SELECT unit, COUNT(*) AS events, COALESCE(SUM(minutes_total), 0) AS minutes
+        FROM roi_events WHERE {where}
+        GROUP BY unit ORDER BY minutes DESC, unit ASC
+        """,
+        tuple(params),
+    )
+    events = int(total_row.get("events") or 0)
+    minutes = round(float(total_row.get("minutes") or 0.0), 2)
+    hours = round(minutes / 60.0, 2)
+    as_of = datetime.now(timezone.utc).isoformat()
+    units = [{
+        "unit": row.get("unit"),
+        "events": int(row.get("events") or 0),
+        "minutes": round(float(row.get("minutes") or 0.0), 2),
+        "basis": (roi_model.TASK_UNITS.get(str(row.get("unit")), {})
+                  .get("basis")),
+    } for row in unit_rows]
+    if events == 0:
+        summary = (f"No automated work was recorded since "
+                   f"{since.date().isoformat()}; 0 minutes returned.")
+    else:
+        summary = (
+            f"{events} automated task event(s) since "
+            f"{since.date().isoformat()} returned {minutes:.0f} minute(s) "
+            f"({hours:.2f} hour(s)) of manual work."
+        )
+    return ToolResult(ok=True, observation={
+        "since": since.isoformat(),
+        "engagement_id": engagement_id,
+        "service": service,
+        "event_count": events,
+        "minutes_total": minutes,
+        "hours_total": hours,
+        "units": units,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "roi",
+        "id": f"roi:{since.date().isoformat()}",
+        "source": "roi_events",
+        "as_of": as_of,
+        "row_count": events,
+        "minutes_total": minutes,
+        "hours_total": hours,
+    }])
+
+
+_POLICY_SEARCH_STOPWORDS: frozenset[str] = frozenset({
+    "a", "about", "after", "all", "also", "am", "an", "and", "any", "are",
+    "as", "at", "be", "been", "before", "being", "between", "but", "by",
+    "can", "clause", "clauses", "could", "did", "do", "does", "down",
+    "during", "for", "from", "had", "has", "have", "he", "her", "here",
+    "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "may",
+    "me", "might", "mine", "more", "most", "much", "must", "my", "no",
+    "not", "of", "off", "on", "or", "other", "our", "out", "over",
+    "please", "policy", "policies", "say", "says", "school", "she",
+    "should", "show", "so", "some", "such", "tell", "than", "that", "the",
+    "their", "them", "then", "there", "these", "they", "this", "those",
+    "to", "under", "up", "us", "was", "we", "were", "what", "when",
+    "where", "which", "who", "why", "will", "with", "would", "yes", "you",
+    "your",
+    # Arabic question words and pack nouns. A policy term such as
+    # "الغياب المزمن" (chronic absence) is not in this list.
+    "ما", "ماذا", "هل", "من", "في", "على", "عن", "إلى", "الى", "هي",
+    "هو", "التي", "الذي", "و", "أو", "او", "مع", "كان", "كانت", "يكون",
+    "هذا", "هذه", "ذلك", "تلك", "كيف", "متى", "أين", "لماذا", "كم",
+    "عدد", "سياسة", "السياسة", "لائحة", "اللائحة", "بند", "المدرسة",
+    "الطلاب", "الطلبة",
+})
+
+
+def _policy_term_present(term: str, text: str) -> bool:
+    """Whole-word match so 'late' does not hit 'escalate' or 'translate'."""
+    return re.search(rf"\b{re.escape(term)}\b", text,
+                     re.IGNORECASE | re.UNICODE) is not None
+
+
+def _policy_excerpt(body: str, terms: list[str]) -> str:
+    """A short excerpt centred on the first matched term, not the preamble."""
+    compact = " ".join(body.split())
+    position = -1
+    for term in terms:
+        match = re.search(rf"\b{re.escape(term)}\b", compact,
+                          re.IGNORECASE | re.UNICODE)
+        if match is not None:
+            position = match.start()
+            break
+    if position < 0:
+        return compact[:240]
+    start = max(0, position - 80)
+    return compact[start:start + 240]
+
+
+def policy_search(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Search the loaded policy pack for clauses matching a free-text query.
+
+    Retrieval is deterministic and local: every returned clause is a real
+    ``## <n>. <heading>`` in a real pack document. A query that matches nothing
+    returns a grounded zero with the documents searched; it never borrows a
+    clause or invents one.
+    """
+    clean_query = pii_guard.redact_free_text(
+        str(args.get("query") or ""))[0][:200].strip()
+    if not clean_query:
+        return _fail(policy.REFUSAL_ARGS_INVALID, "query is required")
+    limit = max(1, min(int(args.get("limit") or 5), 10))
+    pack_dir = policy_pack.pack_dir_for_school(ctx.school_id)
+    if pack_dir is None:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            "No policy pack is loaded for this school.",
+        )
+    documents = policy_pack.iter_pack_documents(pack_dir)
+    if not documents:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            "The loaded policy pack contains no policy documents.",
+        )
+    terms = [term.casefold()
+             for term in re.findall(r"[\w\u0600-\u06FF]+", clean_query)
+             if len(term) > 1]
+    meaningful = [term for term in terms if term not in _POLICY_SEARCH_STOPWORDS]
+    # A question made only of question words has no policy signal; fall back to
+    # the full phrase so an exact heading can still match, never to a default
+    # clause.
+    terms = meaningful or [clean_query.casefold()]
+    phrase = " ".join(meaningful) if meaningful else clean_query.casefold()
+    matches: list[dict[str, Any]] = []
+    for path in documents:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        title_match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+        reference_match = policy_pack.DOC_REFERENCE_RE.search(text)
+        title = title_match.group(1).strip() if title_match else path.stem
+        reference = (reference_match.group(1).strip()
+                     if reference_match else "")
+        clauses = list(policy_pack.CLAUSE_H2_RE.finditer(text))
+        for index, clause in enumerate(clauses):
+            end = (clauses[index + 1].start() if index + 1 < len(clauses)
+                   else len(text))
+            body = text[clause.end():end].strip()
+            heading = clause.group(2).strip()
+            score = sum(3 for term in terms
+                        if _policy_term_present(term, heading))
+            score += sum(1 for term in terms
+                         if _policy_term_present(term, body))
+            if (phrase and " " in phrase
+                    and _policy_term_present(phrase, heading)):
+                score += 5
+            if score <= 0:
+                continue
+            matches.append({
+                "clause_id": f"{path.name}:{clause.group(1).strip()}",
+                "source_file": path.name,
+                "policy_title": title,
+                "policy_reference": reference,
+                "clause_number": clause.group(1).strip(),
+                "heading": heading,
+                "excerpt": _policy_excerpt(body, terms),
+                "score": score,
+            })
+    matches.sort(key=lambda item: (-int(item["score"]),
+                                   str(item["source_file"]),
+                                   int(item["clause_number"])))
+    matches = matches[:limit]
+    version = policy_pack.pack_version_for_dir(pack_dir)
+    as_of = datetime.now(timezone.utc).isoformat()
+    if not matches:
+        summary = (
+            f"No clause in the loaded policy pack matches '{clean_query}'; "
+            f"{len(documents)} document(s) searched."
+        )
+        return ToolResult(ok=True, observation={
+            "query": clean_query,
+            "documents_searched": len(documents),
+            "match_count": 0,
+            "matches": [],
+            "policy_pack_version": version,
+            "as_of": as_of,
+            "summary": summary,
+        }, evidence=[{
+            "kind": "policy_search",
+            "id": f"policy-search:{policy.canonical_args_digest({'query': clean_query})}",
+            "source": "policy_pack",
+            "as_of": as_of,
+            "row_count": 0,
+            "documents_searched": len(documents),
+            "policy_pack_version": version,
+        }])
+    summary = (
+        f"Found {len(matches)} clause(s) matching '{clean_query}': "
+        + "; ".join(
+            f"“{item['heading']}” ({item['source_file']} "
+            f"§{item['clause_number']})" for item in matches)
+        + "."
+    )
+    return ToolResult(ok=True, observation={
+        "query": clean_query,
+        "documents_searched": len(documents),
+        "match_count": len(matches),
+        "matches": matches,
+        "policy_pack_version": version,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=[{
+        "kind": "policy_clause",
+        "clause_id": item["clause_id"],
+        "source_file": item["source_file"],
+        "policy_title": item["policy_title"],
+        "policy_reference": item["policy_reference"],
+        "clause_number": item["clause_number"],
+        "heading": item["heading"],
+        "source": "policy_pack",
+        "as_of": as_of,
+        "row_count": 1,
+        "policy_pack_version": version,
+    } for item in matches])
+
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
@@ -3382,6 +4157,155 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=grading_analytics_report,
+    ),
+    "approvals.list": ToolSpec(
+        name="approvals.list",
+        summary=(
+            "Pending human approvals for this school: action, count and age. "
+            "No names, contacts or free-text reasons."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="approvals",
+        effect="read",
+        idempotent=True,
+        handler=approvals_list,
+    ),
+    "approvals.detail": ToolSpec(
+        name="approvals.detail",
+        summary=(
+            "One approval's status and safe payload metadata, tenant-scoped. "
+            "The human reason stays in the approvals UI."
+        ),
+        params={
+            "type": "object",
+            "properties": {"action_id": {"type": "string"}},
+            "required": ["action_id"],
+        },
+        permission="approvals",
+        effect="read",
+        idempotent=True,
+        handler=approvals_detail,
+    ),
+    "audit.recent": ToolSpec(
+        name="audit.recent",
+        summary=(
+            "Recent decisions, refusals and side effects by type and outcome. "
+            "No actor identity and no free-text audit detail."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "since": {"type": "string"},
+                "event_type": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="audit",
+        effect="read",
+        idempotent=True,
+        handler=audit_recent,
+    ),
+    "artifacts.list": ToolSpec(
+        name="artifacts.list",
+        summary=(
+            "Registered DOCX/XLSX/PPTX/PDF artifacts for this school, newest "
+            "first. Metadata only; filenames are not exposed."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string",
+                         "enum": ["DOCX", "XLSX", "PPTX", "PDF"]},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=artifacts_list,
+    ),
+    "artifacts.describe": ToolSpec(
+        name="artifacts.describe",
+        summary=(
+            "One registered artifact's structural metadata: pages/slides/"
+            "sheets, hash and availability. It does not deliver the file."
+        ),
+        params={
+            "type": "object",
+            "properties": {"artifact_id": {"type": "string"}},
+            "required": ["artifact_id"],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=artifacts_describe,
+    ),
+    "worklog.summary": ToolSpec(
+        name="worklog.summary",
+        summary=(
+            "What Alan did in a window: runs by status, tool steps, approvals "
+            "staged and artifacts registered."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "since": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="dashboard",
+        effect="read",
+        idempotent=True,
+        handler=worklog_summary,
+    ),
+    "roi.summary": ToolSpec(
+        name="roi.summary",
+        summary=(
+            "Minutes of recorded manual work returned in a window, by task "
+            "unit. Reads the ROI ledger; never estimates or invents a figure."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "since": {"type": "string"},
+                "engagement_id": {"type": "string"},
+                "service": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="dashboard",
+        effect="read",
+        idempotent=True,
+        handler=roi_summary,
+    ),
+    "policy.search": ToolSpec(
+        name="policy.search",
+        summary=(
+            "Search the loaded policy pack for real clauses matching a query. "
+            "No match returns a grounded zero, never an invented clause."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": ["query"],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=policy_search,
     ),
 }
 

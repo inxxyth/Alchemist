@@ -29,7 +29,7 @@ def test_benchmark_covers_the_required_categories() -> None:
     for required in (
         "clinic", "staffing", "attendance", "policy", "graph", "grading",
         "timetable", "sports", "sen", "comms", "roster", "teacher", "brief",
-        "security",
+        "security", "workspace",
     ):
         assert required in categories
     assert {scenario.language for scenario in SCENARIOS} >= {"en", "ar"}

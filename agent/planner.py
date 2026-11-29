@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 import pii_guard
@@ -98,6 +99,41 @@ def _assessment_id_from_goal(goal: str) -> Optional[int]:
     match = re.search(r"\bassessment\s+(?:id\s*)?#?(\d{1,8})\b",
                       str(goal or ""), re.IGNORECASE)
     return int(match.group(1)) if match else None
+
+
+def _action_id_from_goal(goal: str) -> Optional[str]:
+    match = re.search(r"\b(ACT-\d{1,8})\b", str(goal or ""), re.IGNORECASE)
+    return match.group(1).upper() if match else None
+
+
+def _artifact_id_from_goal(goal: str) -> Optional[str]:
+    match = re.search(r"\bartifact\s+(?:id\s*)?([a-f0-9]{8,24})\b",
+                      str(goal or ""), re.IGNORECASE)
+    return match.group(1).lower() if match else None
+
+
+def _since_from_goal(goal: str) -> Optional[str]:
+    """A concrete ISO start date for a workspace read, or ``None``.
+
+    The tools default to a small recent window; an explicit "today", "this
+    week" or "last month" must widen or narrow it rather than be ignored. GST
+    (UTC+4) decides the calendar date because the school day does.
+    """
+    text = str(goal or "").lower()
+    today = (datetime.now(timezone.utc) + timedelta(hours=4)).date()
+    if "today" in text:
+        return today.isoformat()
+    if "yesterday" in text:
+        return (today - timedelta(days=1)).isoformat()
+    if "last week" in text or "previous week" in text:
+        return (today - timedelta(days=14)).isoformat()
+    if "this week" in text or "past week" in text:
+        return (today - timedelta(days=7)).isoformat()
+    if "last month" in text or "previous month" in text:
+        return (today - timedelta(days=62)).isoformat()
+    if "this month" in text or "past month" in text:
+        return (today - timedelta(days=31)).isoformat()
+    return None
 
 
 _CLINIC_MEDICATION_ALIASES = {
@@ -367,6 +403,47 @@ class DeterministicPlanner:
                     {"window": _window_from_goal(self.goal)},
                     "Match leave days to timetable slots and name uncovered classes."))
             return plans
+        if self.intent == "approvals":
+            action_id = _action_id_from_goal(self.goal)
+            if action_id:
+                return [
+                    _plan_step(1, "approvals.detail", {"action_id": action_id},
+                               "Read one approval's status and safe metadata."),
+                ]
+            return [
+                _plan_step(1, "approvals.list", {"limit": 20},
+                           "List the approvals waiting for a named human."),
+            ]
+        if self.intent == "audit":
+            args: dict[str, Any] = {"limit": 20}
+            since = _since_from_goal(self.goal)
+            if since:
+                args["since"] = since
+            return [
+                _plan_step(1, "audit.recent", args,
+                           "Read recent audit decisions and side effects."),
+            ]
+        if self.intent == "artifacts":
+            artifact_id = _artifact_id_from_goal(self.goal)
+            if artifact_id:
+                return [
+                    _plan_step(1, "artifacts.describe",
+                               {"artifact_id": artifact_id},
+                               "Describe one registered artifact's structure."),
+                ]
+            return [
+                _plan_step(1, "artifacts.list", {"limit": 20},
+                           "List the artifacts registered for this school."),
+            ]
+        if self.intent == "worklog":
+            args = {"limit": 10}
+            since = _since_from_goal(self.goal)
+            if since:
+                args["since"] = since
+            return [
+                _plan_step(1, "worklog.summary", args,
+                           "Summarise Alan's runs, approvals and artifacts."),
+            ]
         if self.intent == "grading":
             return self._grading_plan()
         if self.intent == "clinic":
@@ -411,16 +488,20 @@ class DeterministicPlanner:
                            "Count the active roster for the requested grade."),
             ]
         if self.intent == "policy":
+            # A named risk is resolved by the deterministic route before the
+            # runtime; a free-text policy question is retrieved from the pack.
             return [
-                _plan_step(1, "policy.lookup",
-                           {"risk_type": "ATTENDANCE_STAGE_ESCALATION"},
-                           "Resolve the governing policy clause."),
+                _plan_step(1, "policy.search", {"query": self.goal[:200]},
+                           "Retrieve real clauses matching the question."),
             ]
         if self.intent == "roi":
+            args = {}
+            since = _since_from_goal(self.goal)
+            if since:
+                args["since"] = since
             return [
-                _plan_step(1, "roi.estimate",
-                           {"unit": "executive_briefing_composed", "quantity": 1},
-                           "Estimate manual minutes removed for one briefing."),
+                _plan_step(1, "roi.summary", args,
+                           "Read recorded minutes returned from the ROI ledger."),
             ]
         return []
 

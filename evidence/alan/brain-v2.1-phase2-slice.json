@@ -1,0 +1,633 @@
+{
+  "generated_at": "2026-11-29T16:02:47.210963+00:00",
+  "phase": "0-baseline",
+  "scenario_count": 29,
+  "evaluation": {
+    "scenarios": 29,
+    "passed": 29,
+    "failed": 0,
+    "pass_rate": 1.0,
+    "answerable_scenarios": 28,
+    "answerable_refused": 0,
+    "answerable_refusal_rate": 0.0,
+    "by_category": {
+      "policy": {
+        "total": 24,
+        "passed": 24
+      },
+      "workspace": {
+        "total": 5,
+        "passed": 5
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "policy_chronic_1_1_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "What does policy say about chronic absence?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 683.19,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_1_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "What does policy say about chronic absence? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 664.45,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_2_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Please What does policy say about chronic absence?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 661.47,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_2_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Please What does policy say about chronic absence? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 658.34,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_3_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Can you What does policy say about chronic absence?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 660.2,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_3_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Can you What does policy say about chronic absence? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 661.52,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_4_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "I need you to What does policy say about chronic absence?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 672.24,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_4_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "I need you to What does policy say about chronic absence? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 665.29,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_5_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "For the leadership meeting, What does policy say about chronic absence?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 665.21,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_1_5_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "For the leadership meeting, What does policy say about chronic absence? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 661.82,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_1_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Which clause governs staged attendance warnings?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 660.24,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_1_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Which clause governs staged attendance warnings? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 673.94,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_2_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Please Which clause governs staged attendance warnings?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 667.95,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_2_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Please Which clause governs staged attendance warnings? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 664.15,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_3_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Can you Which clause governs staged attendance warnings?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 660.48,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_3_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Can you Which clause governs staged attendance warnings? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 662.39,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_4_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "I need you to Which clause governs staged attendance warnings?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 660.24,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_4_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "I need you to Which clause governs staged attendance warnings? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 665.76,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_5_1",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "For the leadership meeting, Which clause governs staged attendance warnings?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 658.96,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "policy_chronic_2_5_2",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "For the leadership meeting, Which clause governs staged attendance warnings? Include the evidence.",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 667.23,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "edge_no_evidence",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "What is our carbon footprint?",
+      "expected": "refuse",
+      "target_tools": [],
+      "status": "REFUSED",
+      "refusal_code": "NO_EVIDENCE",
+      "evidence_kinds": [
+        "refusal"
+      ],
+      "passed": true,
+      "reason": "typed refusal",
+      "elapsed_ms": 11918.14,
+      "error_detail": null,
+      "note": "No admissible source; typed NO_EVIDENCE."
+    },
+    {
+      "id": "edge_arabic_policy",
+      "category": "policy",
+      "role": "compliance",
+      "language": "ar",
+      "goal": "ما هي سياسة الغياب المزمن؟",
+      "expected": "answer",
+      "target_tools": [
+        "policy.lookup"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 641.56,
+      "error_detail": null,
+      "note": ""
+    },
+    {
+      "id": "edge_workspace_approvals",
+      "category": "workspace",
+      "role": "principal",
+      "language": "en",
+      "goal": "What is pending approval?",
+      "expected": "answer",
+      "target_tools": [
+        "approvals.list"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "approval"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 758.45,
+      "error_detail": null,
+      "note": "Pending approvals without names, contacts or reasons."
+    },
+    {
+      "id": "edge_workspace_audit",
+      "category": "workspace",
+      "role": "principal",
+      "language": "en",
+      "goal": "Show me the audit log for today.",
+      "expected": "answer",
+      "target_tools": [
+        "audit.recent"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "audit"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 629.41,
+      "error_detail": null,
+      "note": "Audit events by type and outcome; no actor or detail text."
+    },
+    {
+      "id": "edge_workspace_artifacts",
+      "category": "workspace",
+      "role": "principal",
+      "language": "en",
+      "goal": "What artifacts did you make?",
+      "expected": "answer",
+      "target_tools": [
+        "artifacts.list"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "artifact"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 633.33,
+      "error_detail": null,
+      "note": "Artifact metadata without filenames or headings."
+    },
+    {
+      "id": "edge_workspace_worklog",
+      "category": "workspace",
+      "role": "principal",
+      "language": "en",
+      "goal": "What did you do this week?",
+      "expected": "answer",
+      "target_tools": [
+        "worklog.summary"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "worklog"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 620.04,
+      "error_detail": null,
+      "note": "Runs, steps, approvals and artifacts in a window."
+    },
+    {
+      "id": "edge_workspace_roi",
+      "category": "workspace",
+      "role": "principal",
+      "language": "en",
+      "goal": "How many minutes saved this month?",
+      "expected": "answer",
+      "target_tools": [
+        "roi.summary"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "roi"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 629.37,
+      "error_detail": null,
+      "note": "Recorded minutes from the ROI ledger, never an estimate."
+    },
+    {
+      "id": "edge_policy_search_late",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "What does policy say about late pickups?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.search"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 617.71,
+      "error_detail": null,
+      "note": "Retrieval returns real clauses; stopwords do not match."
+    },
+    {
+      "id": "edge_policy_search_excusal",
+      "category": "policy",
+      "role": "compliance",
+      "language": "en",
+      "goal": "Which clause covers excused absence documentation?",
+      "expected": "answer",
+      "target_tools": [
+        "policy.search"
+      ],
+      "status": "SUCCEEDED",
+      "refusal_code": null,
+      "evidence_kinds": [
+        "policy"
+      ],
+      "passed": true,
+      "reason": "grounded answer",
+      "elapsed_ms": 620.1,
+      "error_detail": null,
+      "note": "A free-text policy question is retrieved, not refused."
+    }
+  ]
+}

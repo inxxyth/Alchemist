@@ -161,6 +161,11 @@ TOOLS: tuple[ToolContract, ...] = (
     # --- compliance --------------------------------------------------------
     _read("risk.scan", "compliance", "Evidence-backed risk queue.", "compliance", implemented=True),
     _read("policy.lookup", "compliance", "Policy clauses for a risk type; never invented.", "compliance", implemented=True),
+    _read("policy.search", "compliance",
+          "Search the loaded pack for real clauses; a miss is a grounded zero.",
+          "compliance", implemented=True,
+          evidence=("source", "as_of", "row_count", "clause_id",
+                    "policy_pack_version")),
     _read("graph.evidence_path", "compliance", "Student→RiskFlag→Standard→Policy path.", "graph", implemented=True),
     _propose("notification.draft", "compliance", "Draft one parent notification and stage approval.", "approvals",
              implemented=True, stage_action="SEND_PARENT_NOTIFICATION"),
@@ -229,9 +234,18 @@ TOOLS: tuple[ToolContract, ...] = (
              pending_day="Day 3", stage_action="SEND_FAMILY_DIGEST"),
 
     # --- approvals & audit -------------------------------------------------
-    _read("approvals.list", "approvals", "Pending approvals for the caller's school.", "approvals"),
-    _read("approvals.detail", "approvals", "One approval with payload and readiness.", "approvals"),
-    _read("audit.recent", "approvals", "Recent decisions, refusals and side effects.", "audit"),
+    _read("approvals.list", "approvals",
+          "Pending approvals for the caller's school; no names or reasons.",
+          "approvals", implemented=True,
+          evidence=("source", "as_of", "row_count", "action_id")),
+    _read("approvals.detail", "approvals",
+          "One approval's status and safe payload metadata.",
+          "approvals", implemented=True,
+          evidence=("source", "as_of", "row_count", "action_id")),
+    _read("audit.recent", "approvals",
+          "Recent decisions, refusals and side effects by type and outcome.",
+          "audit", implemented=True,
+          evidence=("source", "as_of", "row_count", "timestamp")),
 
     # --- attendance --------------------------------------------------------
     _read("attendance.classify", "attendance", "Effective absence days and ladder stage.", "compliance", implemented=True),
@@ -306,8 +320,15 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("artifact.xlsx", "artifacts", "Render an XLSX from structured evidence.", "chat", evidence=ARTIFACT_EVIDENCE),
     _read("artifact.pptx", "artifacts", "Render a PPTX following the deck contract.", "chat", evidence=ARTIFACT_EVIDENCE),
     _read("artifact.pdf", "artifacts", "Render a PDF from structured evidence.", "chat", evidence=ARTIFACT_EVIDENCE),
-    _read("artifact.list", "artifacts", "List artifacts for the caller's school.", "chat",
+    _read("artifacts.list", "artifacts",
+          "List artifacts for the caller's school; metadata only.",
+          "chat", implemented=True,
           evidence=("source", "as_of", "row_count", "artifact_id")),
+    _read("artifacts.describe", "artifacts",
+          "Describe one artifact's structure; never delivers the file.",
+          "chat", implemented=True,
+          evidence=("source", "as_of", "row_count", "artifact_id", "sha256",
+                    "bytes")),
 
     # --- memory ------------------------------------------------------------
     # `memory.set` / `memory.delete` are user-initiated API actions on the
@@ -319,9 +340,13 @@ TOOLS: tuple[ToolContract, ...] = (
 
     # --- worklog / ROI -----------------------------------------------------
     _read("roi.estimate", "worklog", "Hours returned by workflow; assumptions stated.", "dashboard", implemented=True),
-    _read("worklog.report", "worklog", "Recent runs, files, approvals and duration.", "dashboard",
+    _read("worklog.summary", "worklog",
+          "Runs, tool steps, approvals and artifacts in a window.",
+          "dashboard", implemented=True,
           evidence=("source", "as_of", "row_count", "run_id")),
-    _read("roi.report", "worklog", "ROI by workflow with assumptions.", "dashboard",
+    _read("roi.summary", "worklog",
+          "Minutes returned by recorded workflow, by task unit.",
+          "dashboard", implemented=True,
           evidence=("source", "as_of", "row_count", "run_id")),
 
     # --- dashboard ---------------------------------------------------------
