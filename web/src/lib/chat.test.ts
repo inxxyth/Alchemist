@@ -11,6 +11,7 @@ import {
   cancelledOf,
   clarificationOf,
   refusalOf,
+  runProgress,
   runStatusText,
   runStatusTone,
   shortHash,
@@ -348,6 +349,76 @@ describe("status and staleness", () => {
     expect(runStatusTone("SUCCEEDED")).toBe("good");
     expect(runStatusTone("RUNNING")).toBe("warning");
     expect(runStatusTone("REFUSED")).toBe("critical");
+  });
+
+  it("shows step progress only while the run is active", () => {
+    expect(runProgress(null)).toBeNull();
+    expect(runProgress(run({ status: "SUCCEEDED" }))).toBeNull();
+    expect(runProgress(run({ status: "REFUSED" }))).toBeNull();
+
+    const planning = runProgress(run({ status: "PLANNING", plan: [] }));
+    expect(planning).toEqual({ current: 0, total: 0, tool: null });
+
+    const planned = runProgress(
+      run({
+        status: "RUNNING",
+        plan: [
+          { step: 1, tool: "roster.query" },
+          { step: 2, tool: "risk.scan" },
+          { step: 3, tool: "policy.lookup" },
+        ],
+      }),
+    );
+    expect(planned).toEqual({
+      current: 1,
+      total: 3,
+      tool: "roster.query",
+    });
+
+    const midway = runProgress(
+      run({
+        status: "RUNNING",
+        plan: [
+          { step: 1, tool: "roster.query" },
+          { step: 2, tool: "risk.scan" },
+          { step: 3, tool: "policy.lookup" },
+        ],
+        steps: [
+          { step_no: 1, phase: "PLAN", status: "EXECUTED" },
+          { step_no: 2, phase: "ACT", tool: "roster.query",
+            status: "EXECUTED" },
+          { step_no: 3, phase: "OBSERVE", tool: "roster.query",
+            status: "EXECUTED" },
+        ],
+      }),
+    );
+    expect(midway).toEqual({
+      current: 2,
+      total: 3,
+      tool: "risk.scan",
+    });
+
+    const complete = runProgress(
+      run({
+        status: "RUNNING",
+        plan: [
+          { step: 1, tool: "roster.query" },
+          { step: 2, tool: "risk.scan" },
+        ],
+        steps: [
+          { step_no: 1, phase: "PLAN", status: "EXECUTED" },
+          { step_no: 2, phase: "ACT", tool: "roster.query",
+            status: "EXECUTED" },
+          { step_no: 3, phase: "ACT", tool: "risk.scan",
+            status: "EXECUTED" },
+        ],
+      }),
+    );
+    expect(complete).toEqual({
+      current: 2,
+      total: 2,
+      tool: "risk.scan",
+    });
   });
 
   it("renders an invalid timestamp as an em dash, never NaN", () => {

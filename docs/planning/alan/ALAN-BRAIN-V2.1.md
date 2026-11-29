@@ -397,3 +397,16 @@ re-run.
 
 Still open: streaming plan/progress, deeper tool coverage (grading, timetable,
 sports, SEN, comms) and the 412-scenario benchmark re-run.
+
+### Phase 1 live progress (2026-11-29)
+
+- `events_snapshot` returns the stored plan and an ordered, PII-free step list.
+- SSE emits a `run` event on any progress change (status, steps used, step
+  status/tool), not only on status transitions.
+- The chat renders `Step N of M: tool` with a transform-only progress bar while
+  PLANNING/RUNNING, in English and Arabic.
+- Live: the leadership brief streamed `PLANNING → RUNNING (4 tools) →
+  SUCCEEDED (8 tools)`.
+
+Still open: deeper tool coverage (grading, timetable, sports, SEN, comms) and
+the 412-scenario benchmark re-run.

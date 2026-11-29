@@ -3529,3 +3529,42 @@ h3 {
 .alan-clarify span {
   color: var(--ink);
 }
+
+/* Alan Brain v2.1 — live plan progress; transform-only so it never janks. */
+.alan-run-progress {
+  display: grid;
+  gap: 4px;
+  margin-block-end: 8px;
+}
+
+.alan-run-progress-label {
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+
+.alan-run-progress-track {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-2) 16%, transparent);
+  overflow: hidden;
+}
+
+.alan-run-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gold);
+  transform-origin: left center;
+  transition: transform 240ms ease;
+}
+
+[dir="rtl"] .alan-run-progress-fill {
+  transform-origin: right center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alan-run-progress-fill {
+    transition: none;
+  }
+}

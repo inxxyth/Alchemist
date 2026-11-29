@@ -502,6 +502,16 @@ def test_sse_replays_from_rows_without_duplicates(school) -> None:
     assert "event: done" in first.text
     assert answer["message_id"] in first.text
 
+    # Live progress: the streamed run carries the plan and ordered steps, but
+    # never the tool args or observations (those stay server-side).
+    snapshot = chat_service.events_snapshot(thread_id, school, None)
+    assert snapshot["run"]["plan"], snapshot["run"]
+    assert snapshot["run"]["steps"], snapshot["run"]
+    assert {"step_no", "phase", "tool", "status"} <= set(
+        snapshot["run"]["steps"][0])
+    # Steps are progress metadata; raw observations never leave the server.
+    assert "observation" not in first.text
+
     # Reconnect from the user message cursor: exactly the assistant message is
     # replayed, and the second identical request is byte-identical.
     after = user_message["created_at"]

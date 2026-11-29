@@ -13,6 +13,7 @@ import { api } from "../../api/client";
 import {
   chatReducer,
   initialChatState,
+  runProgress,
   runStatusTone,
   type ChatMessage,
   type ChatThread,
@@ -272,6 +273,10 @@ function AlanPanel() {
   const lastAnswer = answers.length > 0 ? answers[answers.length - 1] : null;
   const status = chat.error ? t("statusStreamError") : t(statusKey(chat.run?.status));
   const tone = runStatusTone(chat.run?.status);
+  const progress = runProgress(chat.run);
+  const completedSteps = progress && progress.total > 0
+    ? Math.max(0, Math.min(progress.current - 1, progress.total))
+    : 0;
   const lastMessage = chat.messages[chat.messages.length - 1];
 
   return (
@@ -308,6 +313,41 @@ function AlanPanel() {
             <span className={`alan-dot alan-dot-${tone}`} aria-hidden="true" />
             <span>{status}</span>
           </div>
+
+          {progress ? (
+            <div
+              className="alan-run-progress"
+              data-testid="alan-progress"
+              aria-live="polite"
+            >
+              <span className="alan-run-progress-label">
+                {progress.current > 0 && progress.total > 0 && progress.tool
+                  ? t("progressStep", {
+                      current: progress.current,
+                      total: progress.total,
+                      tool: progress.tool,
+                    })
+                  : t("progressPlanning")}
+              </span>
+              {progress.total > 0 ? (
+                <span
+                  className="alan-run-progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={progress.total}
+                  aria-valuenow={completedSteps}
+                  aria-label={t("statusRunning")}
+                >
+                  <span
+                    className="alan-run-progress-fill"
+                    style={{
+                      transform: `scaleX(${completedSteps / progress.total})`,
+                    }}
+                  />
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           <div
             className="alan-transcript"

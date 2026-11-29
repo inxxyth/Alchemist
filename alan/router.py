@@ -346,7 +346,7 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
 
         def generate():
             sent: set[str] = set()
-            last_status: Optional[str] = None
+            last_signature: Optional[tuple[Any, ...]] = None
             first = True
             started = time.monotonic()
             try:
@@ -370,9 +370,23 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                             yield _sse("message", message)
                             sent.add(message["message_id"])
 
-                    if run is not None and run.get("status") != last_status:
+                    # Emit on any progress change, not only on status change:
+                    # each executed step updates the plan/step list so the UI
+                    # can show "step 3 of 8".
+                    signature = None
+                    if run is not None:
+                        signature = (
+                            run.get("status"),
+                            run.get("steps_used"),
+                            tuple(
+                                (step.get("step_no"), step.get("status"),
+                                 step.get("tool"))
+                                for step in (run.get("steps") or [])
+                            ),
+                        )
+                    if run is not None and signature != last_signature:
                         yield _sse("run", run)
-                        last_status = run.get("status")
+                        last_signature = signature
 
                     terminal = (
                         run is None

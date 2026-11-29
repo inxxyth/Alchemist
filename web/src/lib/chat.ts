@@ -68,6 +68,21 @@ export interface ChatMessage {
   created_at?: string | null;
 }
 
+export interface ChatPlanStep {
+  step?: number;
+  tool?: string;
+  args?: Record<string, unknown>;
+  why?: string;
+}
+
+export interface ChatRunStep {
+  step_no?: number;
+  phase?: string;
+  tool?: string | null;
+  status?: string;
+  error_code?: string | null;
+}
+
 export interface ChatRun {
   run_id: string;
   status: string;
@@ -77,6 +92,14 @@ export interface ChatRun {
   refusal_reason?: string | null;
   started_at?: string | null;
   ended_at?: string | null;
+  plan?: ChatPlanStep[] | null;
+  steps?: ChatRunStep[] | null;
+}
+
+export interface RunProgress {
+  current: number;
+  total: number;
+  tool: string | null;
 }
 
 export interface ChatThread {
@@ -441,6 +464,57 @@ export function runStatusTone(
     default:
       return "neutral";
   }
+}
+
+const DONE_STEP_STATUSES = new Set([
+  "EXECUTED",
+  "PROPOSED",
+  "ERROR",
+  "REFUSED",
+  "REJECTED",
+  "SKIPPED",
+]);
+
+/**
+ * Live plan progress for the running turn.
+ *
+ * The row only appears while a run is PLANNING or RUNNING; terminal runs keep
+ * their answer and evidence instead. `current` is 1-based (the step being
+ * executed), so the bar renders `current - 1` completed steps.
+ */
+export function runProgress(
+  run: ChatRun | null | undefined,
+): RunProgress | null {
+  if (!run || (run.status !== "PLANNING" && run.status !== "RUNNING")) {
+    return null;
+  }
+  const plan = Array.isArray(run.plan) ? run.plan : [];
+  const steps = Array.isArray(run.steps) ? run.steps : [];
+  const acts = steps.filter(
+    (step) =>
+      step.phase === "ACT" && DONE_STEP_STATUSES.has(String(step.status)),
+  );
+  const total = Math.max(
+    plan.length,
+    acts.length,
+    Number(run.steps_used ?? 0),
+  );
+  if (run.status === "PLANNING" || total === 0) {
+    return { current: 0, total, tool: null };
+  }
+  const done = Math.min(acts.length, total);
+  if (done >= total) {
+    return {
+      current: total,
+      total,
+      tool: acts[done - 1]?.tool ?? plan[total - 1]?.tool ?? null,
+    };
+  }
+  return {
+    current: done + 1,
+    total,
+    tool: plan[done]?.tool ?? acts[done]?.tool ?? null,
+  };
 }
 
 const GST_TIME = new Intl.DateTimeFormat("en-GB", {

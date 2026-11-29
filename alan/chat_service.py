@@ -153,7 +153,7 @@ def _message_row(row: dict[str, Any]) -> dict[str, Any]:
 
 RUN_COLUMNS = (
     "run_id", "status", "intent", "steps_used", "refusal_code",
-    "refusal_reason", "started_at", "ended_at",
+    "refusal_reason", "started_at", "ended_at", "plan",
 )
 
 
@@ -523,6 +523,33 @@ def cancel_thread(school_id: str, actor: str,
 # SSE snapshots
 # ---------------------------------------------------------------------------
 
+def run_steps(run_id: str) -> list[dict[str, Any]]:
+    """Compact, PII-free step list for live progress.
+
+    The planner's args and observations stay server-side; the UI only needs
+    the ordered tool/phase/status so it can show which step is running.
+    """
+    rows = _rows(
+        """
+        SELECT step_no, phase, tool, status, error_code
+        FROM agent_steps
+        WHERE run_id = %s
+        ORDER BY step_no ASC
+        """,
+        (run_id,),
+    )
+    return [
+        {
+            "step_no": int(row.get("step_no") or 0),
+            "phase": row.get("phase"),
+            "tool": row.get("tool"),
+            "status": row.get("status"),
+            "error_code": row.get("error_code"),
+        }
+        for row in rows
+    ]
+
+
 def events_snapshot(thread_id: str, school_id: str,
                     after: Optional[str] = None) -> dict[str, Any]:
     """Everything the stream needs, read from persisted rows.
@@ -542,6 +569,9 @@ def events_snapshot(thread_id: str, school_id: str,
             and parsed > cursor
         ]
     run = latest_run(thread_id, school_id)
+    if run is not None:
+        # Live progress: plan + ordered steps, refreshed on every poll.
+        run["steps"] = run_steps(str(run["run_id"]))
     answer_message_id = None
     if run is not None:
         answer_message_id = next(
@@ -575,6 +605,7 @@ __all__ = [
     "list_threads",
     "require_thread",
     "route_message",
+    "run_steps",
     "start_run_for_thread",
     "touch_thread",
 ]

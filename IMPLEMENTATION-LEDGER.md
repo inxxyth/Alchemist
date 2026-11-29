@@ -1638,3 +1638,19 @@ plan/progress and the 412-scenario benchmark re-run remain.
 `tsc --noEmit` and `npm run build` green; `git diff --check` clean. Phase 1
 remains open: streaming plan/progress, deeper tool coverage and the 412-scenario
 benchmark re-run.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: live plan progress (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.18 | Live plan progress over SSE | DONE | `alan/chat_service.py`, `alan/router.py`, `test_alan_chat.py` | `pytest test_alan_chat.py` **15 passed**; live SSE tail | `events_snapshot` now returns the stored plan plus an ordered, PII-free step list (`step_no`, `phase`, `tool`, `status`). The stream emits a `run` event whenever the signature changes, not only on status change. Raw args/observations stay server-side. |
+| BRAIN1.19 | Progress UI | DONE | `web/src/lib/chat.ts`, `web/src/components/plugin/PluginShell.tsx`, `web/src/lib/branding.ts`, `web/src/styles.css`, `web/src/lib/chat.test.ts` | `npm --prefix web test` **256 passed**; `tsc`/build green | `runProgress` derives current/total/tool from the plan and executed ACT steps. A compact `Step N of M: tool` row with a transform-only bar appears only while PLANNING/RUNNING, in EN and AR. |
+
+**Live check (Beam Free):** the leadership brief streamed
+`PLANNING → RUNNING (4 tools, 13 steps) → SUCCEEDED (8 tools, 25 steps)`.
+The final answer still covered roster, risk, attendance, clinic patterns, staff
+leave, policy and ROI.
+
+**Verification:** `make test` **660 pytest + 14/14 live**; web **256 tests**;
+`tsc --noEmit` and `npm run build` green. Phase 1 remains open: deeper tool
+coverage and the 412-scenario benchmark re-run.
