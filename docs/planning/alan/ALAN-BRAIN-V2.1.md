@@ -442,3 +442,16 @@ multi-step scenarios; timetable coverage/repair is next.
 
 Phase 1 stays open: clinic/grading sweeps, sports/SEN/WhatsApp/Teams tools and
 the full 412 re-run remain.
+
+### Phase 1 clinic and grading sweep (2026-11-29)
+
+- A clinic pattern scan that finds nothing returns a grounded zero with its
+  window/source instead of `NO_EVIDENCE`.
+- A question that mixes data and policy (“which students are repeat clinic
+  visitors, and what does policy say?”) keeps the service reads and still
+  resolves the clause through the curated plan.
+- Benchmark edge scenarios now carry their human note in `note`, not in
+  `target_evidence`.
+
+Live: clinic **63/63**, grading **41/41**; with brief, staffing and campaign
+preview that is **165 scenarios** passing.

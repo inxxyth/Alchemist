@@ -1697,3 +1697,29 @@ sports/SEN/WhatsApp/Teams tools and the full 412 re-run are still ahead.
 
 **Verification:** `make test` **676 pytest + 14/14 live**; `git diff --check`
 clean.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: clinic and grading sweep (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.29 | A zero-pattern clinic scan is a real zero | DONE | `agent/tools.py`, `test_alan_brain_phase1.py` | clinic **63/63** live | `clinic.pattern_scan` no longer refuses when the scan found nothing; it returns 0 with the window and source, so a repeat-visitor question is answerable without inventing a pattern. |
+| BRAIN1.30 | Service + policy questions keep the service reads | DONE | `alan/concierge.py`, `test_alan_brain_phase1.py` | live clinic sweep | “Which students are repeat clinic visitors, and what does policy say?” now routes to clinic; the curated clinic plan still includes `policy.lookup`. Pure policy questions still take the policy route. |
+| BRAIN1.31 | Edge-scenario notes are notes | DONE | `scripts/alan_agent_benchmark.py` | benchmark tests green | Nine edge scenarios passed their human note as `target_evidence`, so the scorer compared evidence kinds to characters of a sentence. They now use `note=`; the benchmark measures what it claims. |
+
+**Live benchmark (Beam Free):**
+
+| Category | Passed |
+|---|---|
+| clinic | **63/63** |
+| grading | **41/41** |
+| brief | 20/20 |
+| staffing | 21/21 |
+| campaign preview | 20/20 |
+
+That is **165 scenarios** passing across five categories, up from 0 in the
+Phase 0 baseline. Phase 1 remains open: attendance/policy/graph/roster sweep,
+sports/SEN/timetable/teacher tools, WhatsApp/Teams/parent-plan comms and the
+full 412 re-run.
+
+**Verification:** `make test` **678 pytest + 14/14 live**; `git diff --check`
+clean.

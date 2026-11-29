@@ -336,9 +336,18 @@ def route(message: str) -> Route:
         or any(phrase in text for phrase in _ARABIC_EVIDENCE_PATH)
     )
 
+    intent = agent_policy.classify_intent(text)
     # "What does policy say about staged attendance warnings?" classifies as
-    # attendance by keyword; an explicit policy question must win.
-    if risk is not None and policy_question:
+    # attendance by keyword; an explicit policy question must win. But a data
+    # question that also asks for the clause ("which students ... repeat clinic
+    # visitors, and what does policy say?") needs the service reads first; the
+    # curated plan already includes policy.lookup.
+    data_question = any(term in lowered for term in (
+        "which students", "which teachers", "how many", "show ", "list ",
+        "who are", "repeat ", "uncovered ",
+    ))
+    if (risk is not None and policy_question
+            and not (data_question and intent not in {"policy", "unknown"})):
         return _policy(risk)
 
     # An Arabic evidence-path question selects the same graph tool as the

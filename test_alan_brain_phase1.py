@@ -642,3 +642,26 @@ def test_staff_leave_without_a_window_asks_which_week():
     assert decision.done is True
     assert decision.clarify is True
     assert "week" in decision.answer.lower()
+
+
+def test_clinic_pattern_scan_zero_is_grounded(tenant):
+    sid, _ = tenant
+    result = TOOLS["clinic.pattern_scan"].handler(_ctx(sid), {"days": 30})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "clinic_pattern"
+    assert result.evidence[0]["row_count"] == 0
+    assert "0 pattern" in result.observation["summary"]
+
+
+def test_service_plus_policy_question_routes_to_the_service():
+    from alan import concierge
+
+    routed = concierge.route(
+        "Which students are repeat clinic visitors, and what does policy say?")
+    assert routed.intent == "clinic"
+    tools = [step.tool for step in routed.steps]
+    assert "clinic.pattern_scan" in tools or not tools
+
+    policy_only = concierge.route(
+        "What does policy say about staged attendance warnings?")
+    assert policy_only.intent == "policy"

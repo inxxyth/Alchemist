@@ -1532,7 +1532,25 @@ def clinic_pattern_scan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     result = clinic_service.scan_patterns(ctx.school_id, days=days, limit=limit)
     patterns = result.get("patterns") or []
     if not patterns:
-        return _fail("NO_EVIDENCE", "No clinic patterns matched the requested window")
+        # A scan that found no pattern is a real zero, not missing evidence.
+        # The window and the source travel with the answer.
+        as_of = datetime.now(timezone.utc).isoformat()
+        return ToolResult(ok=True, observation={
+            "days": days,
+            "count": 0,
+            "counts": {},
+            "patterns": [],
+            "summary": (f"No clinic patterns matched the last {days} day(s); "
+                        "0 pattern(s)."),
+            "as_of": as_of,
+        }, evidence=[{
+            "kind": "clinic_pattern",
+            "id": f"clinic-patterns:{ctx.school_id}:{days}",
+            "source": "clinic_episodes",
+            "as_of": as_of,
+            "row_count": 0,
+            "days": days,
+        }])
     evidence: list[dict[str, Any]] = []
     for pattern in patterns[:30]:
         for item in pattern.get("evidence") or []:
