@@ -9,6 +9,7 @@ import {
   pillDetail,
   pillLabel,
   cancelledOf,
+  clarificationOf,
   refusalOf,
   runStatusText,
   runStatusTone,
@@ -258,6 +259,14 @@ describe("evidence formatting", () => {
     expect(refusalOf(stopped)).toBeNull();
 
     expect(refusalOf(message())).toBeNull();
+
+    const clarify = message({
+      content: "Which week should I use?",
+      evidence: [{ kind: "clarification", code: "NEEDS_INPUT",
+                   reason: "Which week should I use?" }],
+    });
+    expect(clarificationOf(clarify)?.code).toBe("NEEDS_INPUT");
+    expect(clarificationOf(message())).toBeNull();
   });
 
   it("shortens a pack hash without hiding its prefix", () => {
@@ -334,6 +343,7 @@ describe("status and staleness", () => {
     expect(runStatusText("REFUSED")).toBe("Refused");
     expect(runStatusText("CANCELLED")).toBe("Stopped");
     expect(runStatusText("FAILED")).toBe("Stopped before an answer");
+    expect(runStatusText("NEEDS_INPUT")).toBe("Needs input");
     expect(runStatusText(null)).toBe("Ready");
     expect(runStatusTone("SUCCEEDED")).toBe("good");
     expect(runStatusTone("RUNNING")).toBe("warning");

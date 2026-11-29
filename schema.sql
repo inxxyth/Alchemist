@@ -465,7 +465,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     status         VARCHAR(24)  NOT NULL DEFAULT 'PLANNING'
                    CHECK (status IN ('PLANNING','RUNNING','AWAITING_HUMAN',
                                      'SUCCEEDED','REFUSED','BUDGET_EXCEEDED',
-                                     'FAILED','CANCELLED')),
+                                     'FAILED','CANCELLED','NEEDS_INPUT')),
     plan           JSONB        NOT NULL DEFAULT '[]',
     plan_version   SMALLINT     NOT NULL DEFAULT 1,
     outcome        JSONB,
@@ -482,6 +482,26 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS idx_agent_runs_school  ON agent_runs (school_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_status  ON agent_runs (status);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_digest  ON agent_runs (school_id, goal_digest);
+
+-- Widen the run status CHECK for the Alan Brain clarification state.
+-- A CHECK cannot be altered in place in PostgreSQL, so this drops and re-adds
+-- the same constraint. It rewrites no rows and only admits one new value; the
+-- fresh-install CREATE TABLE above already includes NEEDS_INPUT.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'agent_runs'::regclass
+          AND conname = 'agent_runs_status_check'
+          AND pg_get_constraintdef(oid) NOT LIKE '%NEEDS_INPUT%'
+    ) THEN
+        ALTER TABLE agent_runs DROP CONSTRAINT IF EXISTS agent_runs_status_check;
+        ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check
+            CHECK (status IN ('PLANNING','RUNNING','AWAITING_HUMAN',
+                             'SUCCEEDED','REFUSED','BUDGET_EXCEEDED',
+                             'FAILED','CANCELLED','NEEDS_INPUT'));
+    END IF;
+END $$;
 
 -- ---------------------------------------------------------------------------
 -- agent_steps  (one row per plan step, tool call, revision or refusal)

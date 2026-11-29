@@ -396,6 +396,10 @@ export function cancelledOf(message: ChatMessage): EvidencePill | null {
   return message.evidence.find((pill) => pill.kind === "cancelled") ?? null;
 }
 
+export function clarificationOf(message: ChatMessage): EvidencePill | null {
+  return message.evidence.find((pill) => pill.kind === "clarification") ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Status, time and staleness
 // ---------------------------------------------------------------------------
@@ -409,6 +413,8 @@ export function runStatusText(status: string | null | undefined): string {
       return "Answered";
     case "REFUSED":
       return "Refused";
+    case "NEEDS_INPUT":
+      return "Needs input";
     case "CANCELLED":
       return "Stopped";
     case "FAILED":
@@ -430,6 +436,8 @@ export function runStatusTone(
       return "good";
     case "REFUSED":
       return "critical";
+    case "NEEDS_INPUT":
+      return "warning";
     default:
       return "neutral";
   }

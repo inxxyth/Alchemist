@@ -47,6 +47,7 @@ CHAT_RUN_DEADLINE_S = 60.0
 CHAT_RUN_STALE_S = 180
 TERMINAL_RUN_STATUSES = frozenset({
     "SUCCEEDED", "REFUSED", "CANCELLED", "FAILED", "BUDGET_EXCEEDED",
+    "NEEDS_INPUT",
 })
 DEFAULT_TITLE = "New conversation"
 
@@ -429,6 +430,11 @@ def _answer_text(run: dict[str, Any]) -> str:
         if answer:
             return answer
         return "The run completed but produced no answer text."
+    if status == "NEEDS_INPUT":
+        question = str(outcome.get("question") or outcome.get("answer") or "").strip()
+        if arabic:
+            return question or "أحتاج إلى تفصيل إضافي للإجابة."
+        return question or "I need one more detail to answer that."
     if status == "REFUSED":
         code = str(run.get("refusal_code") or evidence.NO_EVIDENCE)
         reason = str(run.get("refusal_reason") or "no admissible evidence.")
@@ -460,6 +466,15 @@ def _persist_answer(run: dict[str, Any], thread_id: str,
     append_message(thread_id, school_id, "assistant", content,
                    run_id=run_id, pills=pills, answer_parts=parts)
     touch_thread(thread_id, school_id)
+    if status == "NEEDS_INPUT":
+        audit_log.record(
+            EVENT_CHAT,
+            action="chat.answer.needs_input",
+            outcome="NEEDS_INPUT",
+            actor=str(run.get("actor") or "unknown"),
+            school_id=school_id,
+            detail={"run_id": run_id, "intent": run.get("intent")},
+        )
     if status == "REFUSED":
         audit_log.record(
             EVENT_CHAT,

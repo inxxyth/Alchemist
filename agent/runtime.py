@@ -8,7 +8,13 @@ import uuid
 from typing import Any, Optional
 
 from . import policy, trace
-from .planner import Decision, DeterministicPlanner, LLMPlanner, PlannerTimeout
+from .planner import (
+    Decision,
+    DeterministicPlanner,
+    LLMPlanner,
+    PlannerTimeout,
+    looks_like_question,
+)
 from .schema import AgentServices
 from .tools import TOOLS, ToolContext, ToolResult, catalogue_for
 
@@ -213,6 +219,14 @@ class AgentRuntime:
                 trace.add_llm_calls(run_id, first.llm_calls)
 
             if first.done and not first.plan:
+                if first.answer and (first.clarify
+                                     or looks_like_question(first.answer)):
+                    self._record(run_id, "PLAN", observation={
+                        "needs_input": True,
+                        "question": first.answer,
+                        "reason": first.thought,
+                    }, status="EXECUTED")
+                    return trace.clarify(run_id, first.answer)
                 self._record(run_id, "PLAN", observation={
                     "refused_before_tools": True,
                     "reason": first.thought,
@@ -287,6 +301,14 @@ class AgentRuntime:
                                 else policy.REFUSAL_NO_EVIDENCE)
                         return trace.refuse(run_id, code, decision.thought or code)
                     if tool_calls == 0:
+                        if decision.answer and (
+                                decision.clarify
+                                or looks_like_question(decision.answer)):
+                            self._record(run_id, "PLAN", observation={
+                                "needs_input": True,
+                                "question": decision.answer,
+                            }, status="EXECUTED")
+                            return trace.clarify(run_id, decision.answer)
                         return trace.refuse(
                             run_id, policy.REFUSAL_NO_EVIDENCE,
                             "Planner declared done before executing a tool.",

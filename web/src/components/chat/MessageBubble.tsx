@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../../lib/chat";
 import {
   cancelledOf,
+  clarificationOf,
   formatAsOf,
   pillLabel,
   refusalOf,
@@ -66,8 +67,9 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
   }
   const refusal = refusalOf(message);
   const cancelled = cancelledOf(message);
+  const clarification = clarificationOf(message);
   const pills = message.evidence.filter(
-    (pill) => pill.kind !== "refusal" && pill.kind !== "cancelled",
+    (pill) => !["refusal", "cancelled", "clarification"].includes(pill.kind),
   );
 
   return (
@@ -94,6 +96,16 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
         <p className="alan-cancelled" data-testid="alan-cancelled" dir="auto">
           {cancelled.reason ?? t("cancelledByYou")}
         </p>
+      ) : clarification ? (
+        <div
+          className="alan-clarify"
+          data-testid="alan-clarify"
+          role="note"
+          dir="auto"
+        >
+          <strong>{t("statusNeedsInput")}</strong>
+          <span>{clarification.reason ?? message.content}</span>
+        </div>
       ) : (
         <>
           <AnswerBlocks message={message} />

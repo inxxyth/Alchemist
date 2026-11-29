@@ -1616,3 +1616,25 @@ clean.
 **Verification:** `make test` **658 pytest + 14/14 live**; `git diff --check`
 clean. Phase 1 is still **open**: clarification (`NEEDS_INPUT`), streaming
 plan/progress and the 412-scenario benchmark re-run remain.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: clarification state (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.15 | `NEEDS_INPUT` run state | DONE | `agent/trace.py`, `schema.sql`, `alan/chat_service.py` | `pytest test_alan_brain_phase1.py` **8 passed**; live probe | New terminal status for a grounded clarifying question. Additive `CHECK` widening on `agent_runs`, applied by `trace.ensure_schema()`; no destructive migration. Chat renders the question and audits `chat.answer.needs_input`. |
+| BRAIN1.16 | Clarification is not a refusal | DONE | `agent/planner.py`, `agent/runtime.py` | `pytest test_agent_run.py` **36 passed**; live “Show me the report” | The planner may return one concise question instead of guessing scope. A shared `looks_like_question` heuristic (English + Arabic) plus an explicit `Decision.clarify` flag gate the state, so a bare unevidenced claim still refuses with `NO_EVIDENCE`. |
+| BRAIN1.17 | Clarification pill and UI card | DONE | `alan/evidence.py`, `web/src/lib/chat.ts`, `web/src/components/chat/MessageBubble.tsx`, `web/src/components/plugin/PluginShell.tsx`, `web/src/lib/branding.ts`, `web/src/styles.css`, `web/src/api/types.ts` | `npm --prefix web test` **255 passed**; `tsc`/build green | `kind=clarification` pill, “Needs input” status text (EN/AR) and a distinct `alan-clarify` note. Tests cover `clarificationOf` and `runStatusText`. |
+
+**Live check (Beam Free):**
+
+- “Show me the report” → `NEEDS_INPUT`, zero tool calls, a concrete scope
+  question and a `clarification` pill.
+- “What is the school's carbon footprint?” → `REFUSED` / `NO_EVIDENCE`, not a
+  clarification: the answer was a claim, not a question.
+- “Give me the leadership brief for tomorrow” → `SUCCEEDED`, 8 tools, one
+  cross-domain answer.
+
+**Verification:** `make test` **660 pytest + 14/14 live**; web **255 tests**;
+`tsc --noEmit` and `npm run build` green; `git diff --check` clean. Phase 1
+remains open: streaming plan/progress, deeper tool coverage and the 412-scenario
+benchmark re-run.

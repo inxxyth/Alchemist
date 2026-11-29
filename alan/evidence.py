@@ -269,6 +269,20 @@ def evidence_for_run(run: Mapping[str, Any],
             school_id, as_of,
         )]
 
+    if status == "NEEDS_INPUT":
+        outcome = run.get("outcome") or {}
+        question = str(outcome.get("question") or outcome.get("answer") or "")
+        pill = {
+            "kind": "clarification",
+            "code": "NEEDS_INPUT",
+            "reason": clean_text(question) or "One more detail is needed.",
+            "as_of": as_of,
+        }
+        version = pack_version(school_id)
+        if version:
+            pill["policy_pack_version"] = version
+        return [pill]
+
     if status == "REFUSED":
         code = str(run.get("refusal_code") or NO_EVIDENCE)
         reason = str(run.get("refusal_reason") or "No admissible evidence.")

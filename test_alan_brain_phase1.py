@@ -31,6 +31,7 @@ import main
 from agent import AgentRuntime
 from agent.planner import DeterministicPlanner, LLMPlanner
 from agent.tools import TOOLS, ToolContext
+from agent.trace import AGENT_DDL
 from alan.ddl import PG_CONFIG, ensure_schema
 
 API_KEY = "brain-phase1-key"
@@ -84,6 +85,13 @@ def tenant(monkeypatch):
     monkeypatch.setattr(main, "API_KEYS", {sid: API_KEY})
     ensure_schema()
     clinic_service.ensure_schema()
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(AGENT_DDL)
+        conn.commit()
+    finally:
+        conn.close()
     conn = _connect()
     try:
         with conn.cursor() as cur:
@@ -332,3 +340,46 @@ def test_composer_merges_repeated_risk_scans():
     assert answer.count("Risk scan examined") == 1
     assert "chronic attendance 10" in answer
     assert "vaccination expired 92" in answer
+
+
+class _FakeClarifyLLM:
+    has_api_key = True
+
+    def chat_json(self, system_prompt, user_prompt, **kwargs):
+        return {
+            "thought": "The week is missing.",
+            "plan": [],
+            "next": None,
+            "done": True,
+            "answer": "Which week should I use?",
+        }
+
+
+def test_ambiguous_goal_returns_needs_input(tenant):
+    sid, _ = tenant
+    services = replace(main._agent_services(), llm=_FakeClarifyLLM())
+    runtime = AgentRuntime(
+        services=services, school_id=sid, actor="brain_test",
+        role="service",
+        permissions=frozenset({"clinic", "dashboard", "compliance"}),
+        max_steps=4, max_llm_calls=2, deadline_s=10.0,
+    )
+    result = runtime.run("How many teachers are on leave?", intent="unknown")
+    assert result["status"] == "NEEDS_INPUT", result
+    assert "week" in str(result.get("outcome", {}).get("question", "")).lower()
+    from alan import evidence
+    pills = evidence.evidence_for_run(result, sid)
+    assert pills and pills[0]["kind"] == "clarification"
+    assert pills[0]["code"] == "NEEDS_INPUT"
+
+
+def test_question_heuristic_keeps_claims_as_refusals():
+    from agent.planner import looks_like_question
+
+    assert looks_like_question("Which week should I use?")
+    assert looks_like_question('"Which grade?"')
+    assert looks_like_question("Please specify the date range.")
+    assert looks_like_question("هل تريد الأسبوع الحالي؟")
+    assert not looks_like_question("The carbon footprint is 41 tonnes.")
+    assert not looks_like_question("No teacher leave requests overlap this week.")
+    assert not looks_like_question("")

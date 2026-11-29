@@ -381,3 +381,19 @@ OPENCODE_GO_API_KEY=...        # from the OpenCode Console; never committed
 
 Still open: `NEEDS_INPUT` clarification, streaming plan/progress, benchmark
 re-run.
+
+### Phase 1 clarification (2026-11-29)
+
+- `NEEDS_INPUT` is a terminal run status for a grounded clarifying question.
+- The planner asks instead of guessing when grade, date, week, student or scope
+  is genuinely missing.
+- Only question-shaped output (plus an explicit planner flag) becomes
+  `NEEDS_INPUT`; a bare unevidenced claim still returns `REFUSED` /
+  `NO_EVIDENCE`. The no-invented-facts gate is unchanged.
+- Live: “Show me the report” → `NEEDS_INPUT` with a scope question;
+  “What is the school's carbon footprint?” → `REFUSED`; “Give me the
+  leadership brief for tomorrow” → 8 tools, `SUCCEEDED`.
+- The chat UI shows a clarification card and a `clarification` pill (EN/AR).
+
+Still open: streaming plan/progress, deeper tool coverage (grading, timetable,
+sports, SEN, comms) and the 412-scenario benchmark re-run.

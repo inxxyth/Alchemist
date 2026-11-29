@@ -105,6 +105,8 @@ function statusKey(status: string | null | undefined): MessageKey {
       return "statusAnswered";
     case "REFUSED":
       return "statusRefused";
+    case "NEEDS_INPUT":
+      return "statusNeedsInput";
     case "CANCELLED":
       return "statusStopped";
     case "FAILED":

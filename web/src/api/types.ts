@@ -423,6 +423,7 @@ export type AgentStatus =
   | "AWAITING_HUMAN"
   | "SUCCEEDED"
   | "REFUSED"
+  | "NEEDS_INPUT"
   | "BUDGET_EXCEEDED"
   | "FAILED";
 

@@ -38,7 +38,35 @@ class Decision:
     refusal_code: Optional[str] = None
     revised_plan: Optional[list[dict[str, Any]]] = None
     plan: Optional[list[dict[str, Any]]] = None
+    clarify: bool = False
     llm_calls: int = 0
+
+
+_QUESTION_STARTS = (
+    "which", "what", "when", "where", "who", "whom", "whose", "why", "how",
+    "do ", "does ", "did ", "can ", "could ", "would ", "should ", "is ",
+    "are ", "was ", "were ", "will ", "please specify", "please confirm",
+    "please tell", "could you", "can you", "would you",
+    "هل", "ما ", "ماذا", "أي", "متى", "كيف", "لماذا", "أين", "من ",
+)
+
+
+def looks_like_question(text: str) -> bool:
+    """True only for genuinely interrogative text.
+
+    ``NEEDS_INPUT`` is a clarification, not a refusal. A planner answer with no
+    evidence is only a clarification when it actually asks the caller for the
+    missing scope; a bare factual claim ("the number is 41") must stay a
+    refusal so the no-invented-facts guardrail is not weakened.
+    """
+    clean = str(text or "").strip()
+    if not clean:
+        return False
+    # Strip trailing quotes/brackets so ``"Which week?"`` still counts.
+    if clean.rstrip("\"')]").endswith("?"):
+        return True
+    lowered = clean.lower()
+    return any(lowered.startswith(prefix) for prefix in _QUESTION_STARTS)
 
 
 def _grade_scope(goal: str) -> list[int]:
@@ -578,7 +606,9 @@ class LLMPlanner:
             "analysis, 'what should we do', or leadership goal must decompose into "
             "3-8 read steps across the relevant services (roster, risk, attendance, "
             "clinic, staffing, policy, ROI). Do not stop at the first read when the "
-            "goal asks for a cross-domain view."
+            "goal asks for a cross-domain view. If the goal is genuinely ambiguous "
+            "(missing grade, date, week, student or scope), do not guess: return "
+            "done=true, plan=[], and one concise clarifying question in answer."
         )
 
     @staticmethod
@@ -626,6 +656,15 @@ class LLMPlanner:
             )
         except Exception as exc:
             raise PlannerTimeout(str(exc)) from exc
+        if raw.get("done") and str(raw.get("answer") or "").strip():
+            answer = str(raw.get("answer")).strip()[:1000]
+            return Decision(
+                done=True,
+                answer=answer,
+                thought=str(raw.get("thought") or "")[:500],
+                clarify=bool(raw.get("needs_input")) or looks_like_question(answer),
+                llm_calls=1,
+            )
         plan = raw.get("plan")
         if not isinstance(plan, list) or not plan:
             fallback.llm_calls = 1

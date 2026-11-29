@@ -3508,3 +3508,24 @@ h3 {
 .kv dt {
   color: var(--muted);
 }
+
+/* Alan Brain v2.1 — a clarifying question is a helpful state, not a refusal. */
+.alan-clarify {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+}
+
+.alan-clarify strong {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.alan-clarify span {
+  color: var(--ink);
+}
