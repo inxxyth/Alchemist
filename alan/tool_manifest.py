@@ -57,7 +57,7 @@ EVIDENCE_KEYS: frozenset[str] = frozenset({
     "template_id", "template_version", "spec_hash", "sha256", "bytes",
     "artifact_id", "message_id", "timestamp", "pii_safe_summary",
     "session_id", "provider", "transcript_ref",
-    "scope", "key", "action_id", "plan_version",
+    "scope", "key", "action_id", "plan_version", "student_id",
 })
 
 READ_EVIDENCE: tuple[str, ...] = ("source", "as_of", "query_hash", "row_count")
@@ -168,7 +168,9 @@ TOOLS: tuple[ToolContract, ...] = (
     # --- curriculum --------------------------------------------------------
     _read("rubric.evaluate", "curriculum", "Evaluate deterministic rubric answers.", "curriculum", implemented=True),
     _read("curriculum.harmonize", "curriculum", "Align a lesson to the school framework.", "curriculum"),
-    _read("lesson.plan", "curriculum", "Structured lesson plan from evidence.", "curriculum"),
+    _read("lesson.plan", "curriculum", "Structured lesson plan from evidence.",
+          "curriculum", implemented=True,
+          evidence=("template_id", "spec_hash", "as_of", "row_count")),
     _read("rubric.generate", "curriculum", "Rubric draft from standards.", "curriculum"),
 
     # --- substitutes -------------------------------------------------------
@@ -324,6 +326,19 @@ TOOLS: tuple[ToolContract, ...] = (
     # --- dashboard ---------------------------------------------------------
     _read("overview.summary", "dashboard", "Work today, needs you, files, hours.", "chat"),
     _read("overview.infographics", "dashboard", "Series for the overview charts.", "chat"),
+    _propose("comms.parent_plan", "comms",
+             "Stage parent notifications for real risk cases; sends nothing.",
+             "compliance", implemented=True,
+             stage_action="SEND_PARENT_NOTIFICATION",
+             evidence=("source", "as_of", "action_id", "student_id")),
+    _read("comms.teams", "comms",
+          "Teams channels, a scrubbed draft or a meeting brief; sends nothing.",
+          "compliance", implemented=True,
+          evidence=("source", "as_of", "row_count", "run_id")),
+    _read("comms.whatsapp", "comms",
+          "Draft or summarize WhatsApp attendance messages; writes nothing.",
+          "compliance", implemented=True,
+          evidence=("source", "as_of", "row_count", "student_id")),
     _read("overview.brief", "dashboard", "The latest morning brief.", "chat",
           implemented=True,
           evidence=("source", "as_of", "row_count", "run_id")),

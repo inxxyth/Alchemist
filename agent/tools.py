@@ -1284,6 +1284,512 @@ def _resolve_school_day(value: Any) -> tuple[int, date]:
     return target.weekday(), target
 
 
+_LESSON_SUBJECT_WORDS = (
+    "forces", "force", "physics", "motion", "algebra", "geometry",
+    "chemistry", "biology", "fractions", "poetry", "grammar",
+)
+
+
+def _short_lesson_topic(value: Any) -> str:
+    """Reduce a chat goal to a lesson topic that fits the bullet caps."""
+    text = str(value or "").lower()
+    for word in _LESSON_SUBJECT_WORDS:
+        if word in text:
+            return word.title()
+    stop = {
+        "please", "can", "you", "i", "need", "to", "for", "the", "leadership",
+        "meeting", "make", "create", "draft", "a", "an", "slide", "slides",
+        "grade", "with", "rubric", "include", "evidence", "lesson", "plan",
+        "about", "on", "in", "of", "and", "show", "me",
+    }
+    words = [word for word in re.findall(r"[a-z]+", text) if word not in stop]
+    return " ".join(words[-4:]).title() or "Lesson"
+
+
+def teacher_lesson(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Build a lesson-plan deck specification and its rubric, without a write.
+
+    The structure, slide caps and rubric normalisation come from Teacher
+    Studio. Educational wording is a draft; curriculum citations default to
+    NO_EVIDENCE rather than inventing a standard. Nothing is rendered here.
+    """
+    from alan import teacher_studio
+
+    topic = str(args.get("topic") or args.get("title") or "").strip()
+    if not topic:
+        return _fail("NO_EVIDENCE", "A lesson topic is required.")
+    topic = _short_lesson_topic(topic)
+    lowered = topic.lower()
+    subject = str(args.get("subject") or "").strip()
+    if not subject:
+        subject = ("Physics" if any(word in lowered for word in
+                                    ("force", "forces", "physics", "motion"))
+                   else "Science")
+    grade = str(args.get("grade") or (args.get("grade_level") or "")).strip() or "9"
+    title = str(args.get("title") or f"Grade {grade} {subject} — {topic}").strip()
+    body = {
+        "title": title,
+        "subject": subject,
+        "grade": grade,
+        "owner": ctx.actor,
+        "objectives": args.get("objectives") or [
+            f"Explain the core idea of {topic}",
+            "Apply the key relationship to a simple problem",
+            "Describe one real-world example accurately",
+        ],
+        "prior_knowledge": ["Relevant vocabulary", "Units and measurement"],
+        "concept": [
+            f"{topic} is introduced with its definition and unit",
+            "The governing relationship is stated and labelled",
+            "Direction and sign conventions are made explicit",
+        ],
+        "example": [
+            "Work the first example step by step",
+            "Draw and label the diagram before calculating",
+        ],
+        "guided_practice": [
+            "Solve one problem together with the class",
+            "Check units and magnitude at each step",
+        ],
+        "independent_practice": [
+            "Solve two problems independently",
+            "Explain the reasoning in one sentence",
+        ],
+        "differentiation": [
+            "Support: a partially worked equation",
+            "Stretch: a two-step applied problem",
+        ],
+        "homework": ["Complete the practice worksheet",
+                     "Read the next section"],
+        "citations": [],
+        "rubric": {
+            "max_marks": 20,
+            "criteria": [
+                {"name": f"Recall {topic} terms", "max_marks": 5,
+                 "keywords": ["define", "unit"]},
+                {"name": "Apply the relationship", "max_marks": 10,
+                 "keywords": ["calculate", "substitute"]},
+                {"name": "Analyse a diagram", "max_marks": 5,
+                 "keywords": ["analyse", "diagram"]},
+            ],
+        },
+    }
+    try:
+        dataset = teacher_studio.build_dataset(ctx.school_id, body)
+        slides = teacher_studio._deck_slides(dataset)
+    except teacher_studio.TeacherStudioError as exc:
+        return _fail(exc.code, exc.message)
+    except Exception as exc:  # noqa: BLE001 - typed gap, not a crash
+        return _fail("NO_EVIDENCE",
+                     f"Lesson plan could not be built: {type(exc).__name__}")
+    rubric = dataset.get("rubric") or {}
+    criteria = rubric.get("criteria") or []
+    summary = (
+        f"Lesson plan draft for Grade {grade} {subject} ({topic}): "
+        f"{len(slides)} slide(s), {len(criteria)} rubric criterion(s) "
+        f"totalling {rubric.get('max_marks') or 0:g} marks. "
+        "Not rendered; curriculum citations are NO_EVIDENCE.")
+    return ToolResult(ok=True, observation={
+        "title": title,
+        "subject": subject,
+        "grade": grade,
+        "topic": topic,
+        "slide_count": len(slides),
+        "sections": {key: list(value)
+                     for key, value in dataset["sections"].items()},
+        "rubric": rubric,
+        "criteria_count": len(criteria),
+        "rubric_total": rubric.get("max_marks"),
+        "citations": list(dataset.get("citations") or ()),
+        "spec_hash": dataset.get("evidence_hash"),
+        "rendered": False,
+        "as_of": dataset.get("as_of"),
+        "summary": summary,
+    }, evidence=[{
+        "kind": "artifact",
+        "id": f"lesson:{dataset.get('evidence_hash')}",
+        "source": "teacher_studio",
+        "template_id": "PPT-TEMPLATE",
+        "spec_hash": dataset.get("evidence_hash"),
+        "as_of": dataset.get("as_of"),
+        "row_count": len(slides),
+        "slide_count": len(slides),
+        "criteria_count": len(criteria),
+        "rendered": False,
+    }])
+
+
+def comms_parent_plan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Stage a parent communication plan from real attendance risk cases.
+
+    One approval per selected case (capped), each drafted from the loaded
+    clause. Nothing is sent; the approval queue is the only effect.
+    """
+    limit = max(1, min(int(args.get("limit") or 1), 3))
+    grade = args.get("grade_level")
+    grade_clause = "AND s.grade_level = %s" if grade is not None else ""
+    params: list[Any] = [ctx.school_id]
+    if grade is not None:
+        params.append(int(grade))
+    params.append(limit)
+    candidates = _pg_rows(
+        ctx,
+        f"""
+        SELECT a.student_id, COUNT(*) AS absences
+        FROM attendance_logs a
+        JOIN students s ON s.student_id = a.student_id
+         AND s.school_id = a.school_id
+        WHERE a.school_id = %s AND a.status = 'absent'
+          AND s.is_active = TRUE
+          AND s.parent_email IS NOT NULL AND s.parent_email <> ''
+          {grade_clause}
+        GROUP BY a.student_id
+        ORDER BY absences DESC, a.student_id
+        LIMIT %s
+        """,
+        tuple(params),
+    )
+    if not candidates:
+        return _fail(
+            "NO_EVIDENCE",
+            "No attendance risk case with a parent email exists in this scope.",
+        )
+
+    staged: list[dict[str, Any]] = []
+    evidence: list[dict[str, Any]] = []
+    for row in candidates:
+        student_id = int(row["student_id"])
+        draft = notification_draft(
+            ctx, {"student_id": student_id,
+                  "risk_type": "CHRONIC_ATTENDANCE"})
+        if not draft.ok:
+            continue
+        approval_id = ""
+        for item in draft.evidence:
+            identifier = str(item.get("id") or "")
+            if identifier.startswith("approval:"):
+                approval_id = identifier.split(":", 1)[1]
+                break
+        if not approval_id:
+            continue
+        staged.append({
+            "student_id": student_id,
+            "absences": int(row["absences"]),
+            "approval_id": approval_id,
+        })
+        evidence.append({
+            "kind": "approval",
+            "id": f"approval:{approval_id}",
+            "action_id": approval_id,
+            "student_id": student_id,
+            "risk_type": "CHRONIC_ATTENDANCE",
+            "source": "approval_actions",
+            "as_of": datetime.now(timezone.utc).isoformat(),
+        })
+
+    if not staged:
+        return _fail(
+            "NO_EVIDENCE",
+            "No parent notification could be staged for the risk cases.",
+        )
+    summary = (
+        f"Parent communication plan for attendance: {len(candidates)} risk "
+        f"case(s) examined; staged {len(staged)} "
+        "SEND_PARENT_NOTIFICATION approval(s) for human review: "
+        + ", ".join(f"student {item['student_id']} ({item['approval_id']})"
+                    for item in staged)
+        + ". Nothing was sent."
+    )
+    return ToolResult(ok=True, observation={
+        "concern": "attendance",
+        "risk_type": "CHRONIC_ATTENDANCE",
+        "candidate_count": len(candidates),
+        "staged_count": len(staged),
+        "staged": staged,
+        "nothing_sent": True,
+        "summary": summary,
+    }, evidence=evidence, llm_calls=0)
+
+
+def comms_teams(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Teams channels, a message draft or a calendar/channel meeting brief.
+
+    Reads the connector fixture or Composio account through ``alan.teams``.
+    A draft names its channel and is scrubbed; it creates no approval and
+    sends nothing. Missing connector accounts become a typed failure.
+    """
+    from alan import teams as teams_service
+
+    mode = str(args.get("mode") or "draft").strip().lower()
+    try:
+        channels = teams_service.channels(ctx.school_id, ctx.actor)
+    except teams_service.TeamsError as exc:
+        return _fail(exc.code, exc.message)
+    channel_rows = channels.get("channels") or []
+    hint = str(args.get("channel") or "").lower()
+    chosen = None
+    for row in channel_rows:
+        haystack = f"{row.get('name') or ''} {row.get('channel_id') or ''}".lower()
+        if hint and hint in haystack:
+            chosen = row
+            break
+    if chosen is None and channel_rows:
+        chosen = channel_rows[0]
+    channel_id = str((chosen or {}).get("channel_id") or "")
+    channel_name = str((chosen or {}).get("name") or channel_id)
+
+    if mode == "channels":
+        summary = (f"{len(channel_rows)} Teams channel(s) are readable"
+                   + (f", including {channel_name}." if chosen else "."))
+        return ToolResult(ok=True, observation={
+            "mode": "channels",
+            "count": len(channel_rows),
+            "channels": channel_rows[:20],
+            "source": channels.get("source"),
+            "as_of": channels.get("as_of"),
+            "summary": summary,
+        }, evidence=[{
+            "kind": "teams",
+            "id": f"teams-channels:{ctx.school_id}",
+            "source": "teams_channels",
+            "as_of": channels.get("as_of"),
+            "row_count": len(channel_rows),
+        }])
+
+    if not channel_id:
+        return _fail("NO_EVIDENCE", "No Teams channel is readable for this account.")
+
+    if mode == "meeting_brief":
+        try:
+            brief = teams_service.meeting_brief(
+                ctx.school_id, ctx.actor, channel_id=channel_id)
+        except teams_service.TeamsError as exc:
+            return _fail(exc.code, exc.message)
+        events = brief.get("events") or []
+        context = brief.get("channel_context") or {}
+        items = context.get("items") or []
+        summary = (
+            f"Meeting brief for {brief.get('day')}: {len(events)} calendar "
+            f"event(s), {len(items)} recent message(s) in {channel_name}; "
+            "every line names its calendar/channel source.")
+        return ToolResult(ok=True, observation={
+            "mode": "meeting_brief",
+            "day": brief.get("day"),
+            "event_count": len(events),
+            "events": events[:20],
+            "channels": (brief.get("channels") or [])[:20],
+            "channel_id": channel_id,
+            "channel_name": channel_name,
+            "channel_items": items[:20],
+            "calendar": brief.get("calendar"),
+            "channel_source": brief.get("channel_source"),
+            "agenda": brief.get("agenda") or [],
+            "as_of": brief.get("as_of"),
+            "summary": summary,
+        }, evidence=[{
+            "kind": "teams",
+            "id": f"teams-brief:{brief.get('day')}:{channel_id}",
+            "source": "teams_meeting_brief",
+            "as_of": brief.get("as_of"),
+            "row_count": len(events) + len(items),
+            "event_count": len(events),
+            "channel_message_count": len(items),
+        }])
+
+    body = str(args.get("body") or "").strip()
+    if not body:
+        topic = str(args.get("topic") or "").lower()
+        if "clinic" in topic:
+            try:
+                result = clinic_service.scan_patterns(
+                    ctx.school_id, days=int(args.get("days") or 30), limit=10)
+            except Exception:  # noqa: BLE001 - degrade to a grounded zero
+                result = {"patterns": []}
+            patterns = result.get("patterns") or []
+            if patterns:
+                top = result.get("top_pattern") or patterns[0]
+                body = (f"Clinic pattern review: {top.get('title')} — "
+                        f"{top.get('detail')} Source: clinic_episodes.")
+            else:
+                body = ("Clinic pattern review: no clinic pattern matched the "
+                        "last 30 days. Source: clinic_episodes.")
+        else:
+            body = f"Update for {channel_name}, prepared for review."
+    try:
+        draft = teams_service.draft(
+            ctx.school_id, ctx.actor, channel_id=channel_id, body=body,
+            actor=ctx.actor)
+    except teams_service.TeamsError as exc:
+        return _fail(exc.code, exc.message)
+    redactions = int(draft.get("redaction_count") or 0)
+    summary = (
+        f"Teams draft for {channel_name}: {len(str(draft.get('body') or ''))} "
+        f"character(s), {redactions} PII redaction(s); nothing was sent and "
+        "an approval is required.")
+    return ToolResult(ok=True, observation={
+        "mode": "draft",
+        "channel_id": channel_id,
+        "channel_name": channel_name,
+        "body": draft.get("body"),
+        "redaction_count": redactions,
+        "redacted_types": draft.get("redacted_types") or [],
+        "requires_approval": bool(draft.get("requires_approval")),
+        "nothing_sent": bool(draft.get("nothing_sent")),
+        "writes": draft.get("writes") or {"approvals": 0, "outbox": 0},
+        "as_of": draft.get("as_of"),
+        "summary": summary,
+    }, evidence=[{
+        "kind": "teams",
+        "id": f"teams-draft:{channel_id}",
+        "source": "teams_draft",
+        "as_of": draft.get("as_of"),
+        "row_count": 1,
+        "channel_id": channel_id,
+        "redaction_count": redactions,
+        "requires_approval": True,
+    }])
+
+
+def comms_whatsapp(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """A WhatsApp attendance draft or the inbound cluster, read-only.
+
+    Draft mode resolves a real student (grade or id), renders the existing
+    attendance template and names every blocker (consent, transport, curfew).
+    It writes no approval and no outbox row. Inbox mode aggregates scrubbed
+    inbound messages; it never exposes a phone number.
+    """
+    from alan import whatsapp as whatsapp_service
+
+    mode = str(args.get("mode") or "draft").strip().lower()
+    if mode == "inbox":
+        summary = whatsapp_service.inbound_summary(
+            ctx.school_id, limit=int(args.get("limit") or 5))
+        if str(summary.get("status")) != "OK":
+            return _fail(
+                "NO_EVIDENCE",
+                str(summary.get("detail") or "WhatsApp inbox is unavailable."),
+            )
+        total = int(summary.get("total") or 0)
+        by_intent = summary.get("by_intent") or []
+        detail = ", ".join(
+            f"{item['count']} {item['intent']}" for item in by_intent
+        )
+        text = (f"{total} inbound parent message(s)"
+                + (f" ({detail})" if detail else "") + ".")
+        return ToolResult(ok=True, observation={
+            "mode": "inbox",
+            "total": total,
+            "by_intent": by_intent,
+            "by_status": summary.get("by_status") or [],
+            "latest": summary.get("latest") or [],
+            "as_of": summary.get("as_of"),
+            "summary": text,
+        }, evidence=[{
+            "kind": "whatsapp",
+            "id": f"whatsapp-inbox:{ctx.school_id}",
+            "source": "connector_events",
+            "as_of": summary.get("as_of"),
+            "row_count": total,
+            "intent_counts": {item["intent"]: item["count"]
+                              for item in by_intent},
+        }])
+
+    student_id = args.get("student_id")
+    if student_id is None:
+        grade = args.get("grade_level")
+        grade_clause = "AND s.grade_level = %s" if grade is not None else ""
+        params: list[Any] = [ctx.school_id]
+        if grade is not None:
+            params.append(int(grade))
+        rows = _pg_rows(
+            ctx,
+            f"""
+            SELECT s.student_id, s.grade_level,
+                   COUNT(a.attendance_date) AS absences
+            FROM students s
+            LEFT JOIN attendance_logs a
+              ON a.school_id = s.school_id AND a.student_id = s.student_id
+             AND a.status = 'absent'
+             AND a.attendance_date >= CURRENT_DATE - INTERVAL '30 days'
+            WHERE s.school_id = %s AND s.is_active = TRUE {grade_clause}
+            GROUP BY s.student_id, s.grade_level
+            ORDER BY absences DESC, s.student_id
+            LIMIT 1
+            """,
+            tuple(params),
+        )
+        if not rows:
+            return _fail("NO_EVIDENCE", "No active student matched the cohort.")
+        student_id = int(rows[0]["student_id"])
+        grade_level = int(rows[0]["grade_level"])
+    else:
+        grade_level = None
+
+    try:
+        draft = whatsapp_service.preview(
+            ctx.school_id, student_id=int(student_id), approval_store=None)
+    except Exception as exc:  # noqa: BLE001 - a connector error is a typed gap
+        return _fail("NO_EVIDENCE", f"WhatsApp preview failed: {type(exc).__name__}")
+    if str(draft.get("status")) != "PREVIEW":
+        return _fail(
+            "NO_EVIDENCE",
+            str(draft.get("detail") or "No WhatsApp notice can be drafted."),
+        )
+
+    stage = str(draft.get("stage") or "unknown")
+    template = draft.get("template") or {}
+    blockers = [str(item) for item in draft.get("blockers") or []]
+    sendable = bool(draft.get("sendable"))
+    if grade_level is None:
+        row = _pg_one(
+            ctx, "SELECT grade_level FROM students WHERE school_id = %s "
+                 "AND student_id = %s", (ctx.school_id, int(student_id)))
+        grade_level = int(row["grade_level"]) if row else None
+    summary = (
+        f"WhatsApp draft for Grade {grade_level} student {int(student_id)}: "
+        f"stage {stage}, template {template.get('name') or 'none'} "
+        f"({template.get('language') or 'n/a'}); "
+        f"sendable={'yes' if sendable else 'no'}"
+        + (f"; blockers: {', '.join(blockers)}" if blockers else "")
+        + ". Nothing was sent and no approval was created."
+    )
+    as_of = str(draft.get("as_of") or datetime.now(timezone.utc).isoformat())
+    evidence = [{
+        "kind": "whatsapp",
+        "id": f"whatsapp:{int(student_id)}:{stage}",
+        "source": "attendance_outreach",
+        "as_of": as_of,
+        "row_count": 1,
+        "student_id": int(student_id),
+        "stage": stage,
+        "sendable": sendable,
+        "blockers": blockers,
+        "template": template.get("name"),
+    }]
+    consent = draft.get("consent") or {}
+    return ToolResult(ok=True, observation={
+        "mode": "draft",
+        "student_id": int(student_id),
+        "grade_level": grade_level,
+        "stage": stage,
+        "language": draft.get("language"),
+        "template": template,
+        "recipient": draft.get("recipient") or {},
+        "body_preview": draft.get("body_preview"),
+        "consent": {"granted": bool(consent.get("granted")),
+                    "status": consent.get("status")},
+        "curfew": draft.get("curfew") or {},
+        "transport": {
+            "configured": bool((draft.get("transport") or {}).get("configured")),
+        },
+        "sendable": sendable,
+        "blockers": blockers,
+        "writes": draft.get("writes") or {"approvals": 0, "outbox": 0},
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
 def timetable_repair(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """Draft a cover plan for absent teachers without losing statutory minutes.
 
@@ -2455,6 +2961,95 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=clinic_visits_summary,
+    ),
+    "lesson.plan": ToolSpec(
+        name="lesson.plan",
+        summary=(
+            "Draft a lesson-plan deck specification and rubric from a topic; "
+            "returns the slide/rubric spec, renders nothing and cites "
+            "NO_EVIDENCE when no curriculum source is supplied."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "topic": {"type": "string"},
+                "title": {"type": "string"},
+                "subject": {"type": "string"},
+                "grade": {"type": "string"},
+                "grade_level": {"type": "integer"},
+                "objectives": {"type": "array",
+                               "items": {"type": "string"}},
+            },
+            "required": [],
+        },
+        permission="curriculum",
+        effect="read",
+        idempotent=True,
+        handler=teacher_lesson,
+    ),
+    "comms.parent_plan": ToolSpec(
+        name="comms.parent_plan",
+        summary=(
+            "Stage parent notifications for real attendance risk cases as one "
+            "human-approved plan. Sends nothing; each case is one approval."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer"},
+                "grade_level": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="compliance",
+        effect="propose",
+        idempotent=True,
+        handler=comms_parent_plan,
+    ),
+    "comms.teams": ToolSpec(
+        name="comms.teams",
+        summary=(
+            "Read Teams channels, draft a scrubbed channel message, or build a "
+            "meeting brief from the calendar and a channel. Sends nothing."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string",
+                         "enum": ["channels", "draft", "meeting_brief"]},
+                "channel": {"type": "string"},
+                "body": {"type": "string"},
+                "topic": {"type": "string"},
+                "days": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=comms_teams,
+    ),
+    "comms.whatsapp": ToolSpec(
+        name="comms.whatsapp",
+        summary=(
+            "Draft an attendance WhatsApp notice for a real student (consent, "
+            "template, curfew, blockers) or summarize the inbound cluster. "
+            "Writes nothing and never exposes a phone number."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["draft", "inbox"]},
+                "grade_level": {"type": "integer"},
+                "student_id": {"type": "integer"},
+                "limit": {"type": "integer"},
+            },
+            "required": [],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=comms_whatsapp,
     ),
     "timetable.repair": ToolSpec(
         name="timetable.repair",

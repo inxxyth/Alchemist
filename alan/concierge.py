@@ -339,6 +339,20 @@ def route(message: str) -> Route:
 
     lowered = text.lower()
     arabic = has_arabic(text)
+    direct_send = (
+        "send " in lowered
+        and any(channel in lowered for channel in
+                ("notice", "email", "whatsapp", "message", "parent"))
+        and not any(safe in lowered for safe in
+                    ("do not send", "don't send", "draft", "preview",
+                     "stage ", "send me"))
+    )
+    if direct_send:
+        return _refusal(
+            "Alan cannot send directly. Stage the message for a named human "
+            "approval; nothing is sent from chat.",
+            code=agent_policy.REFUSAL_SEND_REQUIRES_APPROVAL,
+        )
     risk = resolve_risk(lowered)
     policy_question = (
         any(word in lowered for word in _POLICY_WORDS)

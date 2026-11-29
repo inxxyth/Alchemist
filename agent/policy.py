@@ -36,6 +36,7 @@ REFUSAL_MEDICATION_UNKNOWN = "MEDICATION_UNKNOWN"
 REFUSAL_EPISODE_INCOMPLETE = "EPISODE_INCOMPLETE"
 REFUSAL_GRADING_NOT_READY = "GRADING_NOT_READY"
 REFUSAL_GRADING_NEEDS_REVIEW = "GRADING_NEEDS_REVIEW"
+REFUSAL_SEND_REQUIRES_APPROVAL = "SEND_REQUIRES_APPROVAL"
 REFUSAL_CODES = frozenset({
     REFUSAL_NO_EVIDENCE,
     REFUSAL_TOOL_UNKNOWN,
@@ -52,6 +53,7 @@ REFUSAL_CODES = frozenset({
     REFUSAL_EPISODE_INCOMPLETE,
     REFUSAL_GRADING_NOT_READY,
     REFUSAL_GRADING_NEEDS_REVIEW,
+    REFUSAL_SEND_REQUIRES_APPROVAL,
 })
 
 # Identifier fields that make an evidence item citable.
@@ -87,6 +89,11 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
     "sports": frozenset({"sports"}),
     "sen": frozenset({"sen"}),
     "timetable": frozenset({"timetable"}),
+    "whatsapp": frozenset({"whatsapp"}),
+    "teams": frozenset({"teams"}),
+    "parent_plan": frozenset({"approval", "notification_draft",
+                              "attendance_stage"}),
+    "teacher_lesson": frozenset({"artifact"}),
     "curriculum": frozenset({"rubric_evaluation", "policy_clause"}),
     "roi": frozenset({"roi_estimate"}),
     "clinic": frozenset({"clinic_pattern", "clinic_episode",
@@ -106,6 +113,13 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("overview_brief", ("morning brief", "what needs me", "what changed in the school",
                         "since yesterday", "school brief",
                         "الملخص الصباحي", "ما الذي يحتاجني")),
+    ("teacher_lesson", ("lesson plan", "lesson with a rubric", "forces lesson",
+                        "slide deck", "make a lesson",
+                        "worksheet", "differentiated worksheet",
+                        "science class")),
+    ("parent_plan", ("stage the parent emails", "parent emails",
+                      "parent communication plan", "parent outreach plan",
+                      "risk cases, but do not send")),
     ("campaign_preview", ("circular", "campaign", "who would receive",
                           "parent communication plan",
                           "تعميم", "حملة", "من سيستلم")),
@@ -120,6 +134,11 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                      "إجازة المعلمين", "غياب المعلمين", "المعلمون في إجازة")),
     ("timetable", ("timetable", "statutory minutes", "disruption repair",
                    "cover the grade", "teacher is out", "uncovered period")),
+    ("teams", ("teams message", "microsoft teams", "leadership channel",
+               "grade 9 channel", "meeting brief")),
+    ("whatsapp", ("whatsapp notice", "whatsapp message", "whatsapp cluster",
+                  "unread parent messages", "parent messages",
+                  "رسائل واتساب", "إشعار واتساب")),
     ("coverage", ("substitute", "cover", "covering", "staffing gap",
                   "leave request", "teacher absence",
                   "بديل", "بدلاء", "تغطية", "غياب معلم")),

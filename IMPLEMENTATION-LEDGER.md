@@ -1771,3 +1771,43 @@ WhatsApp/Teams/parent-plan comms, teacher studio and the full re-run.
 
 **Verification:** `make test` **685 pytest + 14/14 live**; `git diff --check`
 clean.
+
+### ALAN-1 — Alan Brain v2.1 Phase 1: comms, teacher and the full gate (2026-11-29)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN1.41 | WhatsApp draft and inbound cluster | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/tool_manifest.py` | comms WhatsApp **20/20** | Resolves a real Grade/student attendance case, renders the existing template, names consent/transport/curfew blockers and writes nothing. Inbox mode aggregates scrubbed inbound messages; no phone number reaches the trace. |
+| BRAIN1.42 | Teams channels, draft and meeting brief | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/tool_manifest.py` | comms Teams **20/20** | Reads the fixture/Composio channel list, drafts a scrubbed channel message, or builds a calendar+channel meeting brief. Drafts stage nothing and say so. |
+| BRAIN1.43 | Parent communication plan | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/tool_manifest.py` | comms parent plan **20/20** | Stages one `SEND_PARENT_NOTIFICATION` approval per selected attendance risk case (capped at three), each drafted from the loaded clause. No outbox row and no send. |
+| BRAIN1.44 | Direct sends are refused before the model | DONE | `alan/concierge.py`, `alan/chat_service.py`, `agent/policy.py` | curfew edge **1/1**; chat test | “Send the routine notice …” returns `SEND_REQUIRES_APPROVAL`. A router safety refusal is honoured before the LLM and still persists its assistant message. |
+| BRAIN1.45 | Lesson plan deck spec and rubric | DONE | `agent/tools.py`, `agent/policy.py`, `agent/planner.py`, `alan/tool_manifest.py` | teacher **20/20** | Uses Teacher Studio’s structure, slide caps and rubric normaliser. Returns the deck spec and rubric, renders no file, and marks missing curriculum citations `NO_EVIDENCE`. |
+| BRAIN1.46 | Proposal evidence on `AWAITING_HUMAN` | DONE | `alan/evidence.py`, `test_alan_evidence.py` | evidence tests green; parent plan pills | PROPOSE steps are citable; an awaiting run shows the approval pill instead of the stale “approvals disabled on Day 2” refusal. |
+| BRAIN1.47 | Benchmark pacing and selection | DONE | `scripts/alan_agent_benchmark.py` | full run 412/412 | `--offset` selects a slice; 429s back off over the 60-second window instead of becoming ERROR rows. |
+
+**Full benchmark (Beam Free, `evidence/alan/brain-v2.1-phase1.json`):**
+
+| Category | Passed |
+|---|---|
+| clinic | 63/63 |
+| comms | 81/81 |
+| grading | 41/41 |
+| attendance | 41/41 |
+| policy | 22/22 |
+| staffing | 21/21 |
+| roster | 21/21 |
+| brief | 20/20 |
+| graph | 20/20 |
+| timetable | 20/20 |
+| sports | 20/20 |
+| SEN | 20/20 |
+| teacher | 20/20 |
+| security | 2/2 |
+
+**412/412 passed (100%)**, **0 answerable refusals** (baseline: 73/412,
+17.7%; 65.4% answerable refusal rate). The registered benchmark scores a
+grounded read or draft with evidence; artifact rendering and approval execution
+remain separate approved flows, and no chat path writes.
+
+**Verification:** `make test` **691 pytest + 14/14 live**; web **256 tests**;
+`tsc --noEmit` and `npm run build` green (164.47 kB gzip); `git diff --check`
+clean.

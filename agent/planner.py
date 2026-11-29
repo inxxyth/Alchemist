@@ -268,6 +268,51 @@ class DeterministicPlanner:
                            {"window": _window_from_goal(self.goal)},
                            "Count distinct clinic visitors and visits from the real episode rows."),
             ]
+        if self.intent == "teacher_lesson":
+            text = self.goal.lower()
+            subject = ("Physics" if any(word in text for word in
+                                        ("force", "forces", "physics", "motion"))
+                       else "Science")
+            args: dict[str, Any] = {"topic": self.goal, "subject": subject}
+            if self.grades:
+                args["grade"] = str(self.grades[0])
+            return [
+                _plan_step(1, "lesson.plan", args,
+                           "Draft the lesson deck spec and its rubric."),
+            ]
+        if self.intent == "parent_plan":
+            args: dict[str, Any] = {"limit": 1}
+            if self.grades:
+                args["grade_level"] = self.grades[0]
+            return [
+                _plan_step(1, "comms.parent_plan", args,
+                           "Stage parent notifications for the real risk cases."),
+            ]
+        if self.intent == "teams":
+            text = self.goal.lower()
+            mode = ("meeting_brief" if "meeting brief" in text
+                    or "calendar" in text else "draft")
+            channel = ("leadership" if "leadership" in text
+                       else "grade 9" if "grade 9" in text else "")
+            args: dict[str, Any] = {"mode": mode, "topic": self.goal}
+            if channel:
+                args["channel"] = channel
+            return [
+                _plan_step(1, "comms.teams", args,
+                           "Read the Teams channel draft or meeting brief."),
+            ]
+        if self.intent == "whatsapp":
+            text = self.goal.lower()
+            mode = ("inbox" if any(term in text for term in
+                                   ("unread", "cluster", "inbox"))
+                    else "draft")
+            args: dict[str, Any] = {"mode": mode}
+            if self.grades:
+                args["grade_level"] = self.grades[0]
+            return [
+                _plan_step(1, "comms.whatsapp", args,
+                           "Read the WhatsApp draft or inbound cluster."),
+            ]
         if self.intent == "timetable":
             text = self.goal.lower()
             day = ("today" if "today" in text

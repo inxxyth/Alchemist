@@ -200,7 +200,11 @@ def pills_for_run(run: Mapping[str, Any], school_id: str | None) -> list[dict[st
     pills: list[dict[str, Any]] = []
     seen: set[tuple[Any, ...]] = set()
     for step in run.get("steps") or []:
-        if step.get("phase") != "ACT" or step.get("status") != "EXECUTED":
+        phase = str(step.get("phase") or "")
+        status = str(step.get("status") or "")
+        citable = ((phase == "ACT" and status == "EXECUTED")
+                   or (phase == "PROPOSE" and status == "PROPOSED"))
+        if not citable:
             continue
         qhash = str(step.get("args_digest") or query_hash(
             str(step.get("tool") or ""), step.get("args") or {}))
@@ -298,12 +302,23 @@ def evidence_for_run(run: Mapping[str, Any],
         )]
 
     if status == "AWAITING_HUMAN":
-        return [refusal_pill(
-            PROPOSE_DISABLED,
-            "Alan prepared a proposal, but approvals are disabled on Day 2. "
-            "Nothing was staged.",
-            school_id, as_of,
-        )]
+        pills = pills_for_run(run, school_id)
+        if pills:
+            return pills
+        outcome = run.get("outcome") or {}
+        approval_id = str(outcome.get("approval_id") or "")
+        pill = {
+            "kind": "approval",
+            "code": "AWAITING_APPROVAL",
+            "action_id": approval_id,
+            "reason": ("A named human must approve this proposal; nothing was "
+                       "sent."),
+            "as_of": as_of,
+        }
+        version = pack_version(school_id)
+        if version:
+            pill["policy_pack_version"] = version
+        return [pill]
 
     code = str(run.get("refusal_code") or status or "RUN_FAILED")
     reason = str(run.get("refusal_reason") or

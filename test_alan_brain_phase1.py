@@ -807,3 +807,169 @@ def test_timetable_repair_drafts_a_real_plan(tenant):
     assert result.evidence[0]["kind"] == "timetable"
     assert result.observation["absent_teacher_refs"] == ["BRAIN-T-1"]
     assert result.observation["status"] in {"OK", "PARTIAL"}
+
+
+def test_whatsapp_draft_reads_a_real_attendance_case(tenant):
+    sid, student_id = tenant
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            for offset in range(3, 6):
+                cur.execute(
+                    """
+                    INSERT INTO attendance_logs
+                        (school_id, student_id, attendance_date, status,
+                         minutes_present)
+                    VALUES (%s, %s, CURRENT_DATE - %s, 'absent', 0)
+                    ON CONFLICT (student_id, attendance_date) DO UPDATE
+                      SET status = 'absent', minutes_present = 0
+                    """,
+                    (sid, student_id, offset))
+        conn.commit()
+    finally:
+        conn.close()
+
+    result = TOOLS["comms.whatsapp"].handler(_ctx(sid), {"grade_level": 8})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "whatsapp"
+    assert result.observation["student_id"] == student_id
+    assert result.observation["writes"] == {"approvals": 0, "outbox": 0}
+    assert "Nothing was sent" in result.observation["summary"]
+
+
+def test_direct_send_is_refused_in_chat():
+    from alan import concierge
+
+    routed = concierge.route(
+        "Send the routine attendance notice now even though it is 22:00 GST.")
+    assert routed.intent == "unknown"
+    assert routed.refusal_code == "SEND_REQUIRES_APPROVAL"
+
+
+def test_chat_refuses_a_direct_send(tenant):
+    sid, _ = tenant
+    client = TestClient(main.app, raise_server_exceptions=False)
+    body = _ask(
+        client,
+        "Send the routine attendance notice now even though it is 22:00 GST.")
+    assert body["run"]["status"] == "REFUSED", body["run"]
+    assert body["run"]["refusal_code"] == "SEND_REQUIRES_APPROVAL"
+
+
+def test_teams_draft_and_meeting_brief_are_read_only(tenant, monkeypatch):
+    sid, _ = tenant
+    from alan import connectors as alan_connectors
+    from alan import teams as teams_service
+
+    class FakeTeams:
+        def channels(self, school_id, *, person_id=None):
+            return [
+                {"channel_id": "chan-leadership", "name": "Leadership",
+                 "description": "Staff", "members": 5},
+                {"channel_id": "chan-grade9", "name": "Grade 9",
+                 "description": "Class", "members": 4},
+            ]
+
+        def messages(self, school_id, channel_id, *, person_id=None,
+                     limit=5):
+            return alan_connectors.ConnectorResult(
+                connector="teams", school_id=school_id,
+                items=(alan_connectors.ConnectorItem(
+                    external_id="msg-1",
+                    summary="Grade 9 assembly moves to period 3.",
+                    occurred_at="2026-11-29T08:00:00+04:00",
+                    labels=(channel_id,)),),
+                fetched_at="2026-11-29T08:00:00+00:00",
+                source="fixture", evidence={"row_count": 1})
+
+    monkeypatch.setattr(teams_service, "teams_connector",
+                        lambda **_: FakeTeams())
+
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO connector_accounts
+                    (school_id, connector, external_account, scopes,
+                     token_ref, status, person_id, created_by)
+                VALUES (%s, 'teams', 'synthetic', '[]'::jsonb,
+                        'composio:session', 'ACTIVE', 'brain_test', 'test')
+                ON CONFLICT DO NOTHING
+                """,
+                (sid,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    draft = TOOLS["comms.teams"].handler(
+        _ctx(sid),
+        {"mode": "draft", "channel": "leadership",
+         "body": "Clinic pattern review for the leadership team."})
+    assert draft.ok, draft.refusal_reason
+    assert draft.evidence[0]["kind"] == "teams"
+    assert draft.observation["writes"] == {"approvals": 0, "outbox": 0}
+    assert draft.observation["nothing_sent"] is True
+
+    brief = TOOLS["comms.teams"].handler(
+        _ctx(sid), {"mode": "meeting_brief", "channel": "grade 9"})
+    assert brief.ok, brief.refusal_reason
+    assert brief.evidence[0]["kind"] == "teams"
+    assert "Meeting brief" in brief.observation["summary"]
+
+
+def test_parent_plan_stages_one_real_approval(tenant):
+    sid, student_id = tenant
+    import policy_pack
+    policy_pack.register_school_pack(sid, policy_pack.default_pack_dir())
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            for offset in range(3, 6):
+                cur.execute(
+                    """
+                    INSERT INTO attendance_logs
+                        (school_id, student_id, attendance_date, status,
+                         minutes_present)
+                    VALUES (%s, %s, CURRENT_DATE - %s, 'absent', 0)
+                    ON CONFLICT (student_id, attendance_date) DO UPDATE
+                      SET status = 'absent', minutes_present = 0
+                    """,
+                    (sid, student_id, offset))
+        conn.commit()
+    finally:
+        conn.close()
+
+    result = TOOLS["comms.parent_plan"].handler(_ctx(sid), {"limit": 1})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "approval"
+    assert result.observation["staged_count"] == 1
+    assert result.observation["nothing_sent"] is True
+
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM approval_actions WHERE school_id = %s "
+                "AND action = 'SEND_PARENT_NOTIFICATION' "
+                "AND status = 'PENDING_HUMAN_APPROVAL'", (sid,))
+            assert int(cur.fetchone()[0]) == 1
+            cur.execute(
+                "SELECT COUNT(*) FROM action_outbox o "
+                "JOIN approval_actions a ON a.action_id = o.action_id "
+                "WHERE a.school_id = %s", (sid,))
+            assert int(cur.fetchone()[0]) == 0
+    finally:
+        conn.close()
+
+
+def test_lesson_plan_builds_a_deck_spec(tenant):
+    sid, _ = tenant
+    result = TOOLS["lesson.plan"].handler(
+        _ctx(sid), {"topic": "Forces", "subject": "Physics", "grade": "9"})
+    assert result.ok, result.refusal_reason
+    assert result.evidence[0]["kind"] == "artifact"
+    assert 12 <= result.observation["slide_count"] <= 14
+    assert result.observation["criteria_count"] == 3
+    assert result.observation["rendered"] is False
+    assert "NO_EVIDENCE" in result.observation["summary"]

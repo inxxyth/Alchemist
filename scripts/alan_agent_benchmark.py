@@ -482,7 +482,7 @@ def evaluate(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _ask_with_retry(adapter: Any, goal: str,
-                    attempts: int = 3) -> dict[str, Any]:
+                    attempts: int = 6) -> dict[str, Any]:
     last: Optional[Exception] = None
     for attempt in range(attempts):
         try:
@@ -492,7 +492,9 @@ def _ask_with_retry(adapter: Any, goal: str,
             text = str(exc)
             if "429" not in text and "Rate limit" not in text:
                 raise
-            time.sleep(2.0 + attempt * 2.0)
+            # The API rate window is 60 seconds; a burst of fast deterministic
+            # runs must back off, not turn into a benchmark ERROR row.
+            time.sleep(5.0 + attempt * 5.0)
     raise last or RuntimeError("benchmark request failed")
 
 
@@ -528,11 +530,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--api-key", default=DEFAULT_KEY)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--offset", type=int, default=0,
+                        help="skip this many selected scenarios")
     parser.add_argument("--category", action="append", default=None,
                         help="only these categories (repeatable)")
     parser.add_argument("--expected", action="append", default=None,
                         help="only these expected outcomes (repeatable)")
-    parser.add_argument("--delay", type=float, default=0.2,
+    parser.add_argument("--delay", type=float, default=0.5,
                         help="seconds between scenarios; keeps the rate gate calm")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     args = parser.parse_args(argv)
@@ -557,6 +561,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.expected:
         wanted = {str(item).lower() for item in args.expected}
         selected = tuple(s for s in selected if s.expected.lower() in wanted)
+    selected = tuple(selected[max(0, int(args.offset)):])
     adapter = HttpAdapter(args.base_url, args.api_key)
     payload = run(adapter, selected, limit=args.limit, delay=args.delay)
     out = Path(args.out)

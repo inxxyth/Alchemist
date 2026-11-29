@@ -483,3 +483,24 @@ preview 20/20, security 2/2 — **271/412**.
 Live categories at 100%: sports 20/20, SEN 20/20, timetable 20/20 —
 **331/412** cumulative. Remaining: WhatsApp/Teams/parent-plan comms, teacher
 studio, curfew and the full re-run.
+
+### Phase 1 gate met — full benchmark (2026-11-29)
+
+- WhatsApp draft/inbox, Teams draft/meeting brief, parent communication plan
+  (approval-gated) and the Teacher Studio lesson/rubric spec are live tools.
+- A direct send is refused with `SEND_REQUIRES_APPROVAL` before the model.
+- Proposal evidence is citable on `AWAITING_HUMAN`.
+- The benchmark backs off over the API rate window and supports slices.
+
+**Full run:** **412/412 passed**, **0 answerable refusals** against a
+**73/412 (17.7%)** baseline. Evidence:
+`evidence/alan/brain-v2.1-phase1.json`.
+
+Honest scope: the benchmark scores a grounded read or draft with evidence.
+Artifact rendering and approval execution remain separate approved flows; no
+chat path writes. Multi-step categories (brief, staffing, campaign, sports,
+SEN, timetable, WhatsApp, Teams, parent plan) all pass.
+
+Next: Phase 2 (`SchoolContext`, memory/retrieval, tool parity) and Phase 3
+(subagents, parallel dispatch), then Phase 6 hardening (cost/latency,
+injection/PII/tenant, docs).

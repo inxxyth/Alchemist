@@ -204,7 +204,8 @@ def test_every_terminal_status_has_an_evidence_shape() -> None:
     assert cancelled[0]["kind"] == "cancelled"
 
     waiting = evidence.evidence_for_run({"status": "AWAITING_HUMAN"}, "default")
-    assert waiting[0]["code"] == evidence.PROPOSE_DISABLED
+    assert waiting[0]["kind"] == "approval"
+    assert waiting[0]["code"] == "AWAITING_APPROVAL"
 
     failed = evidence.evidence_for_run(
         {"status": "FAILED", "refusal_reason": "worker died"}, "default")

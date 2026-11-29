@@ -384,20 +384,31 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
                  routed: Route, cancel_event: threading.Event,
                  services: AgentServices) -> None:
     try:
-        runtime = AgentRuntime(
-            services=services,
-            school_id=school_id,
-            actor=actor,
-            role=role,
-            permissions=permissions,
-            max_steps=max(12, len(routed.steps) + 1),
-            max_llm_calls=4,
-            deadline_s=CHAT_RUN_DEADLINE_S,
-            planner=(ReadOnlyPlanner.from_route(routed)
-                     if routed.steps else None),
-            cancel_event=cancel_event,
-        )
-        runtime.run(goal, intent=routed.intent, run_id=run_id)
+        current = trace.get_run(run_id) or {}
+        if (routed.refusal_code
+                and routed.refusal_code != "NO_EVIDENCE"
+                and not routed.steps
+                and current.get("status") in ("PLANNING", "RUNNING")):
+            # An explicit safety refusal (direct send, cross-tenant, ...) is
+            # the router's verdict. The LLM may generalise an unknown goal, but
+            # it may not override a guardrail.
+            trace.refuse(run_id, routed.refusal_code,
+                         routed.refusal_reason or routed.refusal_code)
+        else:
+            runtime = AgentRuntime(
+                services=services,
+                school_id=school_id,
+                actor=actor,
+                role=role,
+                permissions=permissions,
+                max_steps=max(12, len(routed.steps) + 1),
+                max_llm_calls=4,
+                deadline_s=CHAT_RUN_DEADLINE_S,
+                planner=(ReadOnlyPlanner.from_route(routed)
+                         if routed.steps else None),
+                cancel_event=cancel_event,
+            )
+            runtime.run(goal, intent=routed.intent, run_id=run_id)
     except Exception as exc:  # pragma: no cover - the runtime finalizes its own
         current = trace.get_run(run_id) or {}
         if current.get("status") in ("PLANNING", "RUNNING"):
