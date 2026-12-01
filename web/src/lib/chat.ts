@@ -33,6 +33,13 @@ export interface EvidencePill {
   last_absence_date?: string;
   code?: string;
   reason?: string;
+  action_id?: string;
+  id?: string;
+  status?: string;
+  sha256?: string;
+  bytes?: number;
+  minutes_total?: number;
+  hours_total?: number;
 }
 
 export interface AnswerBlock {
@@ -83,6 +90,17 @@ export interface ChatRunStep {
   error_code?: string | null;
 }
 
+export interface ChatSubagentRun {
+  run_id: string;
+  agent_name?: string | null;
+  status?: string | null;
+  intent?: string | null;
+  steps_used?: number | null;
+  refusal_code?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+}
+
 export interface ChatRun {
   run_id: string;
   status: string;
@@ -94,6 +112,7 @@ export interface ChatRun {
   ended_at?: string | null;
   plan?: ChatPlanStep[] | null;
   steps?: ChatRunStep[] | null;
+  subagents?: ChatSubagentRun[] | null;
 }
 
 export interface RunProgress {
@@ -101,6 +120,22 @@ export interface RunProgress {
   total: number;
   tool: string | null;
 }
+
+export interface PlanRow {
+  step: number;
+  tool: string;
+  why: string;
+  status: string;
+}
+
+export type FollowUpKey =
+  | "clinic"
+  | "attendance"
+  | "staffing"
+  | "grading"
+  | "brief"
+  | "approvals"
+  | "roi";
 
 export interface ChatThread {
   thread_id: string;
@@ -446,6 +481,65 @@ export function runStatusText(status: string | null | undefined): string {
     default:
       return "Ready";
   }
+}
+
+export function subagentsOf(run: ChatRun | null | undefined): ChatSubagentRun[] {
+  const rows = Array.isArray(run?.subagents) ? run?.subagents : [];
+  return rows.filter(
+    (row): row is ChatSubagentRun =>
+      !!row && typeof row === "object" && typeof row.run_id === "string",
+  );
+}
+
+/**
+ * Pair each plan step with the trace row that executed it.
+ *
+ * A direct plan pairs with ACT rows; a specialist plan (tools named
+ * ``subagent.*``) pairs with SUBAGENT rows. Missing rows stay PENDING rather
+ * than being guessed as successful.
+ */
+export function planRows(run: ChatRun | null | undefined): PlanRow[] {
+  const plan = Array.isArray(run?.plan) ? run.plan : [];
+  if (plan.length === 0) return [];
+  const steps = Array.isArray(run?.steps) ? run.steps : [];
+  const specialistPlan = plan.some((step) =>
+    String(step.tool ?? "").startsWith("subagent."),
+  );
+  const executed = steps.filter((step) =>
+    specialistPlan ? step.phase === "SUBAGENT" : step.phase === "ACT",
+  );
+  return plan.map((step, index) => ({
+    step: typeof step.step === "number" ? step.step : index + 1,
+    tool: String(step.tool ?? "step"),
+    why: String(step.why ?? ""),
+    status: String(executed[index]?.status ?? "PENDING"),
+  }));
+}
+
+/** Deterministic follow-up prompts for the intent that just answered. */
+export function followUpKeysFor(
+  intent: string | null | undefined,
+): FollowUpKey[] {
+  const keys: Record<string, FollowUpKey[]> = {
+    clinic: ["clinic", "attendance"],
+    clinic_visits: ["clinic", "attendance"],
+    clinic_medication: ["clinic", "attendance"],
+    attendance: ["attendance", "brief"],
+    compliance: ["attendance", "brief"],
+    staff_leave: ["staffing", "brief"],
+    timetable: ["staffing", "brief"],
+    coverage: ["staffing", "brief"],
+    grading: ["grading", "brief"],
+    curriculum: ["grading", "brief"],
+    approvals: ["approvals", "roi"],
+    audit: ["approvals", "roi"],
+    artifacts: ["approvals", "roi"],
+    worklog: ["approvals", "roi"],
+    roi: ["roi", "approvals"],
+    overview_brief: ["brief", "attendance"],
+    policy: ["brief", "attendance"],
+  };
+  return Array.from(new Set(keys[String(intent ?? "")] ?? ["brief"]));
 }
 
 export function runStatusTone(

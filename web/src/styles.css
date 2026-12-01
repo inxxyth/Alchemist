@@ -3568,3 +3568,170 @@ h3 {
     transition: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Alan workspace — plan, specialists, proposals, inline files and follow-ups
+   -------------------------------------------------------------------------- */
+
+.alan-view-toggle {
+  margin-inline-start: auto;
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.alan-view-toggle button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.7rem;
+  cursor: pointer;
+}
+
+.alan-view-toggle button.active {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.alan-plan-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 0.65rem 0.8rem;
+}
+
+.alan-plan-card > summary {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.alan-plan-list,
+.alan-plan-trace ol,
+.alan-subagents ul,
+.alan-inline-artifacts ul {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.alan-plan-list li {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.alan-plan-index {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 0.75rem;
+}
+
+.alan-plan-tool {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.alan-plan-tool strong,
+.alan-plan-trace code,
+.alan-inline-artifact-name strong {
+  overflow-wrap: anywhere;
+}
+
+.alan-plan-trace {
+  margin-top: 0.8rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--rule);
+}
+
+.alan-plan-trace h4,
+.alan-subagents h3,
+.alan-proposal h3,
+.alan-inline-artifacts h3,
+.alan-followups h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+}
+
+.alan-plan-trace li,
+.alan-subagents li,
+.alan-inline-artifacts li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.alan-plan-trace-phase {
+  min-width: 5.5rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.alan-subagents,
+.alan-proposal,
+.alan-inline-artifacts,
+.alan-followups {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0.65rem 0.8rem;
+}
+
+.alan-proposal {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--border));
+  background: color-mix(in srgb, var(--gold) 8%, var(--surface));
+}
+
+.alan-proposal p {
+  margin: 0.2rem 0 0.55rem;
+}
+
+.alan-proposal-action code {
+  font-size: 0.78rem;
+}
+
+.alan-inline-artifact-name {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.alan-followup-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.alan-followup-buttons .btn {
+  font-size: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .alan-plan-list li {
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+  }
+
+  .alan-plan-list li .badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

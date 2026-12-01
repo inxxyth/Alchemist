@@ -383,6 +383,14 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                                  step.get("tool"))
                                 for step in (run.get("steps") or [])
                             ),
+                            # A specialist row appears as soon as the child run
+                            # starts, so the UI can show parallel activity
+                            # before the parent's synthesis step exists.
+                            tuple(
+                                (child.get("run_id"), child.get("agent_name"),
+                                 child.get("status"))
+                                for child in (run.get("subagents") or [])
+                            ),
                         )
                     if run is not None and signature != last_signature:
                         yield _sse("run", run)

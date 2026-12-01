@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   blocksOf,
   chatReducer,
+  followUpKeysFor,
   formatAsOf,
   initialChatState,
   isStale,
   parseSseBuffer,
+  planRows,
+  subagentsOf,
   pillDetail,
   pillLabel,
   cancelledOf,
@@ -450,5 +453,74 @@ describe("status and staleness", () => {
     const next = upsertMessage(original, message({ message_id: "m2" }));
     expect(original).toHaveLength(1);
     expect(next).toHaveLength(2);
+  });
+});
+
+describe("workspace helpers", () => {
+  it("pairs a direct plan with ACT trace rows by order", () => {
+    const rows = planRows(run({
+      status: "RUNNING",
+      plan: [
+        { step: 1, tool: "roster.query", why: "Count" },
+        { step: 2, tool: "risk.scan", why: "Scan" },
+        { step: 3, tool: "attendance.classify", why: "Measure" },
+      ],
+      steps: [
+        { step_no: 2, phase: "ACT", tool: "roster.query", status: "EXECUTED" },
+        { step_no: 5, phase: "ACT", tool: "risk.scan", status: "REFUSED" },
+      ],
+    }));
+    expect(rows.map((row) => row.status)).toEqual([
+      "EXECUTED",
+      "REFUSED",
+      "PENDING",
+    ]);
+  });
+
+  it("pairs a specialist plan with SUBAGENT rows", () => {
+    const rows = planRows(run({
+      status: "SUCCEEDED",
+      plan: [
+        { step: 1, tool: "subagent.data", why: "Baseline" },
+        { step: 2, tool: "subagent.clinic", why: "Clinic" },
+        { step: 3, tool: "subagent.ops", why: "Staffing" },
+      ],
+      steps: [
+        { step_no: 1, phase: "ROUTE", tool: "concierge", status: "EXECUTED" },
+        { step_no: 2, phase: "SUBAGENT", tool: "subagent.data", status: "EXECUTED" },
+        { step_no: 3, phase: "SUBAGENT", tool: "subagent.clinic", status: "EXECUTED" },
+        { step_no: 4, phase: "SUBAGENT", tool: "subagent.ops", status: "ERROR" },
+        { step_no: 5, phase: "SYNTHESIS", tool: "concierge.synthesis", status: "EXECUTED" },
+      ],
+    }));
+    expect(rows.map((row) => row.status)).toEqual([
+      "EXECUTED",
+      "EXECUTED",
+      "ERROR",
+    ]);
+  });
+
+  it("returns no plan rows when there is no plan", () => {
+    expect(planRows(null)).toEqual([]);
+    expect(planRows(run())).toEqual([]);
+  });
+
+  it("normalises subagent rows and drops malformed ones", () => {
+    const rows = subagentsOf(run({
+      subagents: [
+        { run_id: "c1", agent_name: "data", status: "SUCCEEDED" },
+        { agent_name: "broken" } as never,
+      ],
+    }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].agent_name).toBe("data");
+    expect(subagentsOf(null)).toEqual([]);
+  });
+
+  it("offers deterministic follow-ups per intent", () => {
+    expect(followUpKeysFor("clinic")).toEqual(["clinic", "attendance"]);
+    expect(followUpKeysFor("grading")).toEqual(["grading", "brief"]);
+    expect(followUpKeysFor("approvals")).toEqual(["approvals", "roi"]);
+    expect(followUpKeysFor("unknown-intent")).toEqual(["brief"]);
   });
 });

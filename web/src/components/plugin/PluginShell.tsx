@@ -29,7 +29,12 @@ import { useAsync } from "../../lib/useAsync";
 import { EmptyState, ErrorState, Loading, Section } from "../Ui";
 import { Composer } from "../chat/Composer";
 import { EvidenceRail } from "../chat/EvidenceRail";
+import { FollowUps } from "../chat/FollowUps";
+import { InlineArtifacts } from "../chat/InlineArtifacts";
 import { MessageBubble } from "../chat/MessageBubble";
+import { PlanCard } from "../chat/PlanCard";
+import { ProposalCard } from "../chat/ProposalCard";
+import { SubagentActivity } from "../chat/SubagentActivity";
 import { ThreadList } from "../chat/ThreadList";
 import { useLocale } from "../LocaleProvider";
 import { Overview } from "./Overview";
@@ -133,6 +138,7 @@ function AlanPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reconnect, setReconnect] = useState(false);
+  const [expert, setExpert] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -312,6 +318,28 @@ function AlanPanel() {
           >
             <span className={`alan-dot alan-dot-${tone}`} aria-hidden="true" />
             <span>{status}</span>
+            <span
+              className="alan-view-toggle"
+              role="group"
+              aria-label={t("viewModeAria")}
+            >
+              <button
+                type="button"
+                aria-pressed={!expert}
+                className={!expert ? "active" : ""}
+                onClick={() => setExpert(false)}
+              >
+                {t("viewSimple")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={expert}
+                className={expert ? "active" : ""}
+                onClick={() => setExpert(true)}
+              >
+                {t("viewExpert")}
+              </button>
+            </span>
           </div>
 
           {progress ? (
@@ -372,6 +400,18 @@ function AlanPanel() {
               ))
             )}
           </div>
+
+          <PlanCard run={chat.run} expert={expert} />
+          <SubagentActivity run={chat.run} />
+          <ProposalCard run={chat.run} answer={lastAnswer} />
+          <InlineArtifacts
+            runId={lastAnswer?.run_id ?? chat.run?.run_id ?? null}
+          />
+          <FollowUps
+            run={chat.run}
+            disabled={running || busy}
+            onSelect={(prompt) => void sendContent(prompt)}
+          />
 
           {reconnect ? (
             <button
