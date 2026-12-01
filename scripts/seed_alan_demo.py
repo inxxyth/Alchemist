@@ -530,7 +530,10 @@ def _seed_timetable(cur, school_id: str,
                'ALAN-DEMO-LEAVE-01'
         FROM staff
         WHERE school_id = %s AND source_staff_id = 'ALAN-T-01'
-        ON CONFLICT (school_id, source_leave_id) DO NOTHING
+        ON CONFLICT (school_id, source_leave_id) DO UPDATE SET
+            leave_date = EXCLUDED.leave_date,
+            periods = EXCLUDED.periods,
+            status = EXCLUDED.status
         """,
         (school_id, target, school_id),
     )

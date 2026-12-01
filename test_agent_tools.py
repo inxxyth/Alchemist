@@ -785,3 +785,28 @@ def test_subagent_allowlist_rejects_a_tool_outside_its_contract(seeded):
                          run_id=run_id)
     assert result["status"] == "REFUSED"
     assert result["refusal_code"] == "TOOL_NOT_PERMITTED"
+
+
+def test_timetable_without_a_named_absence_is_a_clarification(seeded):
+    from agent.planner import DeterministicPlanner
+    from agent.runtime import AgentRuntime
+
+    goal = ("A teacher is out tomorrow; repair the timetable without losing "
+            "statutory minutes.")
+    run_id = uuid.uuid4().hex[:24]
+    ctx = _ctx(seeded)
+    runtime = AgentRuntime(
+        services=ctx.services,
+        school_id=SCHOOL,
+        actor="test",
+        role="service",
+        permissions=frozenset(main.ALL_PERMISSIONS),
+        max_steps=4,
+        max_llm_calls=1,
+        deadline_s=30,
+        planner=DeterministicPlanner(goal, "timetable"),
+    )
+    result = runtime.run(goal, intent="timetable", run_id=run_id)
+    assert result["status"] == "NEEDS_INPUT", result
+    question = str((result.get("outcome") or {}).get("question") or "")
+    assert "teacher" in question.lower()

@@ -51,6 +51,22 @@ def test_focused_question_stays_single_agent() -> None:
     assert plan_subagent_tasks(
         "Which students are repeat clinic visitors, and what does policy say?",
         ALL) == []
+    # "leadership" is an audience/channel word, not a cross-domain request.
+    assert plan_subagent_tasks(
+        "For the leadership meeting, How many students visited the clinic "
+        "this week?", ALL) == []
+    assert plan_subagent_tasks(
+        "Draft a Teams message to the leadership channel about the clinic "
+        "pattern.", ALL) == []
+
+
+def test_grading_queue_question_is_not_hijacked_by_approvals() -> None:
+    from agent.policy import classify_intent
+
+    assert classify_intent(
+        "What is waiting in the grading moderation queue?") == "grading"
+    assert classify_intent(
+        "What is waiting for approval?") == "approvals"
 
 
 def test_parent_plan_question_is_not_turned_into_reads() -> None:

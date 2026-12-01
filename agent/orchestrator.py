@@ -210,7 +210,10 @@ _DOMAIN_CUES: dict[str, tuple[str, ...]] = {
 }
 
 _BROAD_CUES: tuple[str, ...] = (
-    "brief", "leadership", "prepare", "plan", "next week", "tomorrow",
+    # "leadership" alone is a channel/audience word, not a request for a
+    # cross-domain brief: "For the leadership meeting, how many clinic
+    # visits?" must stay a focused clinic read.
+    "brief", "prepare", "plan", "next week", "tomorrow",
     "what should we do", "overview", "review", "readiness",
 )
 

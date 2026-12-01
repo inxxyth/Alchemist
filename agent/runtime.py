@@ -462,6 +462,16 @@ class AgentRuntime:
                 })
 
                 if result.refusal_code:
+                    # A tool that needs a missing scope (for example "which
+                    # teacher is out?") is a clarification, not a crash and not
+                    # a bare refusal. NEEDS_INPUT is a run status, not a closed
+                    # refusal code, so it is handled before trace.refuse.
+                    if result.refusal_code == "NEEDS_INPUT":
+                        return trace.clarify(
+                            run_id,
+                            result.refusal_reason
+                            or "One more detail is needed to continue.",
+                        )
                     # Evidence policy 2.0: in a multi-step plan, a missing
                     # category is a partial gap, not a reason to throw away
                     # evidence already collected. A first-step miss still
