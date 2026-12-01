@@ -628,3 +628,12 @@ def test_broad_goal_dispatches_subagents_and_records_workspace(school) -> None:
     # The specialist probes are all reads: no approval and no outbox row.
     assert _count("approval_actions", school) == 0
     assert _count_outbox(school) == 0
+
+
+def test_awaiting_human_answer_carries_the_proposal_not_a_day2_pill() -> None:
+    text = chat_service._answer_text({
+        "status": "AWAITING_HUMAN",
+        "outcome": {"answer": "Staged approval ACT-00042; nothing sent."},
+    })
+    assert "ACT-00042" in text
+    assert "Day 2" not in text

@@ -239,12 +239,38 @@ function AlanPanel() {
   const running =
     chat.run?.status === "PLANNING" || chat.run?.status === "RUNNING";
 
-  async function sendContent(raw: string, clearDraft = false) {
+  async function waitForRunEnd(threadId: string) {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const current = await api.chatThread(threadId);
+      const status = current.run?.status;
+      if (!current.run || (status !== "PLANNING" && status !== "RUNNING")) {
+        return current;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    return null;
+  }
+
+  async function sendContent(
+    raw: string,
+    clearDraft = false,
+    redirect = false,
+  ) {
     const content = raw.trim();
-    if (!content || !activeId || busy || running) return;
+    if (!content || !activeId || busy) return;
+    if (running && !redirect) return;
     setBusy(true);
     setError(null);
     try {
+      if (running && redirect) {
+        // Interrupt first: the server's one-active-run guarantee stays intact,
+        // and the new instruction runs through the ordinary evidence path.
+        await api.chatCancel(activeId);
+        const stopped = await waitForRunEnd(activeId);
+        if (stopped) {
+          dispatch({ type: "reset", messages: stopped.messages, run: stopped.run });
+        }
+      }
       const body = await api.chatSend(activeId, content);
       if (clearDraft) setDraft("");
       dispatch({ type: "message", message: body.message });
@@ -264,6 +290,10 @@ function AlanPanel() {
 
   async function send() {
     await sendContent(draft, true);
+  }
+
+  async function redirect() {
+    await sendContent(draft, true, true);
   }
 
   async function cancel() {
@@ -431,6 +461,7 @@ function AlanPanel() {
             onChange={setDraft}
             onSend={() => void send()}
             onCancel={() => void cancel()}
+            onRedirect={() => void redirect()}
             disabled={!activeId || busy}
             running={running}
             error={error}

@@ -160,7 +160,11 @@ def blocks_for_run(run: Mapping[str, Any],
     blocks: list[dict[str, Any]] = []
     seen: set[tuple[Any, ...]] = set()
     for step in run.get("steps") or []:
-        if step.get("phase") != "ACT" or step.get("status") != "EXECUTED":
+        # A synthesis step carries the combined evidence of parallel
+        # specialists, so its metrics/blocks are as real as a direct ACT row.
+        if step.get("phase") not in {"ACT", "SYNTHESIS"}:
+            continue
+        if step.get("status") != "EXECUTED":
             continue
         for block in _blocks_for_step(step, as_of=as_of, version=version):
             key = _dedupe_key(block)

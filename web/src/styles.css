@@ -3735,3 +3735,8 @@ h3 {
     justify-self: start;
   }
 }
+
+.badge-neutral {
+  background: var(--surface-3);
+  color: var(--ink-2);
+}

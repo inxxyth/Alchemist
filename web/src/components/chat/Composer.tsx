@@ -11,6 +11,7 @@ export function Composer({
   onChange,
   onSend,
   onCancel,
+  onRedirect,
   disabled = false,
   running = false,
   error = null,
@@ -24,6 +25,7 @@ export function Composer({
   onChange: (value: string) => void;
   onSend: () => void;
   onCancel: () => void;
+  onRedirect?: () => void;
   disabled?: boolean;
   running?: boolean;
   error?: string | null;
@@ -78,6 +80,11 @@ export function Composer({
         {running ? (
           <button type="button" className="btn btn-ghost" onClick={onCancel}>
             {t("stop")}
+          </button>
+        ) : null}
+        {running && canSend && onRedirect ? (
+          <button type="button" className="btn" onClick={onRedirect}>
+            {t("redirect")}
           </button>
         ) : null}
       </div>

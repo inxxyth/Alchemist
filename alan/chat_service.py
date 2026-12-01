@@ -491,8 +491,11 @@ def _answer_text(run: dict[str, Any]) -> str:
         return ("أوقفته قبل إنتاج إجابة." if arabic else
                 "Stopped by you before an answer was produced.")
     if status == "AWAITING_HUMAN":
-        return ("Alan prepared a proposal, but approvals are disabled on Day 2. "
-                "Nothing was staged.")
+        proposal = str(outcome.get("answer") or "").strip()
+        if proposal:
+            return proposal
+        return ("Alan prepared a proposal. A named human must approve it; "
+                "nothing was sent.")
     if status == "BUDGET_EXCEEDED":
         return ("The run hit its budget before producing an answer. "
                 "No evidence was returned.")

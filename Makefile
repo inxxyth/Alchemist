@@ -133,7 +133,8 @@ e2e-agent:
 e2e-alan:
 	mkdir -p evidence/alan
 	bash -c 'set -Eeuo pipefail; cd web && timeout 1200 npx playwright test \
-	  e2e/plugin.spec.ts e2e/chat.spec.ts e2e/approvals.spec.ts \
+	  e2e/plugin.spec.ts e2e/chat.spec.ts e2e/workspace.spec.ts \
+	  e2e/approvals.spec.ts \
 	  e2e/artifact-viewer.spec.ts e2e/templates.spec.ts e2e/rtl-arabic.spec.ts \
 	  e2e/connectors.spec.ts e2e/whatsapp.spec.ts e2e/teams.spec.ts \
 	  e2e/host.spec.ts e2e/voice.spec.ts e2e/day24-performance.spec.ts \
