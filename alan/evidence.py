@@ -226,7 +226,9 @@ def pills_for_run(run: Mapping[str, Any], school_id: str | None) -> list[dict[st
     for step in run.get("steps") or []:
         phase = str(step.get("phase") or "")
         status = str(step.get("status") or "")
-        citable = ((phase == "ACT" and status == "EXECUTED")
+        # A synthesis step carries the combined evidence of parallel
+        # specialists; it is citable exactly like a direct tool observation.
+        citable = ((phase in {"ACT", "SYNTHESIS"} and status == "EXECUTED")
                    or (phase == "PROPOSE" and status == "PROPOSED"))
         if not citable:
             continue

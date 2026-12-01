@@ -29,6 +29,7 @@ import audit_log
 import pii_guard
 from agent import AgentRuntime
 from agent import trace
+from agent.orchestrator import AlanOrchestrator, plan_subagent_tasks
 from agent.schema import AgentServices
 
 from . import blocks as answer_blocks
@@ -48,6 +49,14 @@ CHAT_RUN_STALE_S = 180
 TERMINAL_RUN_STATUSES = frozenset({
     "SUCCEEDED", "REFUSED", "CANCELLED", "FAILED", "BUDGET_EXCEEDED",
     "NEEDS_INPUT",
+})
+#: Intents whose curated plan is already the best answer (the brief, a staged
+#: parent plan, a teacher deck, a portal fill, a medication gate). They keep
+#: the single-agent path; only genuinely cross-domain broad goals dispatch
+#: specialists.
+ORCHESTRATION_EXCLUDED_INTENTS = frozenset({
+    "overview_brief", "parent_plan", "teacher_lesson", "portal",
+    "clinic_medication",
 })
 DEFAULT_TITLE = "New conversation"
 
@@ -314,7 +323,13 @@ def latest_run(thread_id: str, school_id: str) -> Optional[dict[str, Any]]:
         """,
         (thread_id, school_id),
     )
-    return _run_row(row) if row else None
+    if row is None:
+        return None
+    run = _run_row(row)
+    # Workspace state: the child runs dispatched by this turn. They are the
+    # task list the UI renders as subagent activity; no goal text is exposed.
+    run["subagents"] = trace.list_children(str(run["run_id"]), school_id)
+    return run
 
 
 def _cancel_stale(thread_id: str, school_id: str) -> None:
@@ -395,20 +410,39 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
             trace.refuse(run_id, routed.refusal_code,
                          routed.refusal_reason or routed.refusal_code)
         else:
-            runtime = AgentRuntime(
-                services=services,
-                school_id=school_id,
-                actor=actor,
-                role=role,
-                permissions=permissions,
-                max_steps=max(12, len(routed.steps) + 1),
-                max_llm_calls=4,
-                deadline_s=CHAT_RUN_DEADLINE_S,
-                planner=(ReadOnlyPlanner.from_route(routed)
-                         if routed.steps else None),
-                cancel_event=cancel_event,
-            )
-            runtime.run(goal, intent=routed.intent, run_id=run_id)
+            orchestrated = False
+            if (not routed.steps
+                    and routed.intent not in ORCHESTRATION_EXCLUDED_INTENTS):
+                tasks = plan_subagent_tasks(goal, permissions)
+                if len(tasks) >= 2:
+                    orchestrator = AlanOrchestrator(
+                        services=services,
+                        school_id=school_id,
+                        actor=actor,
+                        role=role,
+                        permissions=permissions,
+                        run_id=run_id,
+                        thread_id=thread_id,
+                        deadline_s=CHAT_RUN_DEADLINE_S,
+                        cancel_event=cancel_event,
+                    )
+                    orchestrated = orchestrator.run(
+                        goal, intent=routed.intent) is not None
+            if not orchestrated:
+                runtime = AgentRuntime(
+                    services=services,
+                    school_id=school_id,
+                    actor=actor,
+                    role=role,
+                    permissions=permissions,
+                    max_steps=max(12, len(routed.steps) + 1),
+                    max_llm_calls=4,
+                    deadline_s=CHAT_RUN_DEADLINE_S,
+                    planner=(ReadOnlyPlanner.from_route(routed)
+                             if routed.steps else None),
+                    cancel_event=cancel_event,
+                )
+                runtime.run(goal, intent=routed.intent, run_id=run_id)
     except Exception as exc:  # pragma: no cover - the runtime finalizes its own
         current = trace.get_run(run_id) or {}
         if current.get("status") in ("PLANNING", "RUNNING"):

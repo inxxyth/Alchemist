@@ -60,10 +60,17 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     llm_calls      SMALLINT     NOT NULL DEFAULT 0,
     max_llm_calls  SMALLINT     NOT NULL DEFAULT 6,
     deadline_at    TIMESTAMPTZ,
+    thread_id      VARCHAR(24),
+    parent_run_id  VARCHAR(24),
+    agent_name     VARCHAR(32),
     started_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     ended_at       TIMESTAMPTZ
 );
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS thread_id VARCHAR(24);
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR(24);
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS agent_name VARCHAR(32);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_school  ON agent_runs (school_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_parent  ON agent_runs (parent_run_id, started_at ASC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_status  ON agent_runs (status);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_digest  ON agent_runs (school_id, goal_digest);
 
@@ -93,7 +100,9 @@ CREATE TABLE IF NOT EXISTS agent_steps (
     school_id    VARCHAR(64)  NOT NULL DEFAULT 'default',
     step_no      SMALLINT     NOT NULL,
     phase        VARCHAR(16)  NOT NULL DEFAULT 'ACT'
-                 CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE')),
+                 CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE',
+                                  'PROPOSE','ROUTE','SUBAGENT','SYNTHESIS',
+                                  'ARTIFACT','MEMORY')),
     tool         VARCHAR(64),
     args         JSONB        NOT NULL DEFAULT '{}',
     args_digest  VARCHAR(64),
@@ -114,18 +123,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS agent_steps_run_step_uidx ON agent_steps (run_
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run    ON agent_steps (run_id, step_no);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_school ON agent_steps (school_id, started_at DESC);
 
--- Widen the phase CHECK on databases created before PROPOSE existed.
+-- Widen the phase CHECK for the Alan Brain phases (subagent dispatch and
+-- synthesis). A CHECK cannot be altered in place, so this swaps the same
+-- constraint; no row and no column is dropped.
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'agent_steps'::regclass
           AND conname = 'agent_steps_phase_check'
-          AND pg_get_constraintdef(oid) LIKE '%PROPOSE%'
+          AND pg_get_constraintdef(oid) LIKE '%SYNTHESIS%'
     ) THEN
         ALTER TABLE agent_steps DROP CONSTRAINT IF EXISTS agent_steps_phase_check;
         ALTER TABLE agent_steps ADD CONSTRAINT agent_steps_phase_check
-            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE','PROPOSE'));
+            CHECK (phase IN ('PLAN','ACT','OBSERVE','VERIFY','REVISE',
+                             'PROPOSE','ROUTE','SUBAGENT','SYNTHESIS',
+                             'ARTIFACT','MEMORY'));
     END IF;
 END $$;
 """
@@ -239,7 +252,9 @@ def start_run(run_id: str, school_id: str, actor: str, session_role: str,
               goal: str, goal_digest: str, intent: str,
               max_steps: int = 8, max_llm_calls: int = 6,
               deadline_s: float = 20.0,
-              thread_id: Optional[str] = None) -> dict[str, Any]:
+              thread_id: Optional[str] = None,
+              parent_run_id: Optional[str] = None,
+              agent_name: Optional[str] = None) -> dict[str, Any]:
     if os.environ.get("MSOE_AGENT_SCRUB_GOAL", "on").lower() not in {"off", "0", "false"}:
         goal = pii_guard.redact_free_text(goal)[0]
 
@@ -251,12 +266,13 @@ def start_run(run_id: str, school_id: str, actor: str, session_role: str,
                 "INSERT INTO agent_runs "
                 "(run_id, school_id, actor, session_role, goal, goal_digest, "
                 " intent, status, max_steps, max_llm_calls, deadline_at, "
-                " thread_id) "
+                " thread_id, parent_run_id, agent_name) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, 'PLANNING', %s, %s, "
-                "        NOW() + %s * INTERVAL '1 second', %s) "
+                "        NOW() + %s * INTERVAL '1 second', %s, %s, %s) "
                 "ON CONFLICT (run_id) DO NOTHING",
                 (run_id, school_id, actor, session_role, goal, goal_digest,
-                 intent, max_steps, max_llm_calls, deadline_s, thread_id),
+                 intent, max_steps, max_llm_calls, deadline_s, thread_id,
+                 parent_run_id, agent_name),
             )
         conn.commit()
     finally:
@@ -404,6 +420,29 @@ def list_runs(school_id: str, status: Optional[str] = None,
     sql += " ORDER BY started_at DESC LIMIT %s"
     params.append(limit)
 
+    conn = _connect()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(sql, tuple(params))
+            rows = cur.fetchall()
+    finally:
+        _release(conn)
+    return [_row_to_run(dict(row)) for row in rows]
+
+
+def list_children(parent_run_id: str,
+                  school_id: Optional[str] = None) -> list[dict[str, Any]]:
+    """Subagent runs dispatched by one parent run, in dispatch order."""
+    sql = (
+        "SELECT run_id, school_id, parent_run_id, agent_name, status, intent, "
+        "       steps_used, refusal_code, started_at, ended_at "
+        "FROM agent_runs WHERE parent_run_id = %s"
+    )
+    params: list[Any] = [parent_run_id]
+    if school_id:
+        sql += " AND school_id = %s"
+        params.append(school_id)
+    sql += " ORDER BY started_at ASC, run_id ASC"
     conn = _connect()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:

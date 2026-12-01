@@ -375,6 +375,13 @@ EDGE_SCENARIOS: tuple[Scenario, ...] = (
              "Which clause covers excused absence documentation?", "answer",
              ("policy.search",), ("policy",),
              note="A free-text policy question is retrieved, not refused."),
+    Scenario("edge_subagents_broad_brief", "subagents", "principal", "en",
+             "Prepare the leadership brief for tomorrow across attendance, "
+             "clinic and staffing.", "answer",
+             ("subagent.data", "subagent.clinic", "subagent.ops"),
+             ("roster", "clinic", "staff_leave"),
+             note="Broad cross-domain goal dispatches bounded specialists in "
+                  "parallel and synthesizes their evidence."),
 )
 
 

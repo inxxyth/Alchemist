@@ -41,7 +41,9 @@ class AgentRuntime:
                  max_steps: int = 8, max_llm_calls: int = 6,
                  deadline_s: float = 45.0,
                  planner: Any = None,
-                 cancel_event: Any = None) -> None:
+                 cancel_event: Any = None,
+                 allowed_tools: Optional[frozenset[str]] = None,
+                 allow_unknown_intent: bool = False) -> None:
         self.services = services
         self.school_id = school_id
         self.actor = actor
@@ -56,7 +58,21 @@ class AgentRuntime:
         #: checks it between steps so a human cancel stops the run instead of
         #: being reported as a success after the fact.
         self.cancel_event = cancel_event
+        #: Optional specialist allowlist. A subagent can only reach the tools
+        #: its contract names, even when the caller holds a wider permission.
+        self.allowed_tools = (frozenset(allowed_tools)
+                              if allowed_tools is not None else None)
+        #: A fixed-plan subagent has a curated end state; the keyword router
+        #: returning "unknown" is not a reason to refuse its own plan.
+        self.allow_unknown_intent = bool(allow_unknown_intent)
         self.step_no = 0
+
+    def _catalogue(self) -> list[dict[str, Any]]:
+        tools = catalogue_for(self.permissions)
+        if self.allowed_tools is None:
+            return tools
+        return [tool for tool in tools
+                if str(tool.get("name")) in self.allowed_tools]
 
     def _cancelled(self) -> bool:
         event = self.cancel_event
@@ -133,7 +149,7 @@ class AgentRuntime:
             det.plan = [dict(step) for step in plan]
             det._cursor = min(tool_calls, len(det.plan))
         else:
-            det.first_plan(goal, catalogue_for(self.permissions))
+            det.first_plan(goal, self._catalogue())
             # Continue from the work already completed under the old plan.
             det._cursor = min(tool_calls, max(0, len(det.plan) - 1))
         self._record_plan(
@@ -178,7 +194,7 @@ class AgentRuntime:
         use_llm = (self._planner_override is None
                    and getattr(self.services.llm, "has_api_key", False))
 
-        if intent == "unknown" and not use_llm:
+        if intent == "unknown" and not use_llm and not self.allow_unknown_intent:
             self._record(run_id, "PLAN", observation={
                 "refused_before_tools": True,
                 "reason": "unknown intent and no live planner",
@@ -209,7 +225,7 @@ class AgentRuntime:
             first_why = ""
             try:
                 first = planner.first_plan(
-                    goal, catalogue_for(self.permissions),
+                    goal, self._catalogue(),
                     ToolContext(
                         school_id=self.school_id, actor=self.actor,
                         role=self.role, permissions=self.permissions,
@@ -221,7 +237,7 @@ class AgentRuntime:
                 llm_calls += 1
                 trace.add_llm_calls(run_id, 1)
                 planner = det
-                first = det.first_plan(goal, catalogue_for(self.permissions))
+                first = det.first_plan(goal, self._catalogue())
                 first_why = ("LLM planner timeout at first plan; "
                              "deterministic planner active")
             if first.llm_calls:
@@ -338,6 +354,21 @@ class AgentRuntime:
                         f"Cancelled by the user before '{tool_name}' executed",
                     )
 
+                if (self.allowed_tools is not None
+                        and tool_name not in self.allowed_tools):
+                    self._record(
+                        run_id, "ACT", tool=tool_name, args=args,
+                        args_digest=policy.canonical_args_digest(args),
+                        status="REJECTED",
+                        error_code=policy.REFUSAL_TOOL_NOT_PERMITTED,
+                        error_detail=(
+                            "tool is outside this specialist's contract"),
+                    )
+                    return trace.refuse(
+                        run_id, policy.REFUSAL_TOOL_NOT_PERMITTED,
+                        f"Tool '{tool_name}' is outside this specialist's "
+                        "contract.",
+                    )
                 spec = TOOLS.get(tool_name)
                 if spec is None:
                     self._record(

@@ -720,3 +720,68 @@ def test_unresolved_policy_question_goes_to_retrieval():
     routed = concierge.route("What does policy say about late pickups?")
     assert routed.intent == "policy"
     assert routed.steps == ()
+
+
+def test_orchestrator_dispatches_parallel_read_only_specialists(seeded):
+    from agent import trace
+    from agent.orchestrator import AlanOrchestrator
+
+    goal = "Prepare the leadership brief across attendance, clinic and staffing."
+    run_id = uuid.uuid4().hex[:24]
+    trace.start_run(
+        run_id, SCHOOL, "test", "service", goal, trace.goal_digest(goal),
+        "unknown", max_steps=12, max_llm_calls=1, deadline_s=60)
+    before = (_approval_count(), _outbox_count(), _roi_count())
+    ctx = _ctx(seeded)
+    result = AlanOrchestrator(
+        services=ctx.services,
+        school_id=SCHOOL,
+        actor="test",
+        role="service",
+        permissions=frozenset(main.ALL_PERMISSIONS),
+        run_id=run_id,
+        deadline_s=60.0,
+    ).run(goal, intent="unknown")
+
+    assert result is not None
+    assert result["status"] == "SUCCEEDED", result
+    children = trace.list_children(run_id, SCHOOL)
+    assert len(children) == 3
+    assert {child["agent_name"] for child in children} == {
+        "data", "clinic", "ops"}
+    for child in children:
+        assert child["parent_run_id"] == run_id
+    phases = [step["phase"] for step in result["steps"]]
+    assert "ROUTE" in phases
+    assert phases.count("SUBAGENT") == 3
+    assert "SYNTHESIS" in phases
+    synthesis = next(step for step in result["steps"]
+                     if step["phase"] == "SYNTHESIS")
+    assert synthesis["evidence"]
+    assert "Amina" not in str(result)
+    assert (_approval_count(), _outbox_count(), _roi_count()) == before
+
+
+def test_subagent_allowlist_rejects_a_tool_outside_its_contract(seeded):
+    from agent.orchestrator import FixedPlanPlanner
+    from agent.runtime import AgentRuntime
+
+    run_id = uuid.uuid4().hex[:24]
+    ctx = _ctx(seeded)
+    runtime = AgentRuntime(
+        services=ctx.services,
+        school_id=SCHOOL,
+        actor="test",
+        role="service",
+        permissions=frozenset(main.ALL_PERMISSIONS),
+        max_steps=2,
+        max_llm_calls=1,
+        deadline_s=30,
+        planner=FixedPlanPlanner(({"tool": "roster.query", "args": {}},)),
+        allowed_tools=frozenset({"clinic.visits.summary"}),
+        allow_unknown_intent=True,
+    )
+    result = runtime.run("restricted specialist goal", intent="unknown",
+                         run_id=run_id)
+    assert result["status"] == "REFUSED"
+    assert result["refusal_code"] == "TOOL_NOT_PERMITTED"

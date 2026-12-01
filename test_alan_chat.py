@@ -605,3 +605,26 @@ def test_every_concierge_route_is_deterministic() -> None:
         second = concierge.route(message)
         assert first == second
         assert all(step.tool in concierge.READ_TOOLS for step in first.steps)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 — parallel specialists and workspace state
+# ---------------------------------------------------------------------------
+
+def test_broad_goal_dispatches_subagents_and_records_workspace(school) -> None:
+    _seed_students(school, 9, 3)
+    client = _client()
+    thread_id = _create_thread(client)
+    _ask(client, thread_id,
+         "Prepare the leadership brief across attendance, clinic and staffing.")
+    body = _wait_for_answer(client, thread_id)
+    run = body["run"]
+    assert run["status"] == "SUCCEEDED", json.dumps(run, default=str)[:2000]
+    subagents = run.get("subagents") or []
+    assert {row["agent_name"] for row in subagents} == {"data", "clinic", "ops"}
+    assert all(row["parent_run_id"] == run["run_id"] for row in subagents)
+    answer = _answers(body)[-1]
+    assert answer["evidence"]
+    # The specialist probes are all reads: no approval and no outbox row.
+    assert _count("approval_actions", school) == 0
+    assert _count_outbox(school) == 0
