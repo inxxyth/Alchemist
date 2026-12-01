@@ -58,6 +58,9 @@ def test_focused_question_stays_single_agent() -> None:
     assert plan_subagent_tasks(
         "Draft a Teams message to the leadership channel about the clinic "
         "pattern.", ALL) == []
+    assert plan_subagent_tasks(
+        "Prepare the meeting brief from my calendar and the Grade 9 channel.",
+        ALL) == []
 
 
 def test_grading_queue_question_is_not_hijacked_by_approvals() -> None:
