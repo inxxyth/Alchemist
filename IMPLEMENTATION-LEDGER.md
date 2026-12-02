@@ -1849,3 +1849,35 @@ slice, registered suite **419**.
 **Guardrails unchanged:** every new tool is `read`; no write tool, no direct
 send, tenant-scoped reads only, no free-text PII in observations, curfew and
 audit untouched, additive DDL only.
+
+### ALAN-3 — Alan Brain v2.1 Phase 3: bounded parallel specialists (2026-12-01)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| BRAIN3.1 | Parent/child run state | DONE | `agent/trace.py`, `alan/ddl.py` | `test_alan_chat.py` workspace test | Additive `parent_run_id`, `agent_name` and `thread_id`; `trace.list_children`; phase CHECK widened for `ROUTE`, `SUBAGENT`, `SYNTHESIS`, `ARTIFACT`, `MEMORY`. |
+| BRAIN3.2 | Specialist contracts | DONE | `agent/orchestrator.py`, `agent/runtime.py` | `test_alan_subagents.py` 10/10 | Eight bounded specialists with explicit tool allowlists, permission intersection, fixed read-only plans and a three-agent cap. A tool outside the allowlist is refused with `TOOL_NOT_PERMITTED`. |
+| BRAIN3.3 | Parallel dispatch and synthesis | DONE | `agent/orchestrator.py` | `test_agent_tools.py` orchestration test | `ThreadPoolExecutor` dispatch; each child is its own run with `thread_id=NULL` so the one-active-run-per-thread index stays a real guarantee. Parent records `ROUTE → SUBAGENT* → SYNTHESIS` and succeeds only with combined citable evidence. |
+| BRAIN3.4 | Chat integration and workspace state | DONE | `alan/chat_service.py`, `alan/router.py` | live orchestration smoke; `test_alan_chat.py` | Broad multi-domain goals dispatch specialists; curated intents (`overview_brief`, `parent_plan`, `teacher_lesson`, `portal`, `clinic_medication`) stay single-agent. `run.subagents` is exposed to the UI; SSE emits when a child starts. |
+| BRAIN3.5 | Evidence for synthesis | DONE | `alan/evidence.py`, `alan/blocks.py` | `test_alan_evidence.py`, `test_alan_blocks.py` | `SYNTHESIS` rows are citable pills, and their evidence produces answer blocks. |
+| BRAIN3.6 | Routing regressions found by the 420 gate | DONE | `agent/orchestrator.py`, `agent/policy.py`, `agent/runtime.py`, `scripts/seed_alan_demo.py` | comms slice **81/81**; timetable smoke | `leadership` is no longer a broad cue; `what is waiting` no longer steals grading; `channel`/`calendar` keep the Teams meeting brief on the comms path; a `NEEDS_INPUT` tool result is a grounded clarification, not FAILED; the demo leave row updates its date. |
+| BRAIN3.7 | Benchmark registration | DONE | `scripts/alan_agent_benchmark.py`, `test_alan_agent_benchmark.py` | `--category subagents --category workspace --category policy` → **30/30** | 420 scenarios registered, including the strict parallel-brief edge scenario. |
+| BRAIN3.8 | Full 420 gate | DONE | `evidence/alan/brain-v2.1-phase3.json` | `--run --delay 0.5` → **420/420**, **0 answerable refusals** | The earlier 362/420 and 410/420 runs found five routing/seed regression classes; all are fixed. Final gate is green across all 16 categories. |
+
+### ALAN-4 — Alan Brain v2.1 Phase 4: agent workspace UI (2026-12-01)
+
+| ID | Task | Status | Files changed | Evidence/command | Notes |
+|----|------|--------|---------------|------------------|-------|
+| UI4.1 | Plan card | DONE | `web/src/components/chat/PlanCard.tsx`, `web/src/lib/chat.ts` | `chat.test.ts` 32 tests | Plan summary, per-step status, direct-vs-specialist trace pairing, Expert tool trace. |
+| UI4.2 | Specialist activity | DONE | `web/src/components/chat/SubagentActivity.tsx` | `chat.test.ts` | Child run name, status and step count; no child goal text. |
+| UI4.3 | Proposal card | DONE | `web/src/components/chat/ProposalCard.tsx`, `alan/chat_service.py` | `test_alan_chat.py` proposal-text test | Shows the action id and links to `/approvals`; no approve/send/execute control. Stale Day 2 text removed. |
+| UI4.4 | Inline artifacts | DONE | `web/src/components/chat/InlineArtifacts.tsx` | `tsc`/build | Artifacts filtered by the answer's `run_id`; read-only download link. |
+| UI4.5 | Follow-ups | DONE | `web/src/components/chat/FollowUps.tsx`, `web/src/lib/chat.ts` | `chat.test.ts` | Deterministic intent-based prompts; each sends a normal new message. |
+| UI4.6 | Simple/Expert | DONE | `web/src/components/plugin/PluginShell.tsx`, `web/src/lib/branding.ts` | `tsc`/build | Simple shows plan summary; Expert opens the tool trace. EN/AR labels. |
+| UI4.7 | Interrupt/redirect | DONE | `web/src/components/chat/Composer.tsx`, `PluginShell.tsx` | `tsc`/build | Cancel stops the run; Redirect cancels, waits for the terminal state, then sends the new instruction through the ordinary path. |
+| UI4.8 | Browser proof | DONE | `web/e2e/workspace.spec.ts`, `Makefile` | workspace **1/1**; chat/plugin/approvals/RTL **20/20**; host **5/5** on the demo port; remaining Alan specs **25 passed** | Plan, specialists, Expert trace, follow-ups and the absence of approve/execute controls are browser-proven. Host iframe tests require the demo port (origin allowlist), not the isolated test port. |
+
+**Phase 3/4 verification:** `make test` **722 pytest + 14/14 live**; web **261
+tests**; `tsc` clean; build **166.90 kB gzip**; full benchmark **420/420** with
+**0 answerable refusals**; Playwright workspace **1/1**, core Alan **20/20**,
+host **5/5** and the remaining Alan specs **25 passed** (host requires the demo
+port's origin allowlist).

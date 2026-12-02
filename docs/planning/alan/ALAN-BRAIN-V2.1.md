@@ -542,6 +542,57 @@ benchmark re-run with context enabled.
 - Evidence: `evidence/alan/brain-v2.1-phase2-slice.json`; ledger ALAN-2
   BRAIN2.4–2.11; commit `ec594cb`.
 
+### Phase 3 complete — bounded parallel specialists (2026-12-01)
+
+- Eight in-process specialists (data, clinic, ops, compliance, grading, comms,
+  workspace, teacher) with explicit tool allowlists, permission intersection
+  and fixed **read-only** plans.
+- A broad multi-domain goal dispatches at most **three** specialists in
+  parallel. Each child is its own `agent_runs` row with `parent_run_id` and
+  `agent_name`; the parent records `ROUTE → SUBAGENT* → SYNTHESIS` and succeeds
+  only with combined, citable evidence.
+- Specialists cannot call each other, cannot plan freely and cannot reach a
+  propose or write tool. `AgentRuntime` rejects a tool outside the contract with
+  `TOOL_NOT_PERMITTED`.
+- Chat keeps curated single-agent plans for `overview_brief`, `parent_plan`,
+  `teacher_lesson`, `portal` and `clinic_medication`; only genuinely broad
+  goals fan out.
+- Child runs do not own the chat thread (`thread_id=NULL`), preserving the
+  one-active-run-per-thread database guarantee.
+- The 420-scenario gate exposed five routing regressions; all are fixed:
+  `leadership` no longer fans out a focused question, `what is waiting` no
+  longer steals grading, `channel`/`calendar` keep the Teams brief on comms,
+  `NEEDS_INPUT` is a clarification instead of FAILED, and the demo leave date
+  updates. The comms slice is **81/81**.
+
+### Phase 4 complete — the agent workspace UI (2026-12-01)
+
+- Plan card with per-step status and an Expert tool trace.
+- Specialist activity from child runs, visible while they run.
+- Proposal card with the action id and a link to the approval inbox; no
+  approve/send/execute control in chat.
+- Inline artifacts filtered by the answer's `run_id`.
+- Deterministic follow-up prompts.
+- Simple/Expert toggle (EN/AR).
+- Interrupt/redirect: Stop cancels; Redirect cancels, waits for the terminal
+  state, then sends the new instruction through the ordinary evidence path.
+- Verification: web **261 tests**, `tsc` clean, build **166.90 kB gzip**;
+  Playwright workspace spec registered.
+
+### Phase 3 and Phase 4 gates met (2026-12-02)
+
+- Full benchmark: **420/420 passed**, **0 answerable refusals**, all 16
+  categories green. Evidence: `evidence/alan/brain-v2.1-phase3.json`.
+- `make test`: **722 pytest + 14/14 live**; web **261 tests**; `tsc` clean;
+  build **166.90 kB gzip**.
+- Playwright: workspace **1/1**, core Alan (chat/plugin/approvals/RTL)
+  **20/20**, host iframe **5/5** on the demo port, remaining Alan specs
+  **25 passed**.
+- The 420 gate found five real regressions — `leadership` fan-out,
+  `what is waiting` stealing grading, the Teams meeting brief treated as a
+  generic brief, `NEEDS_INPUT` crashing a run, and a stale demo leave date.
+  All five are fixed and covered by tests.
+
 ### Correct phase order
 
 **2 → 3 → 4 → 5 → 6.** Phase 4 (Agent UI: plan card, subagent activity,

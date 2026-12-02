@@ -68,9 +68,11 @@ test("a broad brief shows a plan, specialists and an expert trace", async ({
   // Follow-ups are deterministic prompts, not model output.
   await expect(page.getByTestId("alan-followups")).toBeVisible();
 
-  // No write, approve or send control exists in the conversation surface.
+  // No approval or execution control exists in the conversation surface.
+  // (The composer's "Send" button sends a message to Alan, not an external
+  // notice; the external send path stays on the approvals page.)
   await expect(
-    page.getByRole("button", { name: /approve|send|execute/i }),
+    page.getByRole("button", { name: /approve|execute|send notice|send email/i }),
   ).toHaveCount(0);
 
   expect(errors.filter((text) => !text.includes("favicon"))).toEqual([]);
