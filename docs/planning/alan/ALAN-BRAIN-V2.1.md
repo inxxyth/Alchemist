@@ -620,6 +620,34 @@ proactive card test. The full **510/510** benchmark passes with **0 answerable
 refusals**, including **90/90** proactivity; evidence is
 `evidence/alan/brain-v2.1-phase5.json`.
 
+### Phase 6 hardening (2026-12-02)
+
+- Full **510/510** benchmark with **0 answerable refusals**; the 90-scenario
+  proactivity category is **90/90**. Evidence:
+  `evidence/alan/brain-v2.1-phase5.json`.
+- Latency envelope: p50 **693 ms**, p95 **735 ms**, p99 **3.42 s**, max
+  **6.70 s** across 510 scenarios; total run **402.2 s**. The Phase 3
+  comparison was p95 **1.38 s** and max **45.2 s**; the reduction comes from
+  treating `AWAITING_HUMAN` as terminal for the chat poll and from the
+  deterministic curated routes. Evidence:
+  `evidence/alan/brain-v2.1-phase6.json`.
+- Full Alan browser matrix: **50/50** (`make e2e-alan`), including the
+  proactive Overview card, RTL/Arabic, host iframe, voice and 360 px checks.
+  First paint at 1440 / 1024 / 360 is **186 / 218 / 210 ms** with zero
+  overflow. One voice timing test flaked in a full run and passed both alone
+  and in the clean re-run; no product regression was found.
+- Security, tenant and offline slices: **35 passed**
+  (`test_offline_mode.py test_security.py test_query_scope.py
+  test_alan_adversarial.py`).
+- Final Python gate: **737 pytest + 14/14 live**; web **266 tests**, `tsc`
+  clean, build **168.13 kB gzip**.
+- Adversarial review: **REQUEST-CHANGES**, **0 confirmed P0**. Verified
+  `API_KEYS` is school→secret, scanned the benchmark evidence for PII (clean),
+  and fixed three findings: the idempotent-run stuck schedule, `latest`
+  preferring an in-progress run, and the over-broad proactive scorer. The
+  scorer now requires `proactive.latest` in the executed steps and the specific
+  `proactive_<workflow>` evidence for each goal.
+
 ### Correct phase order
 
 **2 → 3 → 4 → 5 → 6.** Phase 4 (Agent UI: plan card, subagent activity,

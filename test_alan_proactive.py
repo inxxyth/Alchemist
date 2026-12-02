@@ -19,6 +19,7 @@ import json
 import os
 import time
 import uuid
+from datetime import datetime, timezone
 
 os.environ.setdefault("MSOE_LLM_EXTERNAL", "off")
 os.environ.setdefault("MSOE_DATA_REGION", "uae-north")
@@ -322,6 +323,45 @@ def test_run_is_idempotent_and_owns_one_message(school):
     assert _count("approval_actions", school) == 0
 
 
+def test_idempotent_run_repairs_a_due_schedule(school):
+    first = proactive_worker.run_workflow(
+        school, "grading_scan", actor="test.harness")
+    assert first["created"] is True
+    chat_service._execute(
+        "UPDATE agent_schedules SET next_run_at = NOW() - INTERVAL '1 hour' "
+        "WHERE school_id = %s AND workflow = 'grading_scan'",
+        (school,),
+    )
+
+    again = proactive_worker.run_workflow(
+        school, "grading_scan", actor="test.harness")
+    assert again["created"] is False
+    schedule = chat_service._one(
+        "SELECT next_run_at FROM agent_schedules "
+        "WHERE school_id = %s AND workflow = 'grading_scan'",
+        (school,),
+    )
+    assert schedule and schedule["next_run_at"] is not None
+    assert schedule["next_run_at"] > datetime.now(timezone.utc)
+
+
+def test_latest_ignores_an_in_progress_run(school):
+    first = proactive_worker.run_workflow(
+        school, "grading_scan", actor="test.harness")
+    assert first["created"] is True
+
+    # A newer PLANNING run must not hide the completed scan.
+    from agent import trace
+    trace.start_run(
+        "prcprobeinprogress00001", school, "test.harness", "service",
+        "In-progress probe", trace.goal_digest("probe"), "proactive_grading_scan",
+        max_steps=1, max_llm_calls=0, deadline_s=30,
+    )
+    latest = proactive_worker.latest_proactive(school, "grading_scan")
+    assert latest["run_id"] == first["run_id"]
+    assert latest["status"] == "OK"
+
+
 def test_latest_is_tenant_scoped(school):
     empty = proactive_worker.latest_proactive(school)
     assert empty["status"] == "OK"
@@ -383,6 +423,11 @@ def test_chat_answers_with_the_latest_scan_evidence(school):
     assert answer["content"]
     kinds = {pill.get("kind") for pill in answer.get("evidence") or []}
     assert "proactive_attendance" in kinds
+    thread_body = client.get(f"/api/v1/chat/threads/{thread_id}",
+                             headers=_headers()).json()
+    tools = {step.get("tool") for step in
+             (thread_body.get("run") or {}).get("steps") or []}
+    assert "proactive.latest" in tools
     assert _count("approval_actions", school) == 0
     assert _count_outbox(school) == 0
 

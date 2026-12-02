@@ -268,8 +268,13 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             raise HTTPException(status_code=404,
                                 detail="Thread not found") from exc
         messages = chat_service.list_messages(thread_id, school_id)
+        run = chat_service.latest_run(thread_id, school_id)
+        if run is not None:
+            # Mirror the SSE snapshot: the workspace and the benchmark both
+            # need the executed tool names, not just the status.
+            run["steps"] = chat_service.run_steps(str(run["run_id"]))
         return {"status": "OK", "thread": thread, "messages": messages,
-                "run": chat_service.latest_run(thread_id, school_id)}
+                "run": run}
 
     @router.post("/threads/{thread_id}/messages", status_code=202)
     def post_message(thread_id: str, body: MessageCreate,

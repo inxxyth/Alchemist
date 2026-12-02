@@ -264,6 +264,10 @@ def run_workflow(school_id: str, workflow: str,
         ensure_schedule(school_id, workflow, actor)
         existing = _existing_run(run_id, school_id)
         if existing and str(existing.get("status")) in TERMINAL and not force:
+            # A previous attempt may have finalized the run but failed before
+            # advancing the schedule. Repair the schedule here so a terminal
+            # run can never leave the row due forever.
+            _touch_schedule(school_id, workflow)
             return {
                 "created": False,
                 "idempotent": True,
@@ -389,11 +393,11 @@ def latest_proactive(school_id: str,
             """
             SELECT run_id, status, outcome, started_at, ended_at
               FROM agent_runs
-             WHERE school_id = %s AND intent = %s
-             ORDER BY COALESCE(ended_at, started_at) DESC
+             WHERE school_id = %s AND intent = %s AND status = ANY(%s)
+             ORDER BY ended_at DESC NULLS LAST, started_at DESC
              LIMIT 1
             """,
-            (school_id, f"proactive_{workflow}"),
+            (school_id, f"proactive_{workflow}", sorted(TERMINAL)),
         )
         payload = _stored_payload(run, school_id, workflow)
         return _with_run(payload, run, workflow, today)
@@ -403,10 +407,11 @@ def latest_proactive(school_id: str,
         SELECT DISTINCT ON (intent)
                run_id, status, outcome, started_at, ended_at, intent
           FROM agent_runs
-         WHERE school_id = %s AND intent = ANY(%s)
-         ORDER BY intent, COALESCE(ended_at, started_at) DESC
+         WHERE school_id = %s AND intent = ANY(%s) AND status = ANY(%s)
+         ORDER BY intent, ended_at DESC NULLS LAST, started_at DESC
         """,
-        (school_id, [f"proactive_{wf}" for wf in proactive.WORKFLOWS]),
+        (school_id, [f"proactive_{wf}" for wf in proactive.WORKFLOWS],
+         sorted(TERMINAL)),
     )
     by_intent = {str(row["intent"]): row for row in rows}
     items = [

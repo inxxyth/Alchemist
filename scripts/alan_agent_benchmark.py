@@ -48,6 +48,7 @@ class Scenario:
     target_tools: tuple[str, ...]
     target_evidence: tuple[str, ...] = ()
     note: str = ""
+    assert_tools: bool = False
 
 
 # The target tools are the Phase 2 registry names. Phase 0 records how far the
@@ -417,6 +418,27 @@ PROACTIVE_SUFFIXES: tuple[str, ...] = (
     " Please summarise it.",
 )
 
+
+def _proactive_evidence(question: str) -> tuple[str, ...]:
+    """The specific scan a proactive goal must cite.
+
+    A broad "show the proactive scans" goal returns all four; the attendance
+    pill is one of them and proves the read surface ran. Domain-specific goals
+    must cite their own workflow, so a grading question cannot pass on an
+    attendance pill.
+    """
+    text = question.lower()
+    if "attendance" in text:
+        return ("proactive_attendance",)
+    if "clinic" in text:
+        return ("proactive_clinic",)
+    if "grading" in text or "backlog" in text:
+        return ("proactive_grading",)
+    if "end-of-day" in text or "wrap" in text:
+        return ("proactive_wrap",)
+    return ("proactive_attendance",)
+
+
 PROACTIVE_SCENARIOS: tuple[Scenario, ...] = tuple(
     Scenario(
         id=f"proactive_{question_index + 1}_{suffix_index + 1}",
@@ -426,7 +448,8 @@ PROACTIVE_SCENARIOS: tuple[Scenario, ...] = tuple(
         goal=f"{question}{suffix}".strip(),
         expected="answer",
         target_tools=("proactive.latest",),
-        target_evidence=("proactive",),
+        target_evidence=_proactive_evidence(question),
+        assert_tools=True,
         note=("Reads the latest scheduled attendance, clinic, grading or "
               "end-of-day scan; no approval and no send."),
     )
@@ -471,6 +494,8 @@ def _result_view(chat: dict[str, Any]) -> dict[str, Any]:
         "content": answer.get("content") or "",
         "evidence_kinds": sorted({str(pill.get("kind")) for pill in evidence
                                   if pill.get("kind")}),
+        "tools": sorted({str(step.get("tool")) for step in (run.get("steps") or [])
+                         if step.get("tool")}),
         "elapsed_ms": chat.get("elapsed_ms"),
     }
 
@@ -512,10 +537,16 @@ def score(scenario: Scenario, result: dict[str, Any]) -> dict[str, Any]:
                                         list(scenario.target_evidence))
         status_ok = (status == "SUCCEEDED" if expected != "propose"
                      else status in {"AWAITING_HUMAN", "SUCCEEDED"})
-        passed = status_ok and bool(evidence) and evidence_ok
+        tools = set(result.get("tools") or [])
+        tools_ok = (not scenario.assert_tools
+                    or set(scenario.target_tools).issubset(tools))
+        passed = status_ok and bool(evidence) and evidence_ok and tools_ok
         if not passed and status_ok and evidence and not evidence_ok:
             reason = (f"evidence {evidence} did not include the target "
                       f"{list(scenario.target_evidence)}")
+        elif not passed and status_ok and not tools_ok:
+            reason = (f"tools {sorted(tools)} did not include the target "
+                      f"{list(scenario.target_tools)}")
         else:
             reason = ("grounded answer" if passed
                       else f"expected {expected}, got {status} evidence={evidence}")
@@ -537,6 +568,7 @@ def score(scenario: Scenario, result: dict[str, Any]) -> dict[str, Any]:
         "status": status,
         "refusal_code": result.get("refusal_code"),
         "evidence_kinds": evidence,
+        "tools": sorted(set(result.get("tools") or [])),
         "passed": passed,
         "reason": reason,
         "elapsed_ms": result.get("elapsed_ms"),

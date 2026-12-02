@@ -40,7 +40,10 @@ def test_proactivity_gate_is_ninety_grounded_scenarios() -> None:
             if scenario.category == "proactivity"]
     assert len(rows) == 90
     assert all("proactive.latest" in scenario.target_tools for scenario in rows)
-    assert all(scenario.target_evidence == ("proactive",) for scenario in rows)
+    assert all(scenario.assert_tools for scenario in rows)
+    assert all(scenario.target_evidence for scenario in rows)
+    assert all(scenario.target_evidence[0].startswith("proactive_")
+               for scenario in rows)
     assert all(scenario.expected == "answer" for scenario in rows)
 
 

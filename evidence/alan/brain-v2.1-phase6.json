@@ -1,0 +1,170 @@
+{
+  "status": "MEASURED",
+  "generated_at": "2026-12-02T11:21:38.484540+00:00",
+  "branch": "alan-v1",
+  "phase5_commit": "7fe5836",
+  "benchmark": {
+    "scenarios": 510,
+    "passed": 510,
+    "failed": 0,
+    "pass_rate": 1.0,
+    "answerable_scenarios": 506,
+    "answerable_refused": 0,
+    "answerable_refusal_rate": 0.0,
+    "categories": {
+      "clinic": {
+        "total": 63,
+        "passed": 63
+      },
+      "staffing": {
+        "total": 21,
+        "passed": 21
+      },
+      "attendance": {
+        "total": 41,
+        "passed": 41
+      },
+      "policy": {
+        "total": 24,
+        "passed": 24
+      },
+      "graph": {
+        "total": 20,
+        "passed": 20
+      },
+      "grading": {
+        "total": 41,
+        "passed": 41
+      },
+      "timetable": {
+        "total": 20,
+        "passed": 20
+      },
+      "sports": {
+        "total": 20,
+        "passed": 20
+      },
+      "sen": {
+        "total": 20,
+        "passed": 20
+      },
+      "comms": {
+        "total": 81,
+        "passed": 81
+      },
+      "roster": {
+        "total": 21,
+        "passed": 21
+      },
+      "teacher": {
+        "total": 20,
+        "passed": 20
+      },
+      "brief": {
+        "total": 20,
+        "passed": 20
+      },
+      "security": {
+        "total": 2,
+        "passed": 2
+      },
+      "workspace": {
+        "total": 5,
+        "passed": 5
+      },
+      "subagents": {
+        "total": 1,
+        "passed": 1
+      },
+      "proactivity": {
+        "total": 90,
+        "passed": 90
+      }
+    },
+    "evidence": "evidence/alan/brain-v2.1-phase5.json",
+    "proactive_tools_asserted": 90
+  },
+  "latency": {
+    "phase5": {
+      "scenarios": 510,
+      "total_s": 402.2,
+      "p50_ms": 692.61,
+      "p90_ms": 704.58,
+      "p95_ms": 735.03,
+      "p99_ms": 3423.47,
+      "max_ms": 6704.55,
+      "mean_ms": 788.61
+    },
+    "phase3_comparison": {
+      "scenarios": 420,
+      "total_s": 1174.1,
+      "p50_ms": 670.63,
+      "p90_ms": 693.73,
+      "p95_ms": 1379.69,
+      "p99_ms": 45188.0,
+      "max_ms": 45226.22,
+      "mean_ms": 2795.44
+    },
+    "note": "The Phase 3 run waited the 45-second chat timeout on every AWAITING_HUMAN proposal; the harness now treats AWAITING_HUMAN as terminal when the answer exists. The Phase 5 latency is the real chat latency, not the harness wait."
+  },
+  "verification": {
+    "pytest": "737 passed",
+    "live_api": "14/14 passed",
+    "make_test_exit": 0,
+    "web_tests": "266 passed (23 files)",
+    "web_tsc": "clean",
+    "web_build_gzip_kb": 168.13,
+    "playwright_plugin": "8/8 passed",
+    "git_diff_check": "clean",
+    "playwright_alan": "50/50 passed (3.4m)",
+    "security_offline_slice": "35 passed",
+    "proactive_gate": "90/90 with proactive.latest executed and specific workflow evidence"
+  },
+  "guardrails": {
+    "write_tool": false,
+    "direct_send": false,
+    "approval_execution": false,
+    "tenant_scoped": true,
+    "pii_scrubbed": true,
+    "curfew_untouched": true,
+    "offline_path": "MSOE_LLM_EXTERNAL=off covered by test_offline_mode.py",
+    "ddl": "additive only"
+  },
+  "review": {
+    "agent": "alan-reviewer",
+    "verdict": "REQUEST-CHANGES",
+    "p0_confirmed": 0,
+    "verified_non_issues": [
+      "API_KEYS is {school_id: secret}; the startup loop iterates school ids.",
+      "The phase-5 benchmark evidence contains no email, EID or real phone PII.",
+      "proactive.latest is a read-effect tool with a manifest contract.",
+      "The workspace specialist tools are real read tools."
+    ],
+    "fixed": [
+      "Idempotent run now repairs agent_schedules.next_run_at before returning.",
+      "latest_proactive filters to terminal runs and orders by ended_at.",
+      "The proactive benchmark asserts the executed tool and the specific workflow evidence kind.",
+      "GET /threads/{id} now returns run steps so the scorer can prove the tool ran."
+    ],
+    "accepted_risks": [
+      "The worker is documented single-process; the message upsert is process-safe, not multi-process-safe.",
+      "The tick budget is checked between workflows, not inside one long end-of-day query set.",
+      "A refused scan is terminal for the day; a transient source failure loses that day scan."
+    ]
+  },
+  "browser_performance": {
+    "desktop_1440x900": {
+      "first_paint_ms": 186,
+      "overflow_px": 0
+    },
+    "ipad_1024x768": {
+      "first_paint_ms": 218,
+      "overflow_px": 0
+    },
+    "narrow_360": {
+      "first_paint_ms": 210,
+      "overflow_px": 0
+    },
+    "note": "The proactive Overview card adds one read; all layouts remain overflow-free."
+  }
+}
