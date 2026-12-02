@@ -593,6 +593,33 @@ benchmark re-run with context enabled.
   generic brief, `NEEDS_INPUT` crashing a run, and a stale demo leave date.
   All five are fixed and covered by tests.
 
+### Phase 5 complete — proactive scans and the end-of-day wrap (2026-12-02)
+
+- Four read-only scans per school-day, scheduled in `agent_schedules` at
+  **07:30 / 10:00 / 15:00 / 17:00 GST**: attendance, clinic, grading and the
+  end-of-day wrap.
+- Each payload carries counted lines, a deterministic answer, typed table
+  blocks, task proposals with a reason, the source and an evidence row. A
+  source that cannot be read is a typed `NO_EVIDENCE` refusal named by table,
+  never a zero. Every number in the answer is also in the evidence counts map.
+- The worker is idempotent per `school + workflow + GST date`, writes one
+  assistant message per run in a system-owned “Proactive briefs” thread, defers
+  a failed school/workflow for 15 minutes and audits
+  `proactive.<workflow>.run`. It imports no approval store, outbox or transport
+  and stages nothing.
+- `GET /api/v1/chat/proactive/latest` and `POST /api/v1/chat/proactive/run` are
+  `PERMISSION_CHAT`, tenant-scoped and read-only. Chat also has a
+  `proactive.latest` read tool; “what did the attendance scan find?” and “show
+  the proactive scans” cite the persisted scan evidence.
+- The Overview has a read-only “Proactive scans · today” card with counted
+  lines and proposed tasks; it has no approve, execute or send control.
+
+**Verification:** `make test` **735 pytest + 14/14 live**; web **266 tests**;
+`tsc` clean; build **168.13 kB gzip**; Playwright plugin **8/8**, including the
+proactive card test. The full **510/510** benchmark passes with **0 answerable
+refusals**, including **90/90** proactivity; evidence is
+`evidence/alan/brain-v2.1-phase5.json`.
+
 ### Correct phase order
 
 **2 → 3 → 4 → 5 → 6.** Phase 4 (Agent UI: plan card, subagent activity,

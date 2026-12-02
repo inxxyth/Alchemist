@@ -29,10 +29,19 @@ def test_benchmark_covers_the_required_categories() -> None:
     for required in (
         "clinic", "staffing", "attendance", "policy", "graph", "grading",
         "timetable", "sports", "sen", "comms", "roster", "teacher", "brief",
-        "security", "workspace", "subagents",
+        "security", "workspace", "subagents", "proactivity",
     ):
         assert required in categories
     assert {scenario.language for scenario in SCENARIOS} >= {"en", "ar"}
+
+
+def test_proactivity_gate_is_ninety_grounded_scenarios() -> None:
+    rows = [scenario for scenario in SCENARIOS
+            if scenario.category == "proactivity"]
+    assert len(rows) == 90
+    assert all("proactive.latest" in scenario.target_tools for scenario in rows)
+    assert all(scenario.target_evidence == ("proactive",) for scenario in rows)
+    assert all(scenario.expected == "answer" for scenario in rows)
 
 
 def test_answerable_scenario_passes_only_with_evidence() -> None:

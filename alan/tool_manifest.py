@@ -339,6 +339,10 @@ TOOLS: tuple[ToolContract, ...] = (
     _read("memory.list", "memory", "List the caller's preferences.", "chat", evidence=MEMORY_EVIDENCE),
 
     # --- worklog / ROI -----------------------------------------------------
+    _read("proactive.latest", "dashboard",
+          "Latest scheduled scans and task proposals; read-only.",
+          "dashboard", implemented=True,
+          evidence=("source", "as_of", "row_count")),
     _read("roi.estimate", "worklog", "Hours returned by workflow; assumptions stated.", "dashboard", implemented=True),
     _read("worklog.summary", "worklog",
           "Runs, tool steps, approvals and artifacts in a window.",

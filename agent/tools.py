@@ -3221,6 +3221,100 @@ def artifacts_describe(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     }])
 
 
+def proactive_latest(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """The latest scheduled scans and task proposals, read-only.
+
+    A scan that has not run is named, not rendered as a zero. The tool never
+    schedules, stages, approves or sends; it reads the payloads the Phase 5
+    worker already persisted.
+    """
+    workflow = str(args.get("workflow") or "").strip() or None
+    from alan import proactive_worker
+
+    try:
+        data = proactive_worker.latest_proactive(ctx.school_id, workflow)
+    except ValueError as exc:
+        return _fail(policy.REFUSAL_ARGS_INVALID, str(exc))
+
+    scans = data.get("workflows") or []
+    if workflow:
+        scans = [data] if data.get("workflow") else []
+
+    readable = [scan for scan in scans
+                if str(scan.get("status") or "") == "OK"]
+    if not readable:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            "No proactive scan has produced a readable payload yet.",
+        )
+
+    lines: list[dict[str, Any]] = []
+    tasks: list[dict[str, Any]] = []
+    evidence: list[dict[str, Any]] = []
+    summaries: list[str] = []
+    unavailable: list[dict[str, Any]] = []
+    workflow_rows: list[dict[str, Any]] = []
+    for scan in scans:
+        name = str(scan.get("workflow") or "")
+        label = str(scan.get("label") or name)
+        status = str(scan.get("status") or "")
+        workflow_rows.append({
+            "workflow": name,
+            "label": label,
+            "status": status,
+            "run_status": scan.get("run_status"),
+            "local_date": scan.get("local_date"),
+            "stale": bool(scan.get("stale")),
+            "line_count": len(scan.get("lines") or []),
+            "task_count": len(scan.get("tasks") or []),
+        })
+        if status == "OK":
+            summaries.append(f"{label}: {scan.get('summary') or 'counted scan'}")
+            for line in scan.get("lines") or []:
+                if not isinstance(line, dict):
+                    continue
+                lines.append({
+                    "workflow": name,
+                    "key": line.get("key"),
+                    "label": line.get("label"),
+                    "count": line.get("count"),
+                    "unit": line.get("unit"),
+                    "source": line.get("source"),
+                    "as_of": line.get("as_of"),
+                })
+            for task in scan.get("tasks") or []:
+                if not isinstance(task, dict):
+                    continue
+                tasks.append({
+                    "workflow": name,
+                    "proposal": task.get("proposal"),
+                    "reason": task.get("reason"),
+                    "priority": task.get("priority"),
+                })
+            for pill in scan.get("evidence") or []:
+                if isinstance(pill, dict) and pill.get("kind"):
+                    evidence.append(pill)
+        else:
+            unavailable.append({"workflow": name, "label": label,
+                                "status": status})
+            summaries.append(
+                f"{label}: " + ("not run yet." if status == "NOT_YET"
+                                else "refused; source not readable."))
+
+    as_of = data.get("as_of") or datetime.now(timezone.utc).isoformat()
+    summary = " ".join(summaries)
+    return ToolResult(ok=True, observation={
+        "status": "OK",
+        "as_of": as_of,
+        "local_date": data.get("local_date"),
+        "workflows": workflow_rows,
+        "lines": lines[:40],
+        "tasks": tasks[:20],
+        "unavailable": unavailable,
+        "summary": summary,
+    }, evidence=evidence[:24])
+
+
 def worklog_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """What Alan did in a window: runs, steps, approvals staged and artifacts."""
     try:
@@ -4248,6 +4342,25 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=artifacts_describe,
+    ),
+    "proactive.latest": ToolSpec(
+        name="proactive.latest",
+        summary=(
+            "Latest scheduled proactive scans and task proposals: attendance, "
+            "clinic, grading and the end-of-day wrap. Read-only; never "
+            "schedules, stages, approves or sends."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "workflow": {"type": "string"},
+            },
+            "required": [],
+        },
+        permission="dashboard",
+        effect="read",
+        idempotent=True,
+        handler=proactive_latest,
     ),
     "worklog.summary": ToolSpec(
         name="worklog.summary",

@@ -8,6 +8,7 @@ import type {
   ChatThread,
 } from "../lib/chat";
 import type { MorningBrief } from "../lib/brief";
+import type { ProactiveLatest } from "../lib/proactive";
 import type { DataHealth, WelfareScan } from "../lib/welfare";
 import type { FamilyShield, OutreachSummary } from "../lib/shield";
 import type { ModerationSummary } from "../lib/moderation";
@@ -677,6 +678,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ force }),
     }),
+  // Brain v2.1 Phase 5: the latest scheduled scans and task proposals. Read-only.
+  proactiveLatest: () =>
+    request<ProactiveLatest>("/api/v1/chat/proactive/latest"),
   // Day 5 case cards. Read-only, tenant-scoped, chat permission.
   welfareCases: () => request<WelfareScan>("/api/v1/chat/welfare/cases"),
   dataHealth: (gradeLevel?: number) =>

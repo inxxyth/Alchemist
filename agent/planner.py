@@ -160,6 +160,19 @@ def _window_from_goal(goal: str) -> str:
     return "this_week"
 
 
+def _proactive_workflow_from_goal(goal: str) -> Optional[str]:
+    text = str(goal or "").lower()
+    if "end-of-day" in text or "end of day" in text or "wrap" in text:
+        return "end_of_day"
+    if "grading" in text or "moderation" in text or "backlog" in text:
+        return "grading_scan"
+    if "clinic" in text:
+        return "clinic_scan"
+    if "attendance" in text:
+        return "attendance_scan"
+    return None
+
+
 def _medication_from_goal(goal: str) -> Optional[str]:
     text = str(goal or "").lower()
     for alias in sorted(_CLINIC_MEDICATION_ALIASES, key=len, reverse=True):
@@ -298,6 +311,15 @@ class DeterministicPlanner:
         ]
 
     def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "proactive":
+            args: dict[str, Any] = {}
+            workflow = _proactive_workflow_from_goal(self.goal)
+            if workflow:
+                args["workflow"] = workflow
+            return [
+                _plan_step(1, "proactive.latest", args,
+                           "Read the latest scheduled scans and task proposals."),
+            ]
         if self.intent == "clinic_visits":
             return [
                 _plan_step(1, "clinic.visits.summary",

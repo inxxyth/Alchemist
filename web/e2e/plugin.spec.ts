@@ -309,6 +309,45 @@ test("the grading moderation and portal co-sign cards agree with the API", async
   await expect(cosignCard.getByRole("link")).toHaveCount(0);
 });
 
+test("the proactive card is read-only and agrees with the API", async ({
+  page,
+  request,
+}) => {
+  // Run all four writes-nothing scans so the card does not depend on the
+  // wall-clock hitting 07:30, 10:00, 15:00 or 17:00 during the test.
+  for (const workflow of [
+    "attendance_scan",
+    "clinic_scan",
+    "grading_scan",
+    "end_of_day",
+  ]) {
+    const response = await request.post(`${API}/api/v1/chat/proactive/run`, {
+      headers: { "X-API-Key": API_KEY },
+      data: { workflow },
+    });
+    expect(response.ok()).toBeTruthy();
+    const body = await response.json();
+    expect(body.workflow).toBe(workflow);
+    expect(body.payload.status).toBe("OK");
+  }
+
+  await page.goto(`${API}/app/plugin`);
+  const card = page.getByTestId("alan-proactive");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Proactive scans · today");
+  await expect(card).toContainText("Attendance scan");
+  await expect(card).toContainText("Clinic scan");
+  await expect(card).toContainText("Grading backlog");
+  await expect(card).toContainText("End-of-day wrap");
+  await expect(card.getByTestId("alan-proactive-line").first()).toBeVisible();
+  await expect(card.getByTestId("alan-proactive-task").first()).toBeVisible();
+
+  // Read-only: no approve, execute or send control in the card.
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("link")).toHaveCount(0);
+  await expect(card).toContainText("Scans are reads");
+});
+
 test("every pre-existing route still renders under the service session", async ({ page }) => {
   for (const route of EXISTING_ROUTES) {
     await page.goto(`${API}${route.path}`);

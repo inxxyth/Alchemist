@@ -30,6 +30,7 @@ from . import data_health as data_health_service
 from . import family_shield
 from . import grading_moderation
 from . import portal_cosign
+from . import proactive_worker
 from . import sen_binder
 from . import sports as sports_service
 from . import teacher_studio
@@ -70,6 +71,17 @@ class BriefRunRequest(BaseModel):
     force: bool = Field(
         False,
         description="Refresh today's brief in place instead of returning it",
+    )
+
+
+class ProactiveRunRequest(BaseModel):
+    workflow: Optional[str] = Field(
+        None, max_length=64,
+        description="One workflow, or every proactive workflow when omitted",
+    )
+    force: bool = Field(
+        False,
+        description="Refresh today's scan in place instead of returning it",
     )
 
 
@@ -455,6 +467,37 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         school_id, _person_id = _require_permission(
             request, PERMISSION_CHAT, "GET /api/v1/chat/briefs/latest")
         return brief_worker.latest_brief(school_id)
+
+    # Brain v2.1 Phase 5 — proactive scans.  Every endpoint is read-only: a
+    # scan produces a payload, a run row and one message, and stages nothing.
+    @router.post("/proactive/run")
+    def run_proactive(request: Request,
+                      body: Optional[ProactiveRunRequest] = None
+                      ) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_CHAT, "POST /api/v1/chat/proactive/run")
+        workflow = (body.workflow if body else None) or None
+        force = bool(body and body.force)
+        try:
+            if workflow:
+                result = proactive_worker.run_workflow(
+                    school_id, workflow, actor=person_id, force=force)
+                return {"status": "OK", "school_id": school_id, **result}
+            results = proactive_worker.run_all(
+                school_id, actor=person_id, force=force)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "OK", "school_id": school_id, "results": results}
+
+    @router.get("/proactive/latest")
+    def latest_proactive(request: Request,
+                         workflow: Optional[str] = None) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/proactive/latest")
+        try:
+            return proactive_worker.latest_proactive(school_id, workflow)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # ALAN-1 Day 5 — the two deterministic case cards. Read-only; no write
     # endpoint, no stage, no send. Both are tenant-scoped from the session.

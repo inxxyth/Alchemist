@@ -45,6 +45,7 @@ import {
 import { DataHealthCard, WelfareCard } from "./WelfareCards";
 import { AttendanceOutreachCard, FamilyShieldCard } from "./OutreachCards";
 import { GradingModerationCard, PortalCosignCard } from "./ModerationCards";
+import { ProactiveCard } from "./ProactiveCard";
 
 const TILE_LABELS: MessageKey[] = [
   "tileNeedsYou",
@@ -251,6 +252,7 @@ export function Overview() {
         testId="alan-overview-needs-you"
       >
         <div className="alan-signal-grid">
+          <ProactiveCard />
           <WelfareCard />
           <FamilyShieldCard />
           <AttendanceOutreachCard />

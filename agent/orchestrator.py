@@ -119,7 +119,7 @@ SPECIALISTS: dict[str, SubagentSpec] = {
         tool_names=frozenset({
             "approvals.list", "approvals.detail", "audit.recent",
             "artifacts.list", "artifacts.describe", "worklog.summary",
-            "roi.summary", "memory.get",
+            "roi.summary", "memory.get", "proactive.latest",
         }),
     ),
     "teacher": SubagentSpec(

@@ -595,6 +595,17 @@ def _startup() -> None:
     except Exception as exc:
         print(f"[startup] morning brief worker not started "
               f"({type(exc).__name__})", flush=True)
+    # Brain v2.1 Phase 5 — four read-only proactive scans per school-day.
+    # Same in-process worker model as the brief; a scheduling failure never
+    # stops the API boot.
+    try:
+        from alan import proactive_worker
+        for configured_school in API_KEYS:
+            proactive_worker.ensure_schedules(configured_school)
+        proactive_worker.start_scheduler()
+    except Exception as exc:
+        print(f"[startup] proactive worker not started "
+              f"({type(exc).__name__})", flush=True)
     # Clinic tables are additive and idempotent; the UI can open an episode
     # on the first request after `make demo-fast`.
     clinic_service.ensure_schema()
@@ -621,6 +632,11 @@ def _shutdown() -> None:
     try:
         from alan import worker as alan_brief_worker
         alan_brief_worker.stop_scheduler()
+    except Exception:
+        pass
+    try:
+        from alan import proactive_worker
+        proactive_worker.stop_scheduler()
     except Exception:
         pass
     if neo4j_driver is not None:

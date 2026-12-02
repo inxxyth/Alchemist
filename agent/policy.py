@@ -112,12 +112,23 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
     "grading": frozenset({"grading_queue", "grading_submission",
                            "grading_rubric_gap", "grading_analytics",
                            "rubric_evaluation"}),
+    "proactive": frozenset({"proactive_attendance", "proactive_clinic",
+                             "proactive_grading", "proactive_wrap"}),
 }
 
 _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("overview_brief", ("morning brief", "what needs me", "what changed in the school",
                         "since yesterday", "school brief",
                         "الملخص الصباحي", "ما الذي يحتاجني")),
+    # Phase 5 proactivity. The phrases are specific: a plain "attendance" or
+    # "clinic" question must keep its domain intent.
+    ("proactive", ("proactive scan", "proactive scans", "scheduled scan",
+                   "scheduled scans", "attendance scan", "clinic scan",
+                   "grading scan", "grading backlog", "end-of-day wrap",
+                   "end of day wrap", "task proposals", "proactive task",
+                   "proactive tasks", "what did the scans find",
+                   "الفحوص الاستباقية", "فحص الحضور", "فحص العيادة",
+                   "ملخص نهاية اليوم")),
     # Agent workspace reads. These are deliberately specific phrases: a bare
     # "approval" or "audit" must not steal a compliance or policy question.
     ("worklog", ("worklog", "work log", "what did you do", "what have you done",

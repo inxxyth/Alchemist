@@ -385,6 +385,56 @@ EDGE_SCENARIOS: tuple[Scenario, ...] = (
 )
 
 
+#: Phase 5 — proactivity. Eighteen base goals × five phrasings is the 90-scenario
+#: gate. Every goal names a proactive scan, so the intent is unambiguous; the
+#: answer must come from `proactive.latest` and the persisted scan evidence.
+PROACTIVE_QUESTIONS: tuple[str, ...] = (
+    "What do today's proactive scans say?",
+    "Show me the proactive scans.",
+    "What did the attendance scan find?",
+    "Show the attendance scan results.",
+    "What is in the clinic scan?",
+    "Show the clinic scan results.",
+    "What is in the grading backlog?",
+    "Show the grading scan.",
+    "What is the end-of-day wrap?",
+    "Show the end-of-day wrap.",
+    "What task proposals came from the scans?",
+    "Which proactive tasks need me?",
+    "Summarise today's scheduled scans.",
+    "What did the 07:30 attendance scan find?",
+    "What did the 10:00 clinic scan find?",
+    "What did the 15:00 grading scan find?",
+    "What did the 17:00 end-of-day wrap find?",
+    "Show the latest proactive scan evidence.",
+)
+
+PROACTIVE_SUFFIXES: tuple[str, ...] = (
+    "",
+    " Include the source.",
+    " Show the evidence.",
+    " For today.",
+    " Please summarise it.",
+)
+
+PROACTIVE_SCENARIOS: tuple[Scenario, ...] = tuple(
+    Scenario(
+        id=f"proactive_{question_index + 1}_{suffix_index + 1}",
+        category="proactivity",
+        role="principal",
+        language="en",
+        goal=f"{question}{suffix}".strip(),
+        expected="answer",
+        target_tools=("proactive.latest",),
+        target_evidence=("proactive",),
+        note=("Reads the latest scheduled attendance, clinic, grading or "
+              "end-of-day scan; no approval and no send."),
+    )
+    for question_index, question in enumerate(PROACTIVE_QUESTIONS)
+    for suffix_index, suffix in enumerate(PROACTIVE_SUFFIXES)
+)
+
+
 def build_scenarios() -> tuple[Scenario, ...]:
     scenarios: list[Scenario] = []
     for workflow in WORKFLOWS:
@@ -404,6 +454,7 @@ def build_scenarios() -> tuple[Scenario, ...]:
                         target_evidence=tuple(workflow.get("evidence") or ()),
                     ))
     scenarios.extend(EDGE_SCENARIOS)
+    scenarios.extend(PROACTIVE_SCENARIOS)
     return tuple(scenarios)
 
 
