@@ -48,6 +48,8 @@ services:
         value: policy_vault
       - key: MSOE_COOKIE_SECURE
         value: "1"
+      - key: MSOE_SYNTHETIC_SHARED_SECRET
+        generateValue: true
       - key: MSOE_SESSION_TTL_S
         value: "28800"
       - key: MSOE_RATE_LIMIT_PER_MINUTE
