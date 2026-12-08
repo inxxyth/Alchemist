@@ -55,11 +55,11 @@ and grading over the last month; prepare a written leadership brief.*
   `campaigns.preview`, `capability.*` and the remaining read/propose tools.
 - Total: 52 tools in the manifest; every effect is `read` or `propose`.
 
-**AI model:** OpenRouter, default free variant
-`nvidia/nemotron-3.5-lightning:free`; the whole catalogue is selectable and
-spend is bounded on the provider key. `llm_client.validate_model_id` rejects
-only malformed ids before any network call. Offline path:
-`MSOE_LLM_EXTERNAL=off` uses the deterministic planner.
+**AI model:** OpenRouter, whole catalogue selectable. The hosted demo runs
+`qwen/qwen4-35b-a3b` with `meta/muse-ember` as fallback; the recorded evaluation
+ran on the free tier. `llm_client.validate_model_id` rejects only malformed ids
+before any network call. Offline path: `MSOE_LLM_EXTERNAL=off` uses the
+deterministic planner.
 
 **Data stores:** PostgreSQL for roster, attendance, clinic, grading, approvals,
 outbox, audit and goals; Neo4j for the policy/risk graph, with a Python/SQL
@@ -139,7 +139,7 @@ audited; the outbox is replay-safe with retries and dead letters.
 
 | Item | Status | Value |
 |---|---|---|
-| Model inference | Measured | **$0** on the default free OpenRouter variant; the catalogue is open and spend is bounded on the key |
+| Model inference | Measured | **$0** on the free tier for the recorded 30-job evaluation; the hosted demo uses qwen4 at **$0.028 per brief** (measured) |
 | Tools | Measured | **$0** marginal (local Postgres/Neo4j; no paid API) |
 | Hosting | **NOT YET MEASURED** | Human must price the 5-month judge host |
 | Retries | Measured | No marginal inference cost on the free tier |
@@ -192,8 +192,8 @@ See [COST_PER_TASK.md](COST_PER_TASK.md) for the measured/assumed split.
 
 - Local prototype: `http://127.0.0.1:8000/app/plugin` (synthetic key
   `demo-api-key-2026`)
-- Hosted prototype: `https://alan-by-alchemist.fly.dev/app/plugin`
-  (judge key `alan-judge-9737bcad10506c144da616be4251ae5f`; Fly Frankfurt,
+- Hosted prototype: `https://alan-by-alchemist.onrender.com/app/plugin`
+  (judge key `alan-judge-9737bcad10506c144da616be4251ae5f`; Render Frankfurt,
   synthetic data only)
 - Repository: `https://github.com/inxxyth/Alchemist`
 - Judge guide: [JUDGE_GUIDE.md](JUDGE_GUIDE.md)

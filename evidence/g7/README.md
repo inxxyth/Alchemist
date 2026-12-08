@@ -41,7 +41,8 @@ never mutated — the drift is an in-memory copy at the execute seam.
 
 ## Agent acceptance run (M7.3 context)
 
-`web/e2e/agent-demo.spec.ts` (green) proves the hero trace, the visible
+`web/e2e/agent-demo.spec.ts` (historical M7 run; the spec and Agent tab were
+removed in v3, current gate: `agent-home.spec.ts`) proved the hero trace, the visible
 `REFUSED / NO_EVIDENCE` banner, and — because this session ran inside the
 enforced **20:00–07:00 GST** quiet hours — the curfew branch: Approve returns
 the documented hold, the approval stays `PENDING_HUMAN_APPROVAL`, no

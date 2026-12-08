@@ -1,6 +1,6 @@
 # Judge guide — Alan by Alchemist
 
-**Hosted prototype:** `https://alan-by-alchemist.fly.dev/app/plugin`
+**Hosted prototype:** `https://alan-by-alchemist.onrender.com/app/plugin`
 **Judge account / service key:** `alan-judge-9737bcad10506c144da616be4251ae5f`
 **Local fallback:** `make judge-demo` → `http://127.0.0.1:8000/app/plugin`,
 synthetic key `demo-api-key-2026`.
@@ -9,9 +9,10 @@ synthetic key `demo-api-key-2026`.
 No installation, package install or API key is needed when the hosted link is
 live. The local fallback is for the team and for a controlled demo.
 
-The public demo runs on Fly.io in Frankfurt (EU) with synthetic data only; a
+The public demo runs on Render in Frankfurt (EU) with synthetic data only; a
 UAE region is the production target, not this demo. See `/health` →
-`residency.mode = synthetic-demo`.
+`residency.mode = synthetic-demo`. The hosted demo answers on `qwen/qwen4-35b-a3b`
+via OpenRouter; the recorded 30-job evaluation ran on the free tier.
 
 ---
 
@@ -96,9 +97,8 @@ status remain visible; a long wait is not a crash.
   expired. Refresh the page and sign in again with the judge credential. The
   judge session is 8 hours by default.
 
-- If the page takes a few seconds to load after an idle period, the demo
-  machine is waking from suspend to stay inside its free-plan allowance. Wait
-  for it; no action needed.
+- If the page takes up to a minute to load after an idle period, the free Render
+  instance is waking up. Wait for it; no action needed.
 - If the hosted link is down, use the local fallback: `make judge-demo`.
 - If the model is unavailable, `/health` reports the active mode; the
   deterministic offline path still answers governed reads (`MSOE_LLM_EXTERNAL=off`).

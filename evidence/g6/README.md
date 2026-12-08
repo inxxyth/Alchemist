@@ -57,8 +57,10 @@ make demo-fast      # synthetic host, offline, no Gibbon containers
 make e2e-agent      # Agent beat only (no PHP/MySQL/Apache in the path)
 ```
 
-`playwright-agent.log` records the green run of
-`web/e2e/agent-demo.spec.ts`, which:
+`playwright-agent.log` records the historical M7 green run of
+`web/e2e/agent-demo.spec.ts`. That spec and the old Agent tab were removed in
+the v3 command-center cleanup; the current gate is
+`web/e2e/agent-home.spec.ts`. The old run demonstrated:
 
 1. signs into the SPA at `/app/` with the demo service key
 2. runs the attendance goal and asserts the measured request is **< 300 ms**

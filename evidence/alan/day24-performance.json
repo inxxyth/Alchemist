@@ -1,23 +1,23 @@
 {
   "status": "MEASURED",
-  "measured_at": "2026-12-02T11:34:58.678Z",
+  "measured_at": "2026-12-05T11:09:43.593Z",
   "base_url": "http://127.0.0.1:8000",
   "desktop_1440x900": {
     "width": 1440,
     "height": 900,
-    "first_paint_ms": 186,
+    "first_paint_ms": 127,
     "overflow_px": 0
   },
   "ipad_1024x768": {
     "width": 1024,
     "height": 768,
-    "first_paint_ms": 218,
+    "first_paint_ms": 67,
     "overflow_px": 0
   },
   "narrow_360": {
     "width": 360,
     "height": 800,
-    "first_paint_ms": 210,
+    "first_paint_ms": 112,
     "overflow_px": 0
   },
   "command": "cd web && npx playwright test e2e/day24-performance.spec.ts",

@@ -8,15 +8,17 @@ finale.
 ## P0 — before the portal submission
 
 - [x] **Host the prototype publicly over HTTPS.** Live at
-  `https://alan-by-alchemist.fly.dev/app/plugin` (Fly Frankfurt, `fra`,
-  synthetic data only, `synthetic-demo` residency mode). Deployed with
-  `scripts/deploy_fly.sh`; the app machine suspends when idle to stay inside the
-  free allowance. Remaining human commit: keep it alive and monitored through
-  **6 May 2027**.
-- [ ] **Replace the expired OpenRouter key.** The hosted app is booted, but the
-  key currently in `.env` returns HTTP 401, so model calls will fail until it is
-  replaced. Create a new key and run
-  `fly secrets set OPENROUTER_API_KEY=<new-key> -a alan-by-alchemist`.
+  `https://alan-by-alchemist.onrender.com/app/plugin` (Render Frankfurt,
+  synthetic data only, `synthetic-demo` residency mode, blueprint in
+  `render.yaml`). Verified: sign-in, seeded tenant, a real 32-step leadership
+  brief with a 3-page DOCX, and 3 pending approvals.
+- [ ] **Keep Render alive to 6 May 2027.** The free Postgres is deleted after
+  **30 days** (~7 Jan 2027) and the free web instance sleeps. Either upgrade the
+  Render database (about $7/month), move `DATABASE_URL` to a free Neon database,
+  or redeploy elsewhere before it expires.
+- [x] **OpenRouter credits.** $5 added; the hosted demo uses
+  `qwen/qwen4-35b-a3b` (fallback `meta/muse-ember`). A full brief measured
+  **$0.028**; $5 is roughly 170 brief runs.
 - [x] **Create judge credentials.** Key `alan-judge-9737bcad10506c144da616be4251ae5f`
   is generated, stored in `~/.config/alan/judge-key`, and written into
   `JUDGE_GUIDE.md`, `AGENT_CARD.md` and the deck’s close slide. Put it in the

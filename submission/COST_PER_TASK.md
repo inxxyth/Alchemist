@@ -1,16 +1,18 @@
 # Cost per task — measured vs assumed
 
-The honest headline: **model inference is $0 on the free tier; a full cost per
-task is not yet measured because hosting and human-review time are not.** Do not
-put a single “cost per task” number in the deck without the caveats below.
+The honest headline: **the recorded 30-job evaluation ran at $0 on the free
+tier; the hosted judge demo runs a paid model at $0.028 per brief; hosting and
+human-review time are still not measured.** Do not blend those into one number.
 
 ## 1. Measured
 
 | Item | Value | Source |
 |---|---:|---|
-| Model inference | **$0** | OpenRouter free variant; default `nvidia/nemotron-3.5-lightning:free`; paid models are opt-in and bounded on the provider key |
+| Model inference — recorded evaluation | **$0** | Free OpenRouter variant on the 30-job corpus |
+| Model inference — hosted demo | **$0.028 per brief** | Measured OpenRouter delta for one 32-step Grade 9 brief on `qwen/qwen4-35b-a3b` ($0.06/M in, $0.36/M out) |
 | Tool/API calls | **$0 marginal** | Local PostgreSQL and Neo4j; no paid third-party API in the judge path |
-| Retry inference | **$0 marginal** | Same free tier; retries add wall-clock, not spend |
+| Retry inference — recorded evaluation | **$0 marginal** | Free tier; retries added wall-clock, not spend |
+| Retry inference — hosted demo | **~$0.03 per retry** | The same 32-step brief re-run on qwen4; failures still spend tokens |
 | Average wall-clock per eval job | **82.2 s** | 2,467 s / 30 jobs, 30-job corpus, free model, includes tool time |
 | Full 30-job run wall-clock | **2,467 s** | `evidence/alan/agentic-jobs.json` |
 | Ungrounded-number flags in the retry/final subsets | **0** | Retry and final recheck artifacts |
@@ -27,7 +29,7 @@ put a single “cost per task” number in the deck without the caveats below.
 
 ## 3. What one task actually costs today
 
-For the judge demo, one investigation is:
+For the recorded evaluation, one investigation was:
 
 - **$0** in model inference on the free tier;
 - **$0** in paid tools (local data stores);
@@ -35,8 +37,9 @@ For the judge demo, one investigation is:
 - one human approval only if the goal asks for a send/write/publish (the demo
   workflow is read + render, so it does **not** require an approval to finish).
 
-This is why the pitch should say **“$0 measured inference on the free tier”**,
-not “$0 total cost per task”.
+For the **hosted judge demo**, the same investigation measured **$0.028** on
+qwen4. That keeps the pitch line **“$0 measured inference on the free tier”**
+honest for the evaluation, while the live link is labelled as a paid model.
 
 ## 4. Scaling note for the business slide
 
