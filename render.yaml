@@ -19,9 +19,9 @@ services:
       - key: MSOE_LLM_EXTERNAL
         value: "on"
       - key: OPENROUTER_MODEL
-        value: nvidia/nemotron-3.5-lightning:free
+        value: qwen/qwen4-35b-a3b
       - key: OPENROUTER_FALLBACK_MODEL
-        value: nvidia/nemotron-3.5-super-vl:free
+        value: meta/muse-ember
       - key: OPENROUTER_MAX_TOKENS
         value: "16384"
       - key: OPENROUTER_TIMEOUT_S
