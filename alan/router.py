@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -23,21 +24,25 @@ from pydantic import BaseModel, Field
 
 import audit_log
 
+from . import artifact_edit
 from . import artifact_registry
+from . import artifact_render
+from . import artifact_service
 from . import attendance_outreach
 from . import chat_service
 from . import data_health as data_health_service
 from . import family_shield
+from . import goals as goal_service
 from . import grading_moderation
 from . import portal_cosign
 from . import proactive_worker
 from . import sen_binder
 from . import sports as sports_service
 from . import teacher_studio
+from . import templates
 from . import timetable as timetable_service
 from . import welfare
 from . import worker as brief_worker
-from .concierge import READ_PERMISSIONS
 from .overview import overview as overview_summary
 from .constants import (
     EVENT_CHAT,
@@ -62,6 +67,9 @@ class ThreadCreate(BaseModel):
 
 class MessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
+    mode: str = Field("chat", pattern="^(chat|cowork)$")
+    effort: str = Field("high", pattern="^(quick|high|deep)$")
+    goal_id: Optional[str] = Field(None, max_length=24)
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
@@ -116,6 +124,15 @@ class ExamProposalRequest(BaseModel):
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
+
+
+class ArtifactEditItem(BaseModel):
+    find: str = Field(..., min_length=1, max_length=200)
+    replace: str = Field("", max_length=500)
+
+
+class ArtifactEditRequest(BaseModel):
+    edits: list[ArtifactEditItem] = Field(..., min_length=1, max_length=10)
 
 
 class SenBinderRequest(BaseModel):
@@ -300,6 +317,40 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                         "run_id": active["run_id"]},
             )
 
+        new_goal = False
+        try:
+            if body.goal_id:
+                goal = goal_service.require_goal(
+                    school_id, body.goal_id, actor=person_id)
+                if goal.get("thread_id") != thread_id:
+                    raise goal_service.GoalNotFound(body.goal_id)
+                if goal["status"] in goal_service.TERMINAL_GOAL_STATUSES:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": "GOAL_TERMINAL",
+                                "goal_id": goal["goal_id"]},
+                    )
+                if goal["status"] == "PAUSED":
+                    goal = goal_service.resume(school_id, goal["goal_id"],
+                                               person_id)
+            else:
+                goal = goal_service.create_goal(
+                    school_id=school_id,
+                    actor=person_id,
+                    goal_text=content,
+                    thread_id=thread_id,
+                    mode=body.mode,
+                    session_role=role,
+                    permissions=permissions,
+                    budget={"effort": body.effort},
+                )
+                new_goal = True
+        except goal_service.GoalNotFound as exc:
+            raise HTTPException(status_code=404,
+                                detail="Goal not found") from exc
+        except goal_service.GoalError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
         message = chat_service.append_message(
             thread_id, school_id, "user", content)
         title = None
@@ -308,12 +359,14 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         chat_service.touch_thread(thread_id, school_id, title)
 
         routed = chat_service.route_message(content)
-        # Day 2 is read-only: intersect the caller's permissions with the
-        # read tools' permissions, so a propose tool cannot be admitted even
-        # if a future planner tried to emit one.
-        run_permissions = permissions & READ_PERMISSIONS
+        # The agent may read and stage text/metadata proposals. The tool
+        # registry still enforces each tool's declared permission and effect;
+        # no write-effect tool exists, and every propose result stops at the
+        # named-human approval gate. Legacy/read-only routes remain limited by
+        # ReadOnlyPlanner to READ_TOOLS.
+        run_permissions = permissions
         try:
-            run_id, run = chat_service.start_run_for_thread(
+            run_id, run, attached_goal = chat_service.start_run_for_thread(
                 thread_id=thread_id,
                 school_id=school_id,
                 actor=person_id,
@@ -322,12 +375,45 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                 goal=content,
                 routed=routed,
                 services=services_factory(),
+                goal_id=goal["goal_id"],
+                mode=body.mode,
+                effort=body.effort,
             )
         except chat_service.ActiveRunExists as exc:
+            if new_goal:
+                try:
+                    goal_service.cancel(school_id, goal["goal_id"], person_id)
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=409,
                 detail={"code": "RUN_IN_PROGRESS", "run_id": exc.run_id},
             ) from exc
+        except goal_service.GoalError as exc:
+            # The goal is attached before the executor thread starts, so this
+            # is a rejected precondition, not a run that already completed.
+            if new_goal:
+                try:
+                    goal_service.cancel(school_id, goal["goal_id"], person_id)
+                except Exception:
+                    pass
+            chat_service.cancel_thread(school_id, person_id, thread_id)
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "GOAL_ATTACH_FAILED",
+                        "goal_id": goal["goal_id"],
+                        "reason": str(exc)[:200]},
+            ) from exc
+        except Exception:
+            if new_goal:
+                try:
+                    goal_service.cancel(school_id, goal["goal_id"], person_id)
+                except Exception:
+                    pass
+            chat_service.cancel_thread(school_id, person_id, thread_id)
+            raise
+
+        goal = attached_goal or goal
 
         chat_service.attach_message_run(message["message_id"], thread_id,
                                         school_id, run_id)
@@ -335,6 +421,7 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             EVENT_CHAT, "chat.message", "OK",
             actor=person_id, school_id=school_id,
             detail={"thread_id": thread_id, "run_id": run_id,
+                    "goal_id": goal["goal_id"],
                     "intent": routed.intent, "chars": len(content)},
         )
         return {
@@ -342,6 +429,7 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             "thread": chat_service.get_thread(school_id, person_id, thread_id),
             "message": {**message, "run_id": run_id},
             "run": _run_view(run),
+            "goal": goal,
         }
 
     @router.get("/threads/{thread_id}/events")
@@ -691,7 +779,8 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         }
 
     @router.get("/artifacts/{artifact_id}")
-    def artifact_download(artifact_id: str, request: Request) -> FileResponse:
+    def artifact_download(artifact_id: str, request: Request,
+                          inline: bool = False) -> FileResponse:
         school_id, _person_id = _require_permission(
             request, PERMISSION_CHAT, "GET /api/v1/chat/artifacts/{id}")
         row = artifact_registry.get_artifact(school_id, artifact_id)
@@ -707,7 +796,177 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             path,
             media_type=str(row.get("mime_type") or "application/octet-stream"),
             filename=str(row.get("filename") or path.name),
+            content_disposition_type="inline" if inline else "attachment",
         )
+
+    @router.get("/artifacts/{artifact_id}/preview")
+    def artifact_preview(artifact_id: str, request: Request) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT, "GET /api/v1/chat/artifacts/{id}/preview")
+        row = artifact_registry.get_artifact(school_id, artifact_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if str(row.get("status")) != "READY":
+            raise HTTPException(status_code=410, detail="Artifact is not ready")
+        try:
+            path = artifact_registry.artifact_path(row)
+            detail = artifact_edit.preview(path, str(row.get("kind") or ""))
+        except artifact_registry.ArtifactRegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except artifact_edit.ArtifactEditError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {
+            "status": "OK",
+            "school_id": school_id,
+            "artifact_id": row.get("artifact_id"),
+            "filename": row.get("filename"),
+            **detail,
+        }
+
+    @router.get("/artifacts/{artifact_id}/render.pdf")
+    def artifact_render_pdf(artifact_id: str, request: Request) -> FileResponse:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT,
+            "GET /api/v1/chat/artifacts/{id}/render.pdf")
+        row = artifact_registry.get_artifact(school_id, artifact_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if str(row.get("status")) != "READY":
+            raise HTTPException(status_code=410, detail="Artifact is not ready")
+        try:
+            path = artifact_registry.artifact_path(row)
+            rendered = artifact_render.preview_pdf(path, str(row.get("kind") or ""))
+        except artifact_registry.ArtifactRegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except artifact_render.ArtifactRenderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return FileResponse(
+            rendered,
+            media_type="application/pdf",
+            filename=f"{Path(row.get('filename') or 'artifact').stem}.pdf",
+            content_disposition_type="inline",
+        )
+
+    @router.get("/artifacts/{artifact_id}/pages")
+    def artifact_pages(artifact_id: str, request: Request) -> dict[str, Any]:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT,
+            "GET /api/v1/chat/artifacts/{id}/pages")
+        row = artifact_registry.get_artifact(school_id, artifact_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if str(row.get("status")) != "READY":
+            raise HTTPException(status_code=410, detail="Artifact is not ready")
+        try:
+            path = artifact_registry.artifact_path(row)
+            rendered = artifact_render.preview_pages(
+                path, str(row.get("kind") or ""))
+        except artifact_registry.ArtifactRegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except artifact_render.ArtifactRenderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        base = f"/api/v1/chat/artifacts/{artifact_id}/pages"
+        return {
+            "status": "OK",
+            "artifact_id": row.get("artifact_id"),
+            "filename": row.get("filename"),
+            "kind": row.get("kind"),
+            "count": len(rendered),
+            "pages": [
+                {"page": index, "url": f"{base}/{index}"}
+                for index in range(1, len(rendered) + 1)
+            ],
+        }
+
+    @router.get("/artifacts/{artifact_id}/pages/{page}")
+    def artifact_page(artifact_id: str, page: int, request: Request) -> FileResponse:
+        school_id, _person_id = _require_permission(
+            request, PERMISSION_CHAT,
+            "GET /api/v1/chat/artifacts/{id}/pages/{page}")
+        row = artifact_registry.get_artifact(school_id, artifact_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if str(row.get("status")) != "READY":
+            raise HTTPException(status_code=410, detail="Artifact is not ready")
+        try:
+            path = artifact_registry.artifact_path(row)
+            rendered = artifact_render.preview_pages(
+                path, str(row.get("kind") or ""))
+        except artifact_registry.ArtifactRegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except artifact_render.ArtifactRenderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if page < 1 or page > len(rendered):
+            raise HTTPException(status_code=404, detail="Page not found")
+        return FileResponse(rendered[page - 1], media_type="image/png")
+
+    @router.post("/artifacts/{artifact_id}/edit")
+    def artifact_edit_endpoint(artifact_id: str, body: ArtifactEditRequest,
+                               request: Request) -> dict[str, Any]:
+        school_id, person_id = _require_permission(
+            request, PERMISSION_CHAT, "POST /api/v1/chat/artifacts/{id}/edit")
+        row = artifact_registry.get_artifact(school_id, artifact_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if str(row.get("status")) != "READY":
+            raise HTTPException(status_code=410, detail="Artifact is not ready")
+        try:
+            path = artifact_registry.artifact_path(row)
+            result = artifact_edit.edit_artifact(
+                path, str(row.get("kind") or ""),
+                [item.model_dump() for item in body.edits])
+        except artifact_registry.ArtifactRegistryError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except artifact_edit.ArtifactEditError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        artifact_result = artifact_service.ArtifactResult(
+            kind=result["kind"],
+            filename=result["filename"],
+            path=str(result["path"]),
+            mime_type=str(row.get("mime_type") or "application/octet-stream"),
+            bytes=int(result["bytes"]),
+            sha256=str(result["sha256"]),
+            spec_hash=str(row.get("spec_hash") or ""),
+            pages=int(result["pages"]),
+            slides=int(result["slides"]),
+            sheets=int(result["sheets"]),
+            has_macros=bool(result["has_macros"]),
+            has_external_links=bool(result["has_external_links"]),
+            footer=str(result["footer"] or ""),
+            template_id=row.get("template_id"),
+            template_version=row.get("template_version"),
+        )
+        new_row = templates.TemplateStore().register_artifact(
+            school_id=school_id,
+            result=artifact_result,
+            created_by=str(person_id or "unknown"),
+            thread_id=row.get("thread_id"),
+            run_id=row.get("run_id"),
+            citations=row.get("citations") or [],
+            as_of=row.get("as_of"),
+        )
+        audit_log.record(
+            audit_log.EVENT_SIDE_EFFECT,
+            action="artifact.edit",
+            outcome="edited",
+            actor=str(person_id or "unknown"),
+            school_id=school_id,
+            detail={
+                "source_artifact_id": row.get("artifact_id"),
+                "artifact_id": new_row.get("artifact_id"),
+                "filename": new_row.get("filename"),
+                "replacements": int(result["replacements"]),
+            },
+        )
+        detail = artifact_registry.describe(new_row)
+        detail["download_path"] = (
+            f"/api/v1/chat/artifacts/{new_row.get('artifact_id')}")
+        return {
+            "status": "OK",
+            "artifact": detail,
+            "replacements": int(result["replacements"]),
+        }
 
     return router
 

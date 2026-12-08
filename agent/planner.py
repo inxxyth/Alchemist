@@ -40,6 +40,9 @@ class Decision:
     revised_plan: Optional[list[dict[str, Any]]] = None
     plan: Optional[list[dict[str, Any]]] = None
     clarify: bool = False
+    #: Structured final result for the agentic planner.  The runtime still
+    #: verifies its answer before a run can succeed.
+    result: Optional[dict[str, Any]] = None
     llm_calls: int = 0
 
 
@@ -311,6 +314,14 @@ class DeterministicPlanner:
         ]
 
     def _base_plan(self) -> list[dict[str, Any]]:
+        if self.intent == "safeguarding_prevention":
+            return [
+                _plan_step(
+                    1, "safeguarding.prevention_plan",
+                    {"goal": self.goal[:300]},
+                    "Build a prevention plan from the safeguarding clauses and "
+                    "mark local awareness actions as proposals."),
+            ]
         if self.intent == "proactive":
             args: dict[str, Any] = {}
             workflow = _proactive_workflow_from_goal(self.goal)

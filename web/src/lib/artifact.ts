@@ -38,6 +38,43 @@ export interface ArtifactListResponse {
   artifacts: ArtifactSummary[];
 }
 
+export interface ArtifactPreviewBlock {
+  type: string;
+  label: string;
+  text: string;
+}
+
+export interface ArtifactPreview {
+  status: string;
+  school_id: string;
+  artifact_id: string;
+  filename: string;
+  kind: string;
+  editable: boolean;
+  note: string;
+  blocks: ArtifactPreviewBlock[];
+}
+
+export interface ArtifactPage {
+  page: number;
+  url: string;
+}
+
+export interface ArtifactPageList {
+  status: string;
+  artifact_id: string;
+  filename: string;
+  kind: string;
+  count: number;
+  pages: ArtifactPage[];
+}
+
+export interface ArtifactEditResponse {
+  status: string;
+  artifact: ArtifactSummary;
+  replacements: number;
+}
+
 export const ARTIFACT_EMPTY =
   "No artifact has been generated yet. Ask Alan to render a lesson deck, rubric or worksheet.";
 

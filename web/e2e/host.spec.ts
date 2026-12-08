@@ -110,7 +110,7 @@ test.describe("host iframe", () => {
     await openHost(page, "Teacher");
     const frame = page.frameLocator("#frame");
     await expect(frame.getByTestId("alan-plugin")).toBeVisible();
-    await expect(frame.getByTestId("alan-overview")).toBeVisible();
+    await expect(frame.getByRole("main", { name: "Alan agent home" })).toBeVisible();
 
     // No frame escape: the plugin exists only inside the iframe.
     await expect(page.getByTestId("alan-plugin")).toHaveCount(0);
@@ -207,10 +207,7 @@ test.describe("host iframe", () => {
     await openHost(page, "Teacher");
     const frame = page.frameLocator("#frame");
     await expect(frame.getByTestId("alan-plugin")).toBeVisible();
-    await frame.getByRole("tab", { name: "Alan", exact: true }).click();
-    await frame.getByRole("button", { name: "New conversation", exact: true }).click();
-
-    const composer = frame.getByTestId("alan-composer").locator("textarea");
+    const composer = frame.getByTestId("agent-composer").locator("textarea");
     await expect(composer).toBeEnabled();
     await composer.fill("Draft that must survive a resize");
     const inner = pluginFrame(page);

@@ -76,6 +76,7 @@ from alan.memory_api import build_router as build_alan_memory_router
 from alan.voice_api import build_router as build_alan_voice_router
 from alan import teams as alan_teams
 from alan import whatsapp as alan_whatsapp
+from alan.agent_api import build_router as build_alan_agent_router
 from alan.router import build_router as build_alan_chat_router
 from alan.template_api import build_router as build_alan_template_router
 from action_outbox import ActionOutbox
@@ -105,15 +106,10 @@ NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "msoe_graph_2026")
 LLM_DRAFT_BUDGET_S = float(os.environ.get("MSOE_LLM_DRAFT_BUDGET_S", "20"))
 LLM_DRAFT_WORKERS = int(os.environ.get("MSOE_LLM_DRAFT_WORKERS", "8"))
 
-PG_CONFIG = {
-    # In Docker use host=msoe_postgres; on Windows host use localhost
-    # (127.0.0.1 hangs on this machine's Postgres handshake).
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+# In Docker use host=msoe_postgres; on Windows host use localhost
+# (127.0.0.1 hangs on this machine's Postgres handshake). db_config resolves
+# that alongside a managed DATABASE_URL so no module can drift.
+from db_config import PG_CONFIG
 
 app = FastAPI(
     title="MSOE Agentic Backend",
@@ -203,6 +199,13 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/agent/run", "executive"),
     ("/api/v1/agent/runs", "audit"),
     ("/api/v1/agent/tools", "dashboard"),
+    # Agentic command-center reads are chat surfaces; the endpoints enforce
+    # their own tenant/actor scope. Without these explicit prefixes the default
+    # browser middleware would require `approvals` and reject a teacher.
+    ("/api/v1/agent/home", "chat"),
+    ("/api/v1/agent/goals", "chat"),
+    ("/api/v1/agent/pulse", "chat"),
+    ("/api/v1/agent/status", "chat"),
 )
 # Browser-session routes that need authentication but no extra permission.
 _SESSION_EXEMPT_PATHS = frozenset({"/api/v1/me", "/api/v1/auth/logout"})
@@ -533,6 +536,27 @@ def get_pg_cursor():
             cur.close()
 
 
+CORE_SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+
+
+def _ensure_core_schema() -> None:
+    """Apply the canonical schema once to a greenfield database.
+
+    Local compose applies ``schema.sql`` when the database is created. A
+    managed host hands the app an empty database instead, so the startup
+    migration would fail on ``staff`` before the app ever answered. The file is
+    the same additive DDL used locally; the presence check makes it a no-op on
+    every later boot. An advisory lock keeps two machines from racing the DDL.
+    """
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext('msoe_core_schema'))")
+        cur.execute("SELECT to_regclass('public.staff')")
+        if cur.fetchone()[0] is not None:
+            return
+        cur.execute(CORE_SCHEMA_PATH.read_text(encoding="utf-8"))
+        print("[startup] applied schema.sql to a greenfield database", flush=True)
+
+
 def get_neo4j():
     return neo4j_driver
 
@@ -556,9 +580,39 @@ def neo4j_session():
         session.close()
 
 
+DB_KEEPALIVE_ENV = "MSOE_DB_KEEPALIVE"
+DB_KEEPALIVE_INTERVAL_S = 45.0
+
+
+def _db_keepalive() -> None:
+    """Hold a managed database open across long model calls.
+
+    The demo database is stopped by an idle policy after ~5 minutes without a
+    connection, which severs a run that is waiting on a 2-minute model call.
+    A tiny SELECT keeps it warm. Opt-in via MSOE_DB_KEEPALIVE so a normal
+    deployment keeps whatever database policy it already has.
+    """
+    while True:
+        try:
+            with get_pg_cursor() as (cur, _conn):
+                cur.execute("SELECT 1")
+        except Exception:
+            pass
+        time.sleep(DB_KEEPALIVE_INTERVAL_S)
+
+
 @app.on_event("startup")
 def _startup() -> None:
     global neo4j_driver
+    # A managed PostgreSQL starts empty; compose bootstraps it from schema.sql.
+    # Without this the ALTER below hits "relation staff does not exist" and the
+    # machine crash-loops before it can serve a request.
+    _ensure_core_schema()
+    if os.environ.get(DB_KEEPALIVE_ENV, "").strip().lower() in {
+            "1", "on", "true", "yes"}:
+        _threading.Thread(
+            target=_db_keepalive, name="db-keepalive", daemon=True,
+        ).start()
     # FX.3 — additive staff columns (source of truth: schema.sql). Same
     # ADD COLUMN IF NOT EXISTS idiom as ApprovalStore._ensure_schema.
     with get_pg_cursor() as (cur, _conn):
@@ -606,6 +660,35 @@ def _startup() -> None:
     except Exception as exc:
         print(f"[startup] proactive worker not started "
               f"({type(exc).__name__})", flush=True)
+    # Durable Alan goal worker. It is opt-in so existing tests and the legacy
+    # chat path do not start a second consumer during boot. The same worker can
+    # be run as `python -m alan.durable_worker`.
+    if os.environ.get("MSOE_ALAN_DURABLE_WORKER", "off").lower() in {
+        "on", "1", "true", "yes",
+    }:
+        try:
+            from alan.durable_worker import DurableWorker
+            _threading.Thread(
+                target=DurableWorker(_agent_services).run_forever,
+                name="alan-durable-worker",
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            print(f"[startup] durable Alan worker not started "
+                  f"({type(exc).__name__})", flush=True)
+    if os.environ.get("MSOE_ALAN_EVENT_WORKER", "off").lower() in {
+        "on", "1", "true", "yes",
+    }:
+        try:
+            from alan.events import EventWorker
+            _threading.Thread(
+                target=EventWorker().run_forever,
+                name="alan-event-worker",
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            print(f"[startup] Alan event worker not started "
+                  f"({type(exc).__name__})", flush=True)
     # Clinic tables are additive and idempotent; the UI can open an episode
     # on the first request after `make demo-fast`.
     clinic_service.ensure_schema()
@@ -2574,6 +2657,21 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                     "memory_scope": alan_approvals.MEMORY_SCOPE,
                     "restage_path": restage_path},
         )
+        try:
+            from alan import events as alan_events
+            alan_events.emit_event(
+                school_id=str(action_school)[:64],
+                source="approvals",
+                event_type="approval.decided",
+                external_id=f"approval:{action_id}:REJECTED",
+                payload={
+                    "action_id": str(action_id)[:64],
+                    "action": str(record["action"])[:64],
+                    "decision": "REJECTED",
+                },
+            )
+        except Exception:
+            pass
         return ApprovalExecuteResponse(
             status="REJECTED",
             action_id=action_id,
@@ -2788,6 +2886,22 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         school_id=action_school,
         detail={"action_id": action_id, "result": _audit_result(result)},
     )
+    try:
+        from alan import events as alan_events
+        alan_events.emit_event(
+            school_id=str(action_school)[:64],
+            source="approvals",
+            event_type="approval.decided",
+            external_id=f"approval:{action_id}:APPROVED",
+            payload={
+                "action_id": str(action_id)[:64],
+                "action": str(record["action"])[:64],
+                "decision": "APPROVED",
+                "side_effect": side_effect_outcome,
+            },
+        )
+    except Exception:
+        pass
     if result.get("failed"):
         message = (f"Action {action_id} approved by {body.reviewer}, but the "
                    f"write failed; see outbox #{result.get('outbox_id')}.")
@@ -3841,6 +3955,94 @@ def substitute_dispatch(req: SubstituteRequest, request: Request) -> SubstituteR
     )
 
 
+@app.get("/api/v1/operations/substitute-progress")
+def substitute_progress(request: Request,
+                        school_id: Optional[str] = None,
+                        limit: int = 100) -> dict[str, Any]:
+    """Read-only cover ledger for the prototype progress view.
+
+    Counts leave requests and shows the teacher, date, subject and reason.
+    A substitute is never invented: when no ASSIGN_SUBSTITUTE approval exists,
+    the row says cover is unassigned. No write, send or approval is performed.
+    """
+    sid = _reject_cross_school(
+        request, school_id, "GET /api/v1/operations/substitute-progress")
+    capped = max(1, min(int(limit or 100), 200))
+    with get_pg_cursor() as (cur, _conn):
+        cur.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   COUNT(*) FILTER (
+                       WHERE status = 'PENDING_HUMAN_APPROVAL'
+                   ) AS pending,
+                   COUNT(*) FILTER (
+                       WHERE status IN ('APPROVED', 'EXECUTED')
+                   ) AS committed,
+                   COUNT(DISTINCT staff_id) AS teachers,
+                   COALESCE(SUM(periods), 0) AS periods
+            FROM leave_requests
+            WHERE school_id = %s
+            """,
+            (sid,),
+        )
+        summary_cols = [item[0] for item in cur.description]
+        summary_row = dict(zip(summary_cols, cur.fetchone() or ()))
+        cur.execute(
+            """
+            SELECT COUNT(*) AS assigned
+            FROM approval_actions
+            WHERE school_id = %s
+              AND action = 'ASSIGN_SUBSTITUTE'
+              AND status IN ('APPROVED', 'EXECUTED')
+            """,
+            (sid,),
+        )
+        assigned_row = dict(zip(
+            [item[0] for item in cur.description], cur.fetchone() or ()))
+        cur.execute(
+            """
+            SELECT lr.leave_id, s.full_name AS teacher_name,
+                   lr.leave_date, lr.periods, lr.reason,
+                   lr.subject_needed, lr.status
+            FROM leave_requests lr
+            JOIN staff s ON s.staff_id = lr.staff_id
+            WHERE lr.school_id = %s
+            ORDER BY lr.leave_date DESC, lr.leave_id DESC
+            LIMIT %s
+            """,
+            (sid, capped),
+        )
+        cols = [item[0] for item in cur.description]
+        rows = [dict(zip(cols, row)) for row in cur.fetchall()]
+    items = [{
+        "leave_id": int(row["leave_id"]),
+        "teacher_name": str(row.get("teacher_name") or ""),
+        "leave_date": (row["leave_date"].isoformat()
+                       if row.get("leave_date") else None),
+        "periods": float(row.get("periods") or 0),
+        "reason": str(row.get("reason") or ""),
+        "subject_needed": row.get("subject_needed"),
+        "status": str(row.get("status") or ""),
+        "cover": "Not assigned",
+        "cover_status": "UNASSIGNED",
+    } for row in rows]
+    return {
+        "status": "OK",
+        "school_id": sid,
+        "as_of": datetime.now(timezone.utc).isoformat(),
+        "summary": {
+            "total": int(summary_row.get("total") or 0),
+            "pending": int(summary_row.get("pending") or 0),
+            "committed": int(summary_row.get("committed") or 0),
+            "assigned": int(assigned_row.get("assigned") or 0),
+            "teachers": int(summary_row.get("teachers") or 0),
+            "periods": float(summary_row.get("periods") or 0),
+        },
+        "count": len(items),
+        "items": items,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Service 4 — Executive Decision Co-Pilot (Graph-Grounded RAG)
 # ---------------------------------------------------------------------------
@@ -4233,6 +4435,29 @@ def sis_batch_sync(payload: SISBatchPayload, request: Request) -> dict[str, Any]
             detail={"dialect": payload.dialect,
                     "counts": {k: v for k, v in result.items() if isinstance(v, int)}},
         )
+        try:
+            from alan import events as alan_events
+            sid_value = str(body.get("school_id") or "default")[:64]
+            counts = {
+                k: int(v) for k, v in result.items()
+                if isinstance(v, int)
+            }
+            alan_events.emit_event(
+                school_id=sid_value,
+                source="connector",
+                event_type="connector.sync.completed",
+                external_id=f"connector-sync:{sid_value}:{payload.dialect or 'default'}",
+                payload={
+                    "dialect": str(payload.dialect or "default")[:32],
+                    "counts": counts,
+                    "status": str(result.get("status", "OK"))[:32],
+                },
+                coalesce_key=(
+                    f"connector-sync:{sid_value}:{payload.dialect or 'default'}"
+                ),
+            )
+        except Exception:
+            pass
         return result
     except Exception as exc:
         audit_log.record(
@@ -6214,6 +6439,8 @@ def _agent_services() -> AgentServices:
 # ALAN-1 Day 2 — the chat spine lives in alan/router.py, mounted here with one
 # line so main.py does not grow a second endpoint surface.
 app.include_router(build_alan_chat_router(_agent_services))
+# Agentic Alan — durable goals, safe run events and the command-center home.
+app.include_router(build_alan_agent_router(_agent_services))
 # ALAN-1 Day 23 — the memory drawer: explicit, non-authoritative preferences.
 # Scoped by the authenticated person; the body cannot select a tenant or actor.
 app.include_router(build_alan_memory_router())

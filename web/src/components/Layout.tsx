@@ -41,15 +41,12 @@ const NAV_GROUPS: NavGroup[] = [
     labelKey: "navWork",
     items: [
       { to: "/", labelKey: "dashboard", end: true },
-      { to: "/agent", labelKey: "agent" },
       { to: "/attendance", labelKey: "attendance" },
       { to: "/clinic", labelKey: "clinic" },
       { to: "/compliance", labelKey: "compliance" },
       { to: "/grading", labelKey: "grading" },
       { to: "/curriculum", labelKey: "curriculum" },
       { to: "/substitutes", labelKey: "substitutes" },
-      { to: "/executive", labelKey: "executive" },
-      { to: "/sinker", labelKey: "sinker" },
       { to: "/artifacts", labelKey: "artifacts" },
     ],
   },
@@ -80,6 +77,10 @@ export function Layout() {
   const embed = isEmbed(location.search);
   const [navOpen, setNavOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const isService = String(user?.user.role ?? "").toLowerCase() === "service";
+  const displayName = isService
+    ? "Principal"
+    : (user?.user.name ?? user?.user.person_id ?? "");
 
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
@@ -108,12 +109,12 @@ export function Layout() {
               {branding.logoUrl ? (
                 <img src={branding.logoUrl} alt="" width={24} height={24} />
               ) : (
-                branding.shortName.slice(0, 1)
+                "⚗"
               )}
             </span>
-            <span>
-              <strong>{branding.productName}</strong>
-              <small>{branding.productTagline}</small>
+            <span className="brand-copy">
+              <strong className="brand-alan">Alan</strong>
+              <small className="brand-by">by Alchemist</small>
             </span>
           </div>
           <nav aria-label={t("schoolNavigation")}>
@@ -153,9 +154,9 @@ export function Layout() {
           </nav>
           <div className="sidebar-footer">
             <small>{t("signedInAs")}</small>
-            <strong>{user?.user.name ?? user?.user.person_id}</strong>
+            <strong>{displayName}</strong>
             <small>
-              {user?.user.role} · {user?.user.school_id}
+              {isService ? "Principal" : user?.user.role} · {user?.user.school_id}
             </small>
             <button type="button" className="btn btn-ghost" onClick={toggleLocale}>
               {t("language")}
@@ -177,7 +178,19 @@ export function Layout() {
             >
               {navOpen ? t("navClose") : t("navOpen")}
             </button>
-            <span className="topbar-title">{branding.productName}</span>
+            <span className="topbar-wordmark" aria-label="Alan by Alchemist">
+              <span className="wordmark-alan">Alan</span>
+              <span className="wordmark-sub">
+                <span className="wordmark-by">by</span>
+                <span className="wordmark-house">Alchemist</span>
+              </span>
+            </span>
+            <span
+              className="topbar-demo-badge"
+              title="This prototype uses synthetic school data only."
+            >
+              Synthetic demo
+            </span>
             <div className="topbar-actions">
               <button
                 type="button"

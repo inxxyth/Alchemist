@@ -262,3 +262,71 @@ def test_describe_never_reports_a_macro_or_link(out_root: Path):
         detail = artifact_registry.describe(row, out_root)
         assert detail["has_macros"] is False
         assert detail["has_external_links"] is False
+
+
+def test_api_pages_renders_real_page_images(
+        client, out_root: Path, monkeypatch):
+    """The viewer shows a page image, not a PDF plugin or a text guess."""
+    import shutil
+    if shutil.which("pdftoppm") is None:
+        pytest.skip("Poppler is not installed in this environment")
+    monkeypatch.setattr(constants, "EVIDENCE_ROOT", str(out_root))
+    body = _render(out_root)
+    docx = _artifact(body, "DOCX")
+    headers = {"X-API-Key": "av-test-key"}
+
+    listing = client.get(
+        f"/api/v1/chat/artifacts/{docx['artifact_id']}/pages",
+        headers=headers)
+    assert listing.status_code == 200, listing.text
+    payload = listing.json()
+    assert payload["status"] == "OK"
+    assert payload["count"] >= 1
+    assert payload["pages"][0]["page"] == 1
+    assert payload["pages"][0]["url"].endswith("/pages/1")
+
+    image = client.get(payload["pages"][0]["url"], headers=headers)
+    assert image.status_code == 200, image.text
+    assert image.headers["content-type"] == "image/png"
+    assert image.content.startswith(b"\x89PNG")
+
+
+def test_api_preview_and_edit_create_a_new_version(
+        client, out_root: Path, monkeypatch):
+    """The original file is immutable; an edit registers a new artifact."""
+    monkeypatch.setattr(constants, "EVIDENCE_ROOT", str(out_root))
+    body = _render(out_root)
+    docx = _artifact(body, "DOCX")
+    headers = {"X-API-Key": "av-test-key"}
+
+    preview = client.get(
+        f"/api/v1/chat/artifacts/{docx['artifact_id']}/preview",
+        headers=headers)
+    assert preview.status_code == 200, preview.text
+    payload = preview.json()
+    assert payload["kind"] == "DOCX"
+    assert payload["editable"] is True
+    assert payload["blocks"]
+    assert any("Synthetic viewer lesson" in block["text"]
+               for block in payload["blocks"])
+
+    original = artifact_registry.artifact_path(
+        artifact_registry.get_artifact(SCHOOL, docx["artifact_id"]))
+    before = original.read_bytes()
+
+    edited = client.post(
+        f"/api/v1/chat/artifacts/{docx['artifact_id']}/edit",
+        headers=headers,
+        json={"edits": [{
+            "find": "Synthetic viewer lesson",
+            "replace": "Edited synthetic viewer lesson",
+        }]})
+    assert edited.status_code == 200, edited.text
+    result = edited.json()
+    assert result["status"] == "OK"
+    assert result["replacements"] >= 1
+    assert result["artifact"]["artifact_id"] != docx["artifact_id"]
+    assert result["artifact"]["available"] is True
+    assert result["artifact"]["download_path"].endswith(
+        result["artifact"]["artifact_id"])
+    assert original.read_bytes() == before

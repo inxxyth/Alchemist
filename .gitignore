@@ -16,6 +16,9 @@ gibbon/config.php
 # Staff portal-snapshot captures (M7.6) — reviewed before commit
 fixtures/portals/review/
 
+# Rendered agent artifacts are local outputs derived from demo evidence
+evidence/alan/binder/
+
 # Playwright browser artifacts
 web/test-results/
 web/playwright-report/

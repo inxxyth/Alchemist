@@ -7,7 +7,7 @@ Usage (PowerShell):
 
 Environment contract (names only — never hardcode secrets):
     OPENROUTER_API_KEY     enables Nvidia Nemotron via OpenRouter
-    OPENROUTER_MODEL       default: nvidia/nemotron-3.5-lightning
+    OPENROUTER_MODEL       default: nvidia/nemotron-3.5-lightning:free
     OPENROUTER_FALLBACK_MODEL
 """
 
@@ -72,7 +72,7 @@ def ensure_docker_stack() -> bool:
 
 def llm_status_summary() -> None:
     key = os.environ.get("OPENROUTER_API_KEY")
-    model = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3.5-lightning")
+    model = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3.5-lightning:free")
     if key:
         log(f"LLM: OpenRouter configured (model={model}, key env=OPENROUTER_API_KEY)")
     else:

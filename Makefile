@@ -1,4 +1,4 @@
-.PHONY: build up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-alan e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed alan-seed alan-golden alan-benchmark alan-benchmark-run evidence first-run opencode-sync opencode-check opencode-verify
+.PHONY: build build-api up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast judge-demo demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-alan e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed alan-seed alan-golden alan-jobs alan-benchmark alan-benchmark-run evidence first-run opencode-sync opencode-check opencode-verify
 
 COMPOSE ?= podman compose
 SCHOOL_ID ?= default
@@ -9,6 +9,11 @@ MSOE_API_KEY ?= demo-api-key-2026
 build:
 	podman build -t msoe-api:latest .
 	podman build -t gibbon-app:latest -f gibbon_build/Dockerfile gibbon_build
+
+# API-only image, including the built SPA. Used by the judge path.
+build-api:
+	@test -f web/dist/index.html || $(MAKE) web
+	podman build -t msoe-api:latest .
 
 up:
 	$(COMPOSE) up -d
@@ -48,6 +53,24 @@ demo:
 
 # Alias for the fast, synthetic demo (kept for the stage runbook).
 demo-fast: demo
+
+# Championship judge path: one command, synthetic data, durable worker on so a
+# Cowork investigation survives longer than the interactive surface.
+judge-demo:
+	@test -f web/dist/index.html || $(MAKE) web
+	@podman image exists msoe-api:latest || $(MAKE) build-api
+	@podman rm -f msoe_api >/dev/null 2>&1 || true
+	MSOE_ALAN_DURABLE_WORKER=on MSOE_ALAN_EVENT_WORKER=off $(COMPOSE) up -d --no-recreate
+	@for i in $$(seq 1 180); do \
+		curl -sf http://127.0.0.1:8000/health >/dev/null 2>&1 && break; \
+		sleep 1; \
+	done
+	@curl -sf http://127.0.0.1:8000/health >/dev/null
+	@echo ""
+	@echo "Alan is ready: http://127.0.0.1:8000/app/plugin"
+	@echo "Service key:  $(MSOE_API_KEY)  (synthetic demo only)"
+	@echo "Sample goal:  Investigate Grade 9 across attendance, clinic and grading over the last month."
+	@echo "No real student data is used. See submission/JUDGE_GUIDE.md."
 
 # M7.3 — the offline/hotspot switch. One profile: external inference off,
 # synthetic host, local graph (Neo4j or the python fallback). Recreates the
@@ -121,11 +144,11 @@ e2e:
 	mkdir -p evidence/g6
 	bash -c 'set -Eeuo pipefail; timeout 600 npm --prefix web run e2e 2>&1 | tee evidence/g6/playwright.log'
 
-# Synthetic-stage E2E (Q-HOST default): Agent trace → refusal → approval →
-# EVENT_SIDE_EFFECT, with no PHP/MySQL/Apache in the path.
+# Agent-first browser gate: home, composer, drawers, no external action control,
+# and the narrow/RTL constraints.
 e2e-agent:
 	mkdir -p evidence/g6
-	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/agent-demo.spec.ts 2>&1 | tee ../evidence/g6/playwright-agent.log'
+	bash -c 'set -Eeuo pipefail; cd web && timeout 600 npx playwright test e2e/agent-home.spec.ts 2>&1 | tee ../evidence/g6/playwright-agent.log'
 
 # ALAN-1 Day 24 — the full ALAN browser set (plugin, chat, approvals,
 # artifact viewer, templates, RTL/Arabic, connectors, WhatsApp, Teams, host,
@@ -134,7 +157,7 @@ e2e-alan:
 	mkdir -p evidence/alan
 	bash -c 'set -Eeuo pipefail; cd web && timeout 1200 npx playwright test \
 	  e2e/plugin.spec.ts e2e/chat.spec.ts e2e/workspace.spec.ts \
-	  e2e/approvals.spec.ts \
+	  e2e/agent-home.spec.ts e2e/approvals.spec.ts \
 	  e2e/artifact-viewer.spec.ts e2e/templates.spec.ts e2e/rtl-arabic.spec.ts \
 	  e2e/connectors.spec.ts e2e/whatsapp.spec.ts e2e/teams.spec.ts \
 	  e2e/host.spec.ts e2e/voice.spec.ts e2e/day24-performance.spec.ts \
@@ -148,6 +171,11 @@ alan-seed:
 alan-golden:
 	python3 scripts/alan_golden_prompts.py --school-id $(SCHOOL_ID) \
 	  --api-key $(MSOE_API_KEY)
+
+# Agentic Alan — 30 held-out jobs, structural trace/evidence scoring.
+alan-jobs:
+	python3 scripts/alan_job_evals.py --run \
+	  --api-key $(MSOE_API_KEY) --out evidence/alan/agentic-jobs.json
 
 # ALAN-1 Brain v2.1 — the 100+ scenario generality benchmark.
 alan-benchmark:

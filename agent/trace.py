@@ -28,13 +28,8 @@ except ImportError:  # pragma: no cover - direct module import
         verify_evidence_and_numbers,
     )
 
-PG_CONFIG = {
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+from db_config import PG_CONFIG
+
 PG_CONNECT_TIMEOUT = 5
 
 AGENT_DDL = """
@@ -69,6 +64,9 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS thread_id VARCHAR(24);
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR(24);
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS agent_name VARCHAR(32);
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS goal_id VARCHAR(24);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_goal
+    ON agent_runs (school_id, goal_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_school  ON agent_runs (school_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_parent  ON agent_runs (parent_run_id, started_at ASC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_status  ON agent_runs (status);
@@ -152,21 +150,45 @@ _TRACE_LOCAL = threading.local()
 _SCHEMA_READY = False
 
 
+def _discard(conn) -> None:
+    """Drop a dead connection so the next call reconnects once."""
+    if getattr(_TRACE_LOCAL, "conn", None) is conn:
+        _TRACE_LOCAL.conn = None
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
 def _connect():
     conn = getattr(_TRACE_LOCAL, "conn", None)
-    if conn is None or getattr(conn, "closed", True):
-        conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
-        _TRACE_LOCAL.conn = conn
+    if conn is not None and not getattr(conn, "closed", True):
+        return conn
+    if conn is not None:
+        _discard(conn)
+    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    _TRACE_LOCAL.conn = conn
     return conn
 
 
 def _release(conn) -> None:
-    """End the open transaction but keep the thread-local connection."""
-    status = conn.info.transaction_status
-    if status == psycopg2.extensions.TRANSACTION_STATUS_INERROR:
-        conn.rollback()
-    elif status != psycopg2.extensions.TRANSACTION_STATUS_IDLE:
-        conn.commit()
+    """End the open transaction but keep the thread-local connection.
+
+    A managed database can restart under the app (the judge demo saw exactly
+    that). The socket then looks open until an operation fails, so a commit
+    here can raise ``InterfaceError`` and, worse, leave the dead connection in
+    the thread-local slot for every later call. Discarding on failure is what
+    turns "one failed step" into "one failed step" instead of a retry loop that
+    can never recover.
+    """
+    try:
+        status = conn.info.transaction_status
+        if status == psycopg2.extensions.TRANSACTION_STATUS_INERROR:
+            conn.rollback()
+        elif status != psycopg2.extensions.TRANSACTION_STATUS_IDLE:
+            conn.commit()
+    except Exception:
+        _discard(conn)
 
 
 def close_thread_connection() -> None:
@@ -187,6 +209,52 @@ def _iso(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     return value
+
+
+def _insert_goal_event(cur: Any, *, run_id: str, school_id: str,
+                       event_type: str, event_key: str,
+                       summary: str = "",
+                       evidence: Optional[list[dict[str, Any]]] = None,
+                       plan_version: Optional[int] = None,
+                       payload: Optional[dict[str, Any]] = None) -> None:
+    """Mirror a safe run activity into the goal event feed when one exists.
+
+    The trace remains usable without the durable-goal schema (older installs
+    and focused unit tests).  The event insert shares the trace transaction so
+    the UI can never show an observation that was not persisted.
+    """
+    cur.execute(
+        "SELECT goal_id FROM agent_runs WHERE run_id = %s AND school_id = %s",
+        (run_id, school_id),
+    )
+    run_row = cur.fetchone()
+    goal_id = (run_row or {}).get("goal_id") if run_row else None
+    if not goal_id:
+        return
+    cur.execute("SELECT to_regclass('agent_run_events') AS table_name")
+    table_row = cur.fetchone()
+    if not (table_row or {}).get("table_name"):
+        return
+    refs = [
+        str(item.get("id"))
+        for item in (evidence or [])
+        if isinstance(item, dict) and item.get("id")
+    ]
+    cur.execute(
+        """
+        INSERT INTO agent_run_events
+            (event_key, goal_id, run_id, school_id, event_type,
+             plan_version, summary, evidence_refs, payload)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+        ON CONFLICT (goal_id, event_key) DO NOTHING
+        """,
+        (
+            str(event_key)[:160], goal_id, run_id, school_id,
+            str(event_type)[:48], plan_version,
+            pii_guard.redact_free_text(summary or "")[0][:1000],
+            _json(refs), _json(payload or {}),
+        ),
+    )
 
 
 def _row_to_run(row: dict[str, Any]) -> dict[str, Any]:
@@ -216,6 +284,79 @@ def ensure_schema() -> None:
         _SCHEMA_READY = True
     finally:
         _release(conn)
+
+
+def load_goal_resume_state(school_id: str, goal_id: str,
+                           limit: int = 40) -> dict[str, Any]:
+    """Return bounded observations from prior runs of the same goal.
+
+    Durable Cowork wakes must not restart an investigation blind.  The trace is
+    the checkpoint: every executed/rejected ACT step already carries the safe
+    observation, evidence and argument digest needed by the next model turn.
+    Evidence IDs are accumulated so a resumed run can still verify claims that
+    were grounded before a restart.
+    """
+    ensure_schema()
+    conn = _connect()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT s.run_id, s.step_no, s.tool, s.args_digest, s.status,
+                       s.observation, s.evidence, s.error_code,
+                       s.approval_id, s.outbox_id, r.started_at
+                  FROM agent_steps s
+                  JOIN agent_runs r ON r.run_id = s.run_id
+                 WHERE r.school_id = %s AND r.goal_id = %s
+                   AND s.phase = 'ACT'
+                 ORDER BY r.started_at DESC, s.step_no DESC
+                 LIMIT %s
+                """,
+                (school_id, goal_id, max(1, min(int(limit), 100))),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+    finally:
+        _release(conn)
+
+    rows.reverse()
+    history: list[dict[str, Any]] = []
+    evidence: list[dict[str, Any]] = []
+    seen_calls: set[tuple[str, str]] = set()
+    evidence_seen: set[str] = set()
+    last_run_id = ""
+    for row in rows:
+        tool = str(row.get("tool") or "")
+        if not tool:
+            continue
+        digest = str(row.get("args_digest") or "")
+        if digest:
+            seen_calls.add((tool, digest))
+        status = str(row.get("status") or "")
+        if status not in {"EXECUTED", "REFUSED", "ERROR", "REJECTED"}:
+            continue
+        history.append({
+            "step_no": int(row.get("step_no") or 0),
+            "tool": tool,
+            "status": status,
+            "observation": row.get("observation") or {},
+            "evidence": row.get("evidence") or [],
+            "error_code": row.get("error_code"),
+        })
+        for item in row.get("evidence") or []:
+            if not isinstance(item, dict):
+                continue
+            identifier = str(item.get("id") or "")
+            if identifier and identifier not in evidence_seen:
+                evidence_seen.add(identifier)
+                evidence.append(item)
+        last_run_id = str(row.get("run_id") or last_run_id)
+    return {
+        "history": history,
+        "evidence": evidence,
+        "seen_calls": seen_calls,
+        "last_run_id": last_run_id or None,
+        "steps_replayed": len(history),
+    }
 
 
 def goal_digest(goal: str, idempotency_key: Optional[str] = None) -> str:
@@ -254,7 +395,8 @@ def start_run(run_id: str, school_id: str, actor: str, session_role: str,
               deadline_s: float = 20.0,
               thread_id: Optional[str] = None,
               parent_run_id: Optional[str] = None,
-              agent_name: Optional[str] = None) -> dict[str, Any]:
+              agent_name: Optional[str] = None,
+              goal_id: Optional[str] = None) -> dict[str, Any]:
     if os.environ.get("MSOE_AGENT_SCRUB_GOAL", "on").lower() not in {"off", "0", "false"}:
         goal = pii_guard.redact_free_text(goal)[0]
 
@@ -266,13 +408,13 @@ def start_run(run_id: str, school_id: str, actor: str, session_role: str,
                 "INSERT INTO agent_runs "
                 "(run_id, school_id, actor, session_role, goal, goal_digest, "
                 " intent, status, max_steps, max_llm_calls, deadline_at, "
-                " thread_id, parent_run_id, agent_name) "
+                " thread_id, parent_run_id, agent_name, goal_id) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, 'PLANNING', %s, %s, "
-                "        NOW() + %s * INTERVAL '1 second', %s, %s, %s) "
+                "        NOW() + %s * INTERVAL '1 second', %s, %s, %s, %s) "
                 "ON CONFLICT (run_id) DO NOTHING",
                 (run_id, school_id, actor, session_role, goal, goal_digest,
                  intent, max_steps, max_llm_calls, deadline_s, thread_id,
-                 parent_run_id, agent_name),
+                 parent_run_id, agent_name, goal_id),
             )
         conn.commit()
     finally:
@@ -285,15 +427,48 @@ def record_plan(run_id: str, plan: list[dict[str, Any]],
                 llm_calls_inc: int = 0) -> None:
     conn = _connect()
     try:
-        with conn.cursor() as cur:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
                 "UPDATE agent_runs SET plan = %s::jsonb, status = 'RUNNING', "
                 "intent = COALESCE(%s, intent), plan_version = %s, "
-                "llm_calls = llm_calls + %s WHERE run_id = %s",
+                "llm_calls = llm_calls + %s WHERE run_id = %s "
+                "RETURNING school_id, goal_id",
                 (_json(plan), intent, plan_version, llm_calls_inc, run_id),
             )
-            if cur.rowcount == 0:
+            row = cur.fetchone()
+            if row is None:
                 raise LookupError(f"unknown run_id {run_id!r}")
+            if row.get("goal_id"):
+                school_id = str(row.get("school_id") or "default")
+                # The goal row is what a reload reads. Keep it current at every
+                # plan/status turn, not only when the run finishes.
+                cur.execute(
+                    "UPDATE agent_goals SET current_plan=%s::jsonb, "
+                    "plan_version=%s, updated_at=NOW(), version=version+1 "
+                    "WHERE goal_id=%s AND school_id=%s",
+                    (_json(plan or []), int(plan_version),
+                     row.get("goal_id"), school_id),
+                )
+                digest = hashlib.sha256(
+                    json.dumps(plan or [], sort_keys=True,
+                               default=str).encode("utf-8")
+                ).hexdigest()[:10]
+                _insert_goal_event(
+                    cur, run_id=run_id,
+                    school_id=school_id,
+                    event_type=("plan.created" if int(plan_version) <= 1
+                                else "plan.revised"),
+                    # A status-only plan update keeps the same version, so the
+                    # event key must include the content or the UI would never
+                    # see the later task states.
+                    event_key=f"plan-{run_id}-{int(plan_version)}-{digest}",
+                    summary=("Alan created the plan."
+                             if int(plan_version) <= 1
+                             else f"Alan revised the plan to v{int(plan_version)}."),
+                    plan_version=int(plan_version),
+                    payload={"task_count": len(plan or []),
+                             "plan": plan or []},
+                )
         conn.commit()
     except Exception:
         conn.rollback()
@@ -364,6 +539,43 @@ def record_step(run_id: str, school_id: str, step_no: int, phase: str,
                     "UPDATE agent_runs SET llm_calls = llm_calls + %s WHERE run_id = %s",
                     (llm_calls_inc, run_id),
                 )
+
+            phase_event = {
+                "ACT": "tool.called",
+                "OBSERVE": "observation.recorded",
+                "PROPOSE": "proposal.staged",
+                "ARTIFACT": "artifact.ready",
+                "REVISE": "plan.revised",
+            }.get(str(phase))
+            if status in {"ERROR", "REJECTED"}:
+                phase_event = "error"
+            if phase_event:
+                if status in {"ERROR", "REJECTED"}:
+                    summary = (
+                        f"A {tool or 'tool'} step could not be completed."
+                    )
+                elif phase == "PROPOSE":
+                    summary = "Alan staged a proposal for human approval."
+                elif phase == "ARTIFACT":
+                    summary = "Alan prepared a work product."
+                elif phase == "REVISE":
+                    summary = "Alan revised the plan."
+                elif phase == "OBSERVE":
+                    summary = f"Alan recorded an observation from {tool or 'a tool'}."
+                else:
+                    summary = f"Alan used {tool or 'a tool'}."
+                _insert_goal_event(
+                    cur, run_id=run_id, school_id=school_id,
+                    event_type=phase_event,
+                    event_key=f"step-{run_id}-{int(step_no)}-{phase}",
+                    summary=summary,
+                    evidence=evidence,
+                    payload={
+                        "tool": str(tool or "")[:64],
+                        "status": str(status or "")[:24],
+                        "approval_id": approval_id,
+                    },
+                )
         conn.commit()
     except Exception:
         conn.rollback()
@@ -408,6 +620,56 @@ def get_run(run_id: str) -> Optional[dict[str, Any]]:
     run = _row_to_run(dict(run_row))
     run["steps"] = [_row_to_step(dict(row)) for row in step_rows]
     return run
+
+
+def latest_goal_run(school_id: str, goal_id: str) -> Optional[dict[str, Any]]:
+    """Return the safe public projection of a goal's latest run.
+
+    Raw model prompts, tool arguments and observations stay in the trace;
+    the goal workspace only needs the terminal status, plan, verified outcome
+    and evidence identifiers.
+    """
+    conn = _connect()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT run_id FROM agent_runs "
+                "WHERE school_id = %s AND goal_id = %s "
+                "ORDER BY started_at DESC LIMIT 1",
+                (school_id, goal_id),
+            )
+            row = cur.fetchone()
+    finally:
+        _release(conn)
+    if not row:
+        return None
+    run = get_run(str(row["run_id"]))
+    if not run:
+        return None
+    evidence_ids = []
+    seen: set[str] = set()
+    for step in run.get("steps") or []:
+        for item in step.get("evidence") or []:
+            if not isinstance(item, dict):
+                continue
+            identifier = str(item.get("id") or "")
+            if identifier and identifier not in seen:
+                seen.add(identifier)
+                evidence_ids.append(identifier)
+    return {
+        "run_id": run.get("run_id"),
+        "status": run.get("status"),
+        "plan": run.get("plan") or [],
+        "plan_version": run.get("plan_version"),
+        "outcome": run.get("outcome") or {},
+        "refusal_code": run.get("refusal_code"),
+        "refusal_reason": run.get("refusal_reason"),
+        "steps_used": run.get("steps_used"),
+        "llm_calls": run.get("llm_calls"),
+        "evidence_ids": evidence_ids[:100],
+        "started_at": run.get("started_at"),
+        "ended_at": run.get("ended_at"),
+    }
 
 
 def list_runs(school_id: str, status: Optional[str] = None,
@@ -529,7 +791,8 @@ def attach_outcome(run_id: str, extra: dict[str, Any]) -> dict[str, Any]:
 
 
 def succeed(run_id: str, answer: str,
-            intent: Optional[str] = None) -> dict[str, Any]:
+            intent: Optional[str] = None,
+            extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     run = get_run(run_id)
     if run is None:
         raise LookupError(f"unknown run_id {run_id!r}")
@@ -539,11 +802,23 @@ def succeed(run_id: str, answer: str,
         return refuse(run_id, REFUSAL_NO_EVIDENCE, reason)
 
     evidence_count = sum(len(step.get("evidence") or []) for step in steps)
-    return _finalize(
-        run_id,
-        "SUCCEEDED",
-        {"answer": answer, "evidence_count": evidence_count},
-    )
+    outcome: dict[str, Any] = {
+        "answer": answer,
+        "evidence_count": evidence_count,
+    }
+    if isinstance(extra, dict):
+        # Structured synthesis fields are additive metadata. They cannot
+        # replace the verified answer or change the terminal status.
+        safe_extra = pii_guard.redact_free_text(
+            json.dumps(extra, sort_keys=True, default=str))[0]
+        try:
+            parsed = json.loads(safe_extra)
+        except (TypeError, ValueError):
+            parsed = {}
+        if isinstance(parsed, dict):
+            outcome.update({key: value for key, value in parsed.items()
+                            if key not in {"answer", "evidence_count"}})
+    return _finalize(run_id, "SUCCEEDED", outcome)
 
 
 def clarify(run_id: str, question: str) -> dict[str, Any]:
@@ -574,12 +849,31 @@ def refuse(run_id: str, refusal_code: str, refusal_reason: str) -> dict[str, Any
 
 
 def awaiting_human(run_id: str, answer: str, approval_id: Optional[str],
-                   outbox_id: Optional[int] = None) -> dict[str, Any]:
-    return _finalize(
-        run_id,
-        "AWAITING_HUMAN",
-        {"answer": answer, "approval_id": approval_id, "outbox_id": outbox_id},
-    )
+                   outbox_id: Optional[int] = None,
+                   extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """Stop at the human gate with the verified answer and staged proposals.
+
+    ``extra`` carries the structured result (findings, recommendations,
+    artifact/proposal ids).  It is additive metadata and cannot change the
+    terminal status or the single primary ``approval_id``.
+    """
+    outcome: dict[str, Any] = {
+        "answer": answer,
+        "approval_id": approval_id,
+        "outbox_id": outbox_id,
+    }
+    if isinstance(extra, dict):
+        safe_extra = pii_guard.redact_free_text(
+            json.dumps(extra, sort_keys=True, default=str))[0]
+        try:
+            parsed = json.loads(safe_extra)
+        except (TypeError, ValueError):
+            parsed = {}
+        if isinstance(parsed, dict):
+            outcome.update({key: value for key, value in parsed.items()
+                            if key not in {"answer", "approval_id",
+                                           "outbox_id"}})
+    return _finalize(run_id, "AWAITING_HUMAN", outcome)
 
 
 def budget_exceeded(run_id: str, kind: str,

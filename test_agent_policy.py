@@ -172,3 +172,57 @@ def test_contradiction_flag_is_detected():
         "evidence": [{"kind": "student_risk", "student_id": 7}],
     }]
     assert policy.detect_contradiction(steps) is True
+
+
+def test_numeric_guard_supports_a_spelled_count_carried_by_integer_evidence():
+    """`two` is grounded by evidence value 2, not only by `2.0` text.
+
+    The multi-digit tokenizer skipped single digits, so every spelled count
+    (two visits, two dates) was unprovable even when the tool returned 2.
+    """
+    steps = [_step(
+        "clinic_visits",
+        {"visit_count": 2, "student_count": 1},
+        id="clinic-visits:test",
+        visit_count=2,
+    )]
+    ok, reason = policy.verify_evidence_and_numbers(
+        "The clinic recorded two visits for one student.", steps
+    )
+    assert ok, reason
+
+    ok, reason = policy.verify_evidence_and_numbers(
+        "The clinic recorded three visits.", steps
+    )
+    assert not ok
+    assert "three" in reason
+
+
+def test_requests_document_distinguishes_a_brief_from_a_read_question():
+    assert policy.requests_document(
+        "Give me the leadership brief for tomorrow with the issues that need me.")
+    assert policy.requests_document(
+        "Prepare a PDF leadership brief from the evidence you gathered.")
+    assert policy.requests_document(
+        "A school event was committed: prepare a grounded brief or draft.")
+    assert policy.requests_document(
+        "Give me a document covering the attendance response.")
+    # A read question is not a document request.
+    assert not policy.requests_document("Show me the report.")
+    assert not policy.requests_document(
+        "Quote the safeguarding reporting procedure from the loaded pack.")
+    assert not policy.requests_document(
+        "Investigate Grade 9 attendance and prepare the response.")
+
+
+def test_numeric_guard_ignores_timestamps_and_time_windows():
+    """Clock digits and "last 30 days" are not invented school counts."""
+    steps = [_step("roster_count", {"count": 120},
+                   id="roster:school:120", count=120)]
+    ok, reason = policy.verify_evidence_and_numbers(
+        "As of 2026-12-04T18:07:17.895280+00:00, over the last 30 days, "
+        "there are 120 active students.",
+        steps,
+        intent="roster",
+    )
+    assert ok, reason

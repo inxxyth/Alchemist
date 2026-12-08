@@ -47,13 +47,7 @@ from neo4j import GraphDatabase
 import policy_pack
 
 # Connection settings mirror main.py / docker-compose (no import cycle).
-PG_CONFIG = {
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+from db_config import PG_CONFIG
 NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
 NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "msoe_graph_2026")
@@ -729,6 +723,22 @@ def sync_attendance(rows: Iterable[dict[str, Any]],
                 (m["school_id"], pk, m["attendance_date"], m["status"]),
             )
             inserted += 1
+    try:
+        from alan import events as alan_events
+        alan_events.emit_event(
+            school_id=str(school_id)[:64],
+            source="sis",
+            event_type="attendance.sync.completed",
+            external_id=f"attendance-sync:{str(school_id)[:64]}:{date.today().isoformat()}",
+            payload={"upserted": inserted, "table": "attendance_logs"},
+            coalesce_key=(
+                f"attendance-sync:{str(school_id)[:64]}:{date.today().isoformat()}"
+            ),
+        )
+    except Exception:
+        # The attendance upsert already committed; event capture must not
+        # turn a successful sync into a failure.
+        pass
     return {"upserted": inserted, "table": "attendance_logs"}
 
 

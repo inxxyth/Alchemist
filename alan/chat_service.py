@@ -8,19 +8,25 @@ Every read is scoped by the authenticated ``school_id`` **and** the thread's
 ``created_by`` person.  No function in this module accepts a school id from a
 request body: the router resolves it from the session and passes it in.
 
-The run itself is executed by :class:`agent.runtime.AgentRuntime`.  Slash
-commands and the four Day 2 routes keep the deterministic read-only planner;
-a recognised free-form service intent is handed to the agent planner, which is
-LLM-first when a key is configured and deterministic otherwise.  This module
-never stages an approval, never sends and never writes school data.
+The run itself is executed by :class:`agent.runtime.AgentRuntime`.  The
+production path (``execution_mode() == "agentic"``) gives the whole turn to the
+agentic runtime: the iterative planner chooses every tool from the live
+catalogue and the keyword route is only a guardrail (a direct-send refusal and
+the permission intersection still apply).  The deterministic offline path keeps
+the Day 2 behaviour: the concierge plan is executed by the read-only planner,
+and a broad cross-domain goal is still dispatched to parallel specialists.
+
+Either way this module never stages an approval, never sends and never writes
+school data.
 """
 
 from __future__ import annotations
 
+import os
 import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import psycopg2
 import psycopg2.extras
@@ -29,11 +35,13 @@ import audit_log
 import pii_guard
 from agent import AgentRuntime
 from agent import trace
+from agent.agentic_loop import execution_mode
 from agent.orchestrator import AlanOrchestrator, plan_subagent_tasks
 from agent.schema import AgentServices
 
 from . import blocks as answer_blocks
 from . import evidence
+from . import goals as goal_service
 from .concierge import ReadOnlyPlanner, Route, has_arabic, route as route_message
 from .arabic import arabic_refusal_reason
 from .constants import EVENT_CHAT, THREAD_TITLE_MAX
@@ -42,7 +50,93 @@ from .ddl import PG_CONFIG
 PG_CONNECT_TIMEOUT = 5
 
 #: A user cancel is applied between steps; the runtime checks every iteration.
-CHAT_RUN_DEADLINE_S = 60.0
+#: The always-free model needs ~20-40s per decision, so 60s expired during the
+#: synthesis of a healthy three-source chat investigation. Chat stays bounded
+#: but long enough to finish the reasoning it already started; Cowork remains
+#: the long-horizon surface.
+CHAT_RUN_DEADLINE_S = max(
+    60.0, float(os.environ.get("MSOE_ALAN_CHAT_DEADLINE_S", "120")))
+#: Cowork is the long-horizon surface. It still has a bounded wake, but the
+#: wake is long enough for a multi-source investigation instead of handing a
+#: half-finished conversation to the durable worker on every turn.
+COWORK_RUN_DEADLINE_S = max(
+    60.0, float(os.environ.get("MSOE_ALAN_COWORK_DEADLINE_S", "300")))
+#: One wake's execution envelope. ``tools`` bounds executed steps,
+#: ``model_calls`` bounds reasoning turns and ``deadline_s`` bounds wall-clock.
+#: The values come from the environment, not from the request body: a client
+#: cannot widen its own budget, and chat and cowork keep separate ceilings.
+
+
+class RunBudget(NamedTuple):
+    tools: int
+    model_calls: int
+    deadline_s: float = CHAT_RUN_DEADLINE_S
+
+
+#: Tools per wake. Chat is the interactive surface; cowork is the long-horizon
+#: goal worker. Both are clamped so a typo in the environment cannot disable
+#: the bound.
+BUDGET_TOOL_ENV = {
+    "chat": "MSOE_ALAN_CHAT_MAX_TOOLS",
+    "cowork": "MSOE_ALAN_COWORK_MAX_TOOLS",
+}
+BUDGET_TOOL_DEFAULT = {"chat": 12, "cowork": 24}
+#: A single global override remains for compatibility, but the surfaces have
+#: different shapes: an interactive turn must answer quickly, while a cowork
+#: wake may need several more reasoning turns to finish a multi-source job.
+BUDGET_MODEL_CALLS_ENV = "MSOE_ALAN_MAX_MODEL_CALLS"
+BUDGET_MODEL_CALLS_ENV_BY_SURFACE = {
+    "chat": "MSOE_ALAN_CHAT_MAX_MODEL_CALLS",
+    "cowork": "MSOE_ALAN_COWORK_MAX_MODEL_CALLS",
+}
+BUDGET_MODEL_CALLS_DEFAULT = {"chat": 12, "cowork": 18}
+BUDGET_MIN = 1
+BUDGET_MAX = 64
+
+
+def _budget_int(name: str, default: int) -> int:
+    """Read one positive integer budget; unparsable values use the default."""
+    raw = os.environ.get(name)
+    try:
+        value = int(str(raw).strip()) if raw is not None else default
+    except (TypeError, ValueError):
+        value = default
+    return max(BUDGET_MIN, min(BUDGET_MAX, value))
+
+
+def _budget_override(name: str) -> Optional[int]:
+    """A present, valid global override; missing/invalid means 'no override'."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return None
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return max(BUDGET_MIN, min(BUDGET_MAX, value))
+
+
+def _run_budget(mode: str = "chat") -> RunBudget:
+    """The per-wake budget for ``mode`` (``chat`` or ``cowork``).
+
+    ``effort`` is deliberately not an input: the client sends it for the goal
+    contract, but the envelope is governed by the deployment so "deep" cannot
+    turn into an unbounded run.
+    """
+    surface = "cowork" if str(mode or "").strip().lower() == "cowork" else "chat"
+    override = _budget_override(BUDGET_MODEL_CALLS_ENV)
+    model_calls = override if override is not None else _budget_int(
+        BUDGET_MODEL_CALLS_ENV_BY_SURFACE[surface],
+        BUDGET_MODEL_CALLS_DEFAULT[surface],
+    )
+    return RunBudget(
+        tools=_budget_int(BUDGET_TOOL_ENV[surface],
+                          BUDGET_TOOL_DEFAULT[surface]),
+        model_calls=model_calls,
+        deadline_s=(COWORK_RUN_DEADLINE_S if surface == "cowork"
+                    else CHAT_RUN_DEADLINE_S),
+    )
+
 #: A row older than this with status PLANNING/RUNNING is an orphan (process
 #: restart, killed worker) and is cancelled before a new run can start.
 CHAT_RUN_STALE_S = 180
@@ -349,10 +443,20 @@ def _cancel_stale(thread_id: str, school_id: str) -> None:
 
 def start_run_for_thread(*, thread_id: str, school_id: str, actor: str,
                          role: str, permissions: frozenset[str], goal: str,
-                         routed: Route, services: AgentServices) -> tuple[str, dict[str, Any]]:
-    """Persist the run, then execute it on a bounded background thread."""
+                         routed: Route, services: AgentServices,
+                         goal_id: Optional[str] = None,
+                         mode: str = "chat", effort: str = "high"
+                         ) -> tuple[str, dict[str, Any],
+                                    Optional[dict[str, Any]]]:
+    """Persist the run, then execute it on a bounded background thread.
+
+    ``mode`` selects the budget surface (chat or cowork) and ``effort`` is the
+    caller's goal-level preference; neither is trusted for tenancy or
+    permissions.
+    """
     _cancel_stale(thread_id, school_id)
 
+    budget = _run_budget(mode)
     run_id = uuid.uuid4().hex[:24]
     cancel_event = threading.Event()
     with _REGISTRY_LOCK:
@@ -362,16 +466,36 @@ def start_run_for_thread(*, thread_id: str, school_id: str, actor: str,
         trace.start_run(
             run_id, school_id, actor, role, goal,
             trace.goal_digest(goal), routed.intent,
-            max_steps=max(12, len(routed.steps) + 1),
-            max_llm_calls=4,
-            deadline_s=CHAT_RUN_DEADLINE_S,
+            max_steps=budget.tools,
+            max_llm_calls=budget.model_calls,
+            deadline_s=budget.deadline_s,
             thread_id=thread_id,
+            goal_id=goal_id,
         )
     except psycopg2.errors.UniqueViolation as exc:
         with _REGISTRY_LOCK:
             _REGISTRY.pop(run_id, None)
         active = active_run(thread_id, school_id)
         raise ActiveRunExists(active["run_id"] if active else "") from exc
+
+    # Attach the durable goal *before* the executor starts. A fast run (a
+    # router safety refusal, a validation failure, an offline refusal) can
+    # finalize before the caller's post-start attach and leave the goal
+    # terminal while the HTTP request reports GOAL_ATTACH_FAILED.
+    if goal_id:
+        try:
+            goal_service.attach_run(
+                school_id=school_id, goal_id=goal_id, run_id=run_id,
+                actor=actor)
+        except Exception:
+            with _REGISTRY_LOCK:
+                _REGISTRY.pop(run_id, None)
+            try:
+                trace.cancel(
+                    run_id, "Goal could not be attached before the run started")
+            except Exception:
+                pass
+            raise
 
     worker = threading.Thread(
         target=_execute_run,
@@ -387,17 +511,30 @@ def start_run_for_thread(*, thread_id: str, school_id: str, actor: str,
             "routed": routed,
             "cancel_event": cancel_event,
             "services": services,
+            "goal_id": goal_id,
+            "mode": mode,
+            "effort": effort,
         },
         daemon=True,
     )
     worker.start()
-    return run_id, trace.get_run(run_id) or {}
+    attached = (goal_service.get_goal(
+        school_id, goal_id, actor=actor) if goal_id else None)
+    return run_id, trace.get_run(run_id) or {}, attached
 
 
 def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
                  role: str, permissions: frozenset[str], goal: str,
                  routed: Route, cancel_event: threading.Event,
-                 services: AgentServices) -> None:
+                 services: AgentServices,
+                 goal_id: Optional[str] = None,
+                 mode: str = "chat", effort: str = "high") -> None:
+    budget = _run_budget(mode)
+    # The product path is agentic: the model plans against the live catalogue
+    # and the keyword route is not a ceiling. The router's hard safety refusal
+    # still runs first, below, and the offline profile keeps the deterministic
+    # concierge path intact.
+    agentic = execution_mode() == "agentic"
     try:
         current = trace.get_run(run_id) or {}
         if (routed.refusal_code
@@ -409,6 +546,26 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
             # it may not override a guardrail.
             trace.refuse(run_id, routed.refusal_code,
                          routed.refusal_reason or routed.refusal_code)
+        elif agentic:
+            # No orchestrator and no ReadOnlyPlanner: a recognised intent is
+            # not a reason to hand the turn to a keyword plan. The runtime
+            # classifies the goal itself and the iterative planner decides
+            # every step from the tool catalogue. ``intent=None`` keeps the
+            # routed keyword from biasing evidence selection.
+            runtime = AgentRuntime(
+                services=services,
+                school_id=school_id,
+                actor=actor,
+                role=role,
+                permissions=permissions,
+                max_steps=budget.tools,
+                max_llm_calls=budget.model_calls,
+                deadline_s=budget.deadline_s,
+                planner=None,
+                cancel_event=cancel_event,
+                force_agentic=True,
+            )
+            runtime.run(goal, intent=None, run_id=run_id)
         else:
             orchestrated = False
             if (not routed.steps
@@ -423,7 +580,7 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
                         permissions=permissions,
                         run_id=run_id,
                         thread_id=thread_id,
-                        deadline_s=CHAT_RUN_DEADLINE_S,
+                        deadline_s=budget.deadline_s,
                         cancel_event=cancel_event,
                     )
                     orchestrated = orchestrator.run(
@@ -435,9 +592,9 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
                     actor=actor,
                     role=role,
                     permissions=permissions,
-                    max_steps=max(12, len(routed.steps) + 1),
-                    max_llm_calls=4,
-                    deadline_s=CHAT_RUN_DEADLINE_S,
+                    max_steps=budget.tools,
+                    max_llm_calls=budget.model_calls,
+                    deadline_s=budget.deadline_s,
                     planner=(ReadOnlyPlanner.from_route(routed)
                              if routed.steps else None),
                     cancel_event=cancel_event,
@@ -461,6 +618,26 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
     try:
         run = trace.get_run(run_id) or {}
         _persist_answer(run, thread_id, school_id)
+        if goal_id:
+            try:
+                goal_service.sync_from_run(
+                    school_id=school_id,
+                    goal_id=goal_id,
+                    run_id=run_id,
+                    run_status=str(run.get("status") or "FAILED"),
+                    answer=(str((run.get("outcome") or {}).get("answer") or "")
+                            if run.get("status") == "SUCCEEDED" else ""),
+                    refusal_reason=str(run.get("refusal_reason") or ""),
+                    refusal_code=str(run.get("refusal_code") or ""),
+                    evidence_refs=evidence.pills_for_run(run, school_id),
+                    plan=run.get("plan") if isinstance(run.get("plan"), list)
+                    else [],
+                    plan_version=run.get("plan_version"),
+                    allow_retry=(mode == "cowork"),
+                )
+            except Exception as exc:  # goal sync must not lose the answer
+                print(f"[alan.chat] goal sync failed for {run_id}: "
+                      f"{type(exc).__name__}", flush=True)
     except Exception as exc:  # pragma: no cover - a daemon thread must not crash
         print(f"[alan.chat] answer persistence failed for {run_id}: "
               f"{type(exc).__name__}", flush=True)

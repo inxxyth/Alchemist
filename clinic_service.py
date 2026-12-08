@@ -28,13 +28,8 @@ import family_inbox
 import pii_guard
 import policy_pack
 
-PG_CONFIG = {
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+from db_config import PG_CONFIG
+
 PG_CONNECT_TIMEOUT = 5
 
 GST = timezone(timedelta(hours=4))
@@ -915,6 +910,24 @@ def open_episode(school_id: str, student_id: int, *, opened_by: str,
             "student_id": int(student_id), "complaint": complaint,
             "triage_level": triage, "arrival_source": arrival,
             "temperature_c": temperature})
+    try:
+        from alan import events as alan_events
+        alan_events.emit_event(
+            school_id=str(school_id)[:64],
+            source="clinic",
+            event_type="clinic.episode.opened",
+            external_id=f"clinic:{int(episode['episode_id'])}",
+            payload={
+                "episode_id": int(episode["episode_id"]),
+                "triage_level": triage,
+                "status": "OPEN",
+                "arrival_source": arrival,
+            },
+        )
+    except Exception:
+        # Event capture is best-effort: the clinic write and audit already
+        # committed and must not be undone by an inbox failure.
+        pass
     return get_episode(school_id, int(episode["episode_id"])) or {}
 
 
@@ -1359,6 +1372,22 @@ def close_episode(school_id: str, episode_id: int, *, closed_by: str,
             "attendance_effect": episode.get("attendance_effect"),
             "safeguarding_flag": bool(safeguarding_flag),
             "episode_hash": digest})
+    try:
+        from alan import events as alan_events
+        alan_events.emit_event(
+            school_id=str(school_id)[:64],
+            source="clinic",
+            event_type="clinic.episode.closed",
+            external_id=f"clinic:{int(episode_id)}:closed",
+            payload={
+                "episode_id": int(episode_id),
+                "outcome": outcome,
+                "status": "CLOSED",
+                "safeguarding_flag": bool(safeguarding_flag),
+            },
+        )
+    except Exception:
+        pass
     if safeguarding_flag:
         try:
             create_followup(

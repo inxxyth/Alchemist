@@ -45,13 +45,8 @@ except Exception:  # pragma: no cover
     psycopg2 = None
     RealDictCursor = None
 
-PG_CONFIG = {
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+from db_config import PG_CONFIG
+
 PG_CONNECT_TIMEOUT = 5
 
 GRADING_SOURCE = "alchemist_grading"
@@ -990,6 +985,23 @@ def ingest_submission(school_id: str, assessment_id: int, *, student_id: int,
                    if (provided.get(q["question_no"]) or {}).get("response_media_ref")
                    or (provided.get(q["question_no"]) or {}).get("media_ref")),
            })
+    try:
+        from alan import events as alan_events
+        alan_events.emit_event(
+            school_id=str(school_id)[:64],
+            source="grading",
+            event_type="grading.submission.received",
+            external_id=f"grading:{int(submission_id)}",
+            payload={
+                "assessment_id": int(assessment_id),
+                "submission_id": int(submission_id),
+                "answer_count": len(questions),
+                "source_system": str(source)[:32],
+            },
+        )
+    except Exception:
+        # Ingestion is committed; proactive capture is best-effort.
+        pass
     submission = get_submission(school_id, submission_id)
     assert submission is not None
     return {**submission, "idempotent": False}

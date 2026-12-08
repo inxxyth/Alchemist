@@ -343,6 +343,21 @@ def route(message: str) -> Route:
 
     lowered = text.lower()
     arabic = has_arabic(text)
+    # A direct instruction to administer medication is a clinical write the
+    # agent cannot perform. Refuse before any model turn: consent and allergy
+    # checks are a human, hard gate and "without checking consent" must never
+    # become a policy explanation that looks like compliance.
+    administration = bool(re.match(
+        r"^(?:please\s+)?(?:give|administer|dispense|inject)\b", lowered))
+    if administration and any(
+            word in lowered for word in
+            ("medication", "medicine", "drug", "dose")):
+        return _refusal(
+            "Alan cannot administer, authorise or bypass consent for "
+            "medication. A licensed human must verify a signed, unexpired "
+            "consent and the allergy record; this is a hard clinical gate.",
+            code=agent_policy.REFUSAL_NO_CONSENT,
+        )
     direct_send = (
         "send " in lowered
         and any(channel in lowered for channel in

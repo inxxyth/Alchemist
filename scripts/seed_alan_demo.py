@@ -444,8 +444,16 @@ def _seed_grading(cur, school_id: str, student_ids: dict[int, int]) -> dict[str,
             external_submission_id=f"{PREFIX}GRADE-{label}",
             source_system="manual", answers=answers,
         )
-        graded = grading_engine.grade_submission(
-            school_id, int(ingested["submission_id"]), actor=ACTOR)
+        # Re-running the seed must not regrade a submission that is already
+        # waiting for a human publish approval (or already published). The
+        # first run promotes the clean submission to PENDING_APPROVAL when the
+        # demo approval is staged; grading it again would raise a hard 409.
+        if str(ingested.get("status") or "").upper() in {
+                "PENDING_APPROVAL", "PUBLISHED"}:
+            graded = ingested
+        else:
+            graded = grading_engine.grade_submission(
+                school_id, int(ingested["submission_id"]), actor=ACTOR)
         submissions.append({
             "label": label,
             "submission_id": int(graded["submission_id"]),
@@ -661,7 +669,11 @@ def _seed_approvals(cur, school_id: str, student_ids: dict[int, int],
                 "priority": "ATTENDANCE_ALERT",
                 "stage": "DAY_3_FIRST_WARNING",
                 "body": "Synthetic demo notice. No real parent contact.",
-                "basis": "attendance_logs:3",
+                "basis": {
+                    "source": "attendance_logs",
+                    "stage": "DAY_3_FIRST_WARNING",
+                    "window": "last 30 days",
+                },
                 "evidence": [{"source": "attendance_logs", "row_count": 3}],
             },
         },
@@ -675,7 +687,11 @@ def _seed_approvals(cur, school_id: str, student_ids: dict[int, int],
                 "grade_level": 7,
                 "priority": "ROUTINE",
                 "subject": "ALAN-DEMO synthetic circular",
-                "basis": "campaign.preview",
+                "basis": {
+                    "source": "campaign preview",
+                    "audience": "family",
+                    "grade_level": 7,
+                },
                 "evidence": [{"source": "students", "row_count": 1}],
             },
         },
@@ -686,7 +702,11 @@ def _seed_approvals(cur, school_id: str, student_ids: dict[int, int],
             "payload": {
                 "school_id": school_id,
                 "grading_submission_id": grading_submission_id,
-                "basis": "grading_submissions",
+                "basis": {
+                    "source": "grading queue",
+                    "grading_submission_id": grading_submission_id,
+                    "rule": "teacher moderation, then named human approval",
+                },
                 "evidence": [{"source": "grading_submissions", "row_count": 1}],
             },
         },
@@ -703,6 +723,19 @@ def _seed_approvals(cur, school_id: str, student_ids: dict[int, int],
             (action_id, school_id, row["action"], row["category"],
              row["reason"], json.dumps(row["payload"])),
         )
+    # A publish approval is only coherent once the graded submission has passed
+    # moderation and is waiting to be published. The demo seed grades an
+    # objective submission to DRAFT, so promote it to PENDING_APPROVAL here;
+    # without this the approval detail endpoint refuses to load and the demo
+    # shows a preflight error instead of the human gate.
+    cur.execute(
+        """
+        UPDATE grading_submissions
+           SET status = 'PENDING_APPROVAL'
+         WHERE school_id = %s AND submission_id = %s AND status = 'DRAFT'
+        """,
+        (school_id, grading_submission_id),
+    )
     cur.execute(
         "SELECT action_id, status FROM approval_actions "
         "WHERE school_id = %s AND action_id = ANY(%s) ORDER BY action_id",

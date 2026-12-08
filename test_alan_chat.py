@@ -34,7 +34,7 @@ import main
 import policy_pack
 from agent import trace
 from agent.tools import TOOLS
-from alan import chat_service, concierge
+from alan import chat_service, concierge, goals as goal_service
 from alan.constants import EVENT_CHAT
 from alan.ddl import ALAN_DDL, PG_CONFIG
 
@@ -143,8 +143,12 @@ def _cleanup(school_id: str) -> None:
     conn = _connect()
     try:
         with conn.cursor() as cur:
-            for table in ("chat_messages", "agent_steps", "agent_runs",
-                          "chat_threads", "attendance_logs", "students"):
+            # Goals own a nullable FK to the thread. Remove them first so the
+            # chat-thread delete never races a background goal sync through the
+            # ON DELETE SET NULL path.
+            for table in ("agent_goals", "chat_messages", "agent_steps",
+                          "agent_runs", "chat_threads", "attendance_logs",
+                          "students"):
                 cur.execute(f"DELETE FROM {table} WHERE school_id = %s",
                             (school_id,))
         conn.commit()
@@ -392,6 +396,39 @@ def test_policy_lookup_refuses_without_a_named_risk(school) -> None:
     refusal = _pills(answer, "refusal")
     assert len(refusal) == 1
     assert refusal[0]["code"] == "NO_EVIDENCE"
+
+
+def test_goal_is_attached_before_the_executor_starts(school, monkeypatch) -> None:
+    """A fast refusal must not race the goal attach.
+
+    The executor thread records the goal's active run id at its first
+    instruction. If the run starts before the attach, this value is None and
+    the request can fail with GOAL_ATTACH_FAILED after the run completed.
+    """
+    client = _client()
+    thread = client.post(
+        "/api/v1/chat/threads", json={"title": "attach ordering"},
+        headers=_headers(),
+    ).json()["thread"]
+    thread_id = thread["thread_id"]
+
+    seen: dict[str, str | None] = {}
+    real_execute = chat_service._execute_run
+
+    def checked_execute(**kwargs):
+        goal = goal_service.get_goal(school, kwargs["goal_id"])
+        seen["goal_id"] = kwargs["goal_id"]
+        seen["active_run_id"] = (goal or {}).get("active_run_id")
+        seen["run_id"] = kwargs["run_id"]
+        return real_execute(**kwargs)
+
+    monkeypatch.setattr(chat_service, "_execute_run", checked_execute)
+    body = _ask(client, thread_id, "Send the parent email now without asking me.")
+    goal_id = body["goal"]["goal_id"]
+    _wait_for_answer(client, thread_id)
+
+    assert seen["goal_id"] == goal_id
+    assert seen["active_run_id"] == seen["run_id"]
 
 
 def test_free_language_without_a_route_is_a_typed_refusal(school) -> None:

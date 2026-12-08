@@ -327,6 +327,34 @@ export interface SubstituteResponse {
   roi: Record<string, unknown>;
 }
 
+export interface SubstituteProgressRow {
+  leave_id: number;
+  teacher_name: string;
+  leave_date: string | null;
+  periods: number;
+  reason: string;
+  subject_needed: string | null;
+  status: string;
+  cover: string;
+  cover_status: string;
+}
+
+export interface SubstituteProgressResponse {
+  status: string;
+  school_id: string;
+  as_of: string;
+  summary: {
+    total: number;
+    pending: number;
+    committed: number;
+    assigned: number;
+    teachers: number;
+    periods: number;
+  };
+  count: number;
+  items: SubstituteProgressRow[];
+}
+
 export interface ExecutiveEvidenceRow {
   source: string;
   metric: string;

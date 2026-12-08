@@ -36,24 +36,35 @@ from typing import Any, Callable, Optional
 # Configuration (env-only secrets)
 # ---------------------------------------------------------------------------
 
+#: Provider model ids are `vendor/model`, optional `:variant`, and OpenRouter
+#: also routes `~vendor/model` to the newest build. The pattern is deliberately
+#: wider than the current catalogue so a new naming convention does not need a
+#: code change.
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9~][A-Za-z0-9._:/@+~-]*$")
+
 OPENROUTER_BASE_URL = os.environ.get(
     "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
 )
 # Env contract: OPENROUTER_API_KEY  (never hardcode a value)
 OPENROUTER_API_KEY_ENV = "OPENROUTER_API_KEY"
+# Free variants are the default so an unattended deploy cannot spend. A judge
+# may point either variable at any other catalogue entry, including a paid one;
+# spend is bounded on the provider key, not by refusing model names in code.
 DEFAULT_MODEL = os.environ.get(
     "OPENROUTER_MODEL",
-    "nvidia/nemotron-3.5-lightning",
+    "nvidia/nemotron-3.5-lightning:free",
 )
 FALLBACK_MODEL = os.environ.get(
     "OPENROUTER_FALLBACK_MODEL",
-    "nvidia/nemotron-3.5-super-vl",
+    "nvidia/nemotron-3.5-super-vl:free",
 )
 
 # --- provider selection (Alan Brain v2.1) ---------------------------------
-# OpenRouter remains the default. Development can switch to OpenCode Go with
-# MSOE_LLM_PROVIDER=opencode-go and an OPENCODE_GO_API_KEY. Both speak the
-# OpenAI-compatible /chat/completions contract, so the client stays small.
+# OpenRouter is the product provider: it is the catalogue judges and schools
+# already know, and it serves every model behind one OpenAI-compatible
+# /chat/completions endpoint. OpenCode Go stays available as a local
+# development switch (`MSOE_LLM_PROVIDER=opencode-go`); both providers speak
+# the same contract, so the client stays small.
 LLM_PROVIDER_ENV = "MSOE_LLM_PROVIDER"
 OPENCODE_GO_BASE_URL_ENV = "OPENCODE_GO_BASE_URL"
 OPENCODE_GO_API_KEY_ENV = "OPENCODE_GO_API_KEY"
@@ -63,11 +74,41 @@ OPENCODE_GO_BASE_URL = os.environ.get(
     OPENCODE_GO_BASE_URL_ENV,
     "https://opencode.ai/inference/go/openai/v1",
 )
-OPENCODE_GO_DEFAULT_MODEL = os.environ.get(OPENCODE_GO_MODEL_ENV, "beam-free")
-# Beam Free is free for development; the provider still reports a zero price.
+OPENCODE_GO_DEFAULT_MODEL = os.environ.get(
+    OPENCODE_GO_MODEL_ENV, "iceman-contributor-free")
+#: The provider retired ``beam-free`` with an explicit replacement. Aliasing
+#: keeps existing local env files working; it is compatibility, not policy.
+OPENCODE_GO_MODEL_ALIASES: dict[str, str] = {
+    "beam-free": "iceman-contributor-free",
+}
+#: Free fallback used only when the development provider is selected.
 OPENCODE_GO_FALLBACK_MODEL = os.environ.get(
-    "OPENCODE_GO_FALLBACK_MODEL", "beam-free"
+    "OPENCODE_GO_FALLBACK_MODEL", "iceman-contributor-free"
 )
+
+
+def validate_model_id(value: Any, env_name: str) -> str:
+    """Return a usable model id, rejecting anything that cannot be one.
+
+    There is no allowlist: the whole catalogue is selectable, so a judge can
+    choose a stronger model than the default. What is checked is the *shape* of
+    the id — empty strings, whitespace and control characters would otherwise
+    be sent to the provider and fail mid-run with an opaque HTTP error.
+
+    This is a format check, not a cost or capability check.
+    """
+    model = str(value or "").strip()
+    if not model:
+        raise LLMConfigError(
+            f"{env_name} is empty. Set a model id from the provider catalogue, "
+            "for example nvidia/nemotron-3.5-lightning:free."
+        )
+    if len(model) > 200 or not _MODEL_ID_RE.match(model):
+        raise LLMConfigError(
+            f"{env_name}={model!r} is not a valid model id. Use the provider's "
+            "catalogue name, for example vendor/model or vendor/model:free."
+        )
+    return model
 
 
 def selected_provider() -> str:
@@ -78,33 +119,48 @@ def selected_provider() -> str:
 def provider_config(provider: Optional[str] = None) -> dict[str, Any]:
     """Non-secret provider configuration. Env is read at call time."""
     name = (provider or selected_provider()).strip().lower()
+
+    def env_model(env_name: str, default: str) -> str:
+        """An unset or blank variable means "use the default", not "fail"."""
+        raw = os.environ.get(env_name, "").strip()
+        return validate_model_id(raw or default, env_name)
+
     if name == "opencode-go":
+        model = env_model(OPENCODE_GO_MODEL_ENV, OPENCODE_GO_DEFAULT_MODEL)
+        model = OPENCODE_GO_MODEL_ALIASES.get(model, model)
+        fallback_model = env_model(
+            "OPENCODE_GO_FALLBACK_MODEL", OPENCODE_GO_FALLBACK_MODEL)
         return {
             "provider": "opencode-go",
             "base_url": os.environ.get(OPENCODE_GO_BASE_URL_ENV,
                                        OPENCODE_GO_BASE_URL).rstrip("/"),
             "api_key_env": OPENCODE_GO_API_KEY_ENV,
             "fallback_api_key_env": OPENCODE_API_KEY_ENV,
-            "model": os.environ.get(OPENCODE_GO_MODEL_ENV,
-                                    OPENCODE_GO_DEFAULT_MODEL),
-            "fallback_model": OPENCODE_GO_FALLBACK_MODEL,
+            "model": model,
+            "fallback_model": fallback_model,
+            "free_tier": model.endswith(":free"),
             "task_models": {
-                TASK_FAST_JSON: os.environ.get(OPENCODE_GO_MODEL_ENV,
-                                               OPENCODE_GO_DEFAULT_MODEL),
-                TASK_VISION_SANITY: os.environ.get(OPENCODE_GO_MODEL_ENV,
-                                                   OPENCODE_GO_DEFAULT_MODEL),
-                TASK_POLICY_SYNTHESIS: os.environ.get(OPENCODE_GO_MODEL_ENV,
-                                                     OPENCODE_GO_DEFAULT_MODEL),
+                TASK_FAST_JSON: model,
+                TASK_VISION_SANITY: model,
+                TASK_POLICY_SYNTHESIS: model,
             },
         }
+    model = env_model("OPENROUTER_MODEL", DEFAULT_MODEL)
+    fallback_model = env_model("OPENROUTER_FALLBACK_MODEL", FALLBACK_MODEL)
+    task_models = {
+        TASK_FAST_JSON: env_model("MSOE_MODEL_FAST", MODEL_FAST_JSON),
+        TASK_VISION_SANITY: env_model("MSOE_MODEL_VISION", MODEL_VISION),
+        TASK_POLICY_SYNTHESIS: env_model("MSOE_MODEL_REASONING", MODEL_REASONING),
+    }
     return {
         "provider": "openrouter",
         "base_url": OPENROUTER_BASE_URL.rstrip("/"),
         "api_key_env": OPENROUTER_API_KEY_ENV,
         "fallback_api_key_env": "",
-        "model": DEFAULT_MODEL,
-        "fallback_model": FALLBACK_MODEL,
-        "task_models": dict(_TASK_MODEL_MAP),
+        "model": model,
+        "fallback_model": fallback_model,
+        "free_tier": model.endswith(":free"),
+        "task_models": task_models,
     }
 
 # ---------------------------------------------------------------------------
@@ -143,6 +199,16 @@ def resolve_model_for_task(task_tier: Optional[str] = None) -> str:
     return _TASK_MODEL_MAP.get(str(task_tier).strip().upper(), DEFAULT_MODEL)
 
 
+def model_for_task(task_tier: Optional[str] = None) -> str:
+    """Provider-neutral alias for :func:`resolve_model_for_task`.
+
+    ``LLMClient.model_for_task`` is the provider-aware variant call sites
+    should prefer; this module-level helper keeps the task-tier names usable
+    without constructing a client (health checks, config validation).
+    """
+    return resolve_model_for_task(task_tier)
+
+
 def model_routing_status() -> dict[str, Any]:
     """Non-secret routing inventory for GET /health."""
     return {
@@ -175,6 +241,52 @@ def external_inference_allowed() -> bool:
     """True unless MSOE_LLM_EXTERNAL is set to an off-value (default: on)."""
     raw = os.environ.get(LLM_EXTERNAL_ENV, "on")
     return raw.strip().lower() not in _EXTERNAL_OFF_VALUES
+
+
+# ---------------------------------------------------------------------------
+# Typed provider failures
+# ---------------------------------------------------------------------------
+# ``chat_json`` predates the agent loop and its callers expect a plain
+# ``RuntimeError`` on failure, so the typed errors subclass ``RuntimeError``.
+# The distinction still lets the agent gateway tell "the provider did not
+# answer" (transport) from "the provider answered with unusable content"
+# (protocol), which decides whether one schema-repair turn is worthwhile.
+
+class LLMError(RuntimeError):
+    """Base type for provider failures in this module."""
+
+
+class LLMConfigError(LLMError):
+    """The configured provider model is not a usable model id.
+
+    Raised before any network call. It is a format check, not a cost check:
+    the catalogue is open, and spend is bounded on the provider key.
+    """
+
+
+class LLMTransportError(LLMError):
+    """No usable provider response: configuration, network, HTTP or envelope.
+
+    A second prompt cannot fix these, so callers must not spend a repair turn.
+    """
+
+
+class LLMProtocolError(LLMError):
+    """The provider answered, but its visible content violated the contract.
+
+    Empty content, fenced/invalid JSON or missing required keys land here; the
+    agent gateway may make exactly one schema-repair attempt.  The finish
+    metadata below is diagnostic only: it explains *why* a repair is (or is
+    not) worthwhile without retaining any model text.
+    """
+
+    def __init__(self, message: str, *, finish_reason: Optional[str] = None,
+                 content_empty: Optional[bool] = None,
+                 content_length: int = 0) -> None:
+        super().__init__(message)
+        self.finish_reason = finish_reason
+        self.content_empty = content_empty
+        self.content_length = content_length
 
 
 # ---------------------------------------------------------------------------
@@ -289,14 +401,25 @@ def _strip_markdown_fences(text: str) -> str:
     return match.group(0) if match else cleaned
 
 
-def _parse_json_object(text: str, required_keys: tuple[str, ...]) -> Optional[dict[str, Any]]:
-    """Parse a model response into a dict carrying every required key."""
+def extract_json_object(text: str) -> Optional[dict[str, Any]]:
+    """Tolerantly extract the first JSON object from model text.
+
+    Used by ``chat_json`` (fences and surrounding prose are common provider
+    behaviour) and by the agent gateway's single repair attempt.  A JSON array
+    or scalar is not a decision object and returns ``None``.
+    """
     cleaned = _strip_markdown_fences(text)
     try:
         data = json.loads(cleaned)
     except Exception:
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def _parse_json_object(text: str, required_keys: tuple[str, ...]) -> Optional[dict[str, Any]]:
+    """Parse a model response into a dict carrying every required key."""
+    data = extract_json_object(text)
+    if data is None:
         return None
     if any(key not in data for key in required_keys):
         return None
@@ -569,6 +692,24 @@ class DeterministicLLM:
 # OpenRouter chat helper (OpenAI-compatible)
 # ---------------------------------------------------------------------------
 
+def _coerce_message_content(value: Any) -> str:
+    """Return visible text only.
+
+    Some OpenAI-compatible providers return a list of content parts instead of
+    a string.  Only text parts are joined; anything else becomes empty, which
+    callers treat as a protocol failure rather than a plausible answer.
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(
+            part["text"]
+            for part in value
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    return ""
+
+
 class LLMClient:
     """OpenRouter-backed Nemotron client with deterministic fallback.
 
@@ -603,6 +744,11 @@ class LLMClient:
         self.last_provider: str = "deterministic"
         self.last_model: str = self._fallback.model
         self.last_error: Optional[str] = None
+        # Provider request id for the most recent call (OpenRouter returns it
+        # in the X-Request-Id header and as `id` in the body). Surfaced at
+        # /health so a failed judge run can be traced with the provider, not
+        # guessed at from a timestamp.
+        self.last_request_id: Optional[str] = None
         # Services draft parent notifications concurrently; guard the
         # status fields so parallel call sites don't race on them.
         self._status_lock = threading.Lock()
@@ -616,6 +762,17 @@ class LLMClient:
     @property
     def has_api_key(self) -> bool:
         return bool(self.api_key) and self.external_allowed and external_inference_allowed()
+
+    def model_for_task(self, task_tier: Optional[str] = None) -> str:
+        """Return the provider-aware model for a task tier.
+
+        Unknown or absent tiers resolve to the client's default model so a
+        typo at one call site can never take a service offline.  No I/O.
+        """
+        if not task_tier:
+            return self.model
+        return self._task_models.get(
+            str(task_tier).strip().upper(), self.model)
 
     def status(self) -> dict[str, Any]:
         """Non-secret status for /health and startup logs."""
@@ -636,6 +793,7 @@ class LLMClient:
             "configured_provider": self.provider,
             "model": self.model if self.has_api_key else self._fallback.model,
             "fallback_model": self.fallback_model,
+            "free_tier": self.model.endswith(":free"),
             "base_url": self.base_url,
             "api_key_configured": self.has_api_key,
             "api_key_env": self.api_key_env,
@@ -643,6 +801,8 @@ class LLMClient:
             "external_allowed": ext_ok,
             "external_env": LLM_EXTERNAL_ENV,
             "last_provider": self.last_provider,
+            "last_model": self.last_model,
+            "last_request_id": self.last_request_id,
             "last_error": self.last_error,
             "model_routing": routing,
             "task_models": dict(self._task_models),
@@ -653,13 +813,32 @@ class LLMClient:
     def chat(self, system: str, user: str,
              model: Optional[str] = None,
              timeout: Optional[float] = None) -> dict[str, Any]:
-        """Call OpenRouter chat/completions. Raises on transport/API errors."""
+        """Call the provider's chat/completions endpoint.
+
+        Raises :class:`LLMTransportError` when no usable response exists and
+        :class:`LLMProtocolError` when the response envelope cannot be read.
+        Model *content* is never judged here: the safe metadata below lets the
+        caller decide whether an empty or malformed answer is repairable.
+        """
+        if timeout is not None:
+            try:
+                timeout_s = float(timeout)
+            except (TypeError, ValueError) as exc:
+                raise LLMTransportError(
+                    "timeout must be a number of seconds") from exc
+            if timeout_s <= 0:
+                # Fail before opening a socket: a non-positive budget is a
+                # caller bug, not a provider problem.
+                raise LLMTransportError(
+                    "non-positive remaining timeout; provider call refused")
+        else:
+            timeout_s = self.timeout
         if not self.external_allowed or not external_inference_allowed():
-            raise RuntimeError(
+            raise LLMTransportError(
                 f"{LLM_EXTERNAL_ENV}=off — external inference is disabled by configuration"
             )
         if not self.api_key:
-            raise RuntimeError(
+            raise LLMTransportError(
                 f"{self.api_key_env} is not set — cannot call {self.provider_label}"
             )
         url = f"{self.base_url}/chat/completions"
@@ -684,6 +863,8 @@ class LLMClient:
             # routing/prompt caching. Without these it is a Cloudflare 1010.
             headers["x-opencode-session"] = self.session_id
         else:
+            # OpenRouter attribution: shown on the account's activity page and
+            # used for rate-limit accounting.
             headers["HTTP-Referer"] = "https://msoe.local"
             headers["X-Title"] = "MSOE Agentic Backend"
         req = urllib.request.Request(
@@ -693,35 +874,60 @@ class LLMClient:
             headers=headers,
         )
         try:
-            with urllib.request.urlopen(
-                req, timeout=timeout if timeout is not None else self.timeout
-            ) as resp:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 raw = resp.read().decode("utf-8")
+                # The header is the canonical trace id; read it inside the
+                # response context. HTTPMessage lookups are case-insensitive.
+                request_id = (resp.headers.get("X-Request-Id") or "").strip() or None
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
                 detail = exc.read().decode("utf-8")[:300]
             except Exception:
                 pass
-            raise RuntimeError(f"{self.provider_label} HTTP {exc.code}: {detail}") from exc
+            raise LLMTransportError(
+                f"{self.provider_label} HTTP {exc.code}: {detail}") from exc
         except Exception as exc:
-            raise RuntimeError(f"{self.provider_label} transport error: {exc}") from exc
+            raise LLMTransportError(
+                f"{self.provider_label} transport error: {exc}") from exc
 
         try:
             data = json.loads(raw)
-            content = data["choices"][0]["message"]["content"] or ""
+            choice = data["choices"][0]
+            message = choice["message"]
+            if not isinstance(message, dict):
+                raise TypeError("message must be an object")
         except Exception as exc:
-            raise RuntimeError(f"{self.provider_label} response parse error: {exc}") from exc
+            # A broken envelope is a provider fault, not model output.
+            raise LLMTransportError(
+                f"{self.provider_label} response envelope parse error: {exc}"
+            ) from exc
+
+        content = _coerce_message_content(message.get("content"))
+        finish_reason = choice.get("finish_reason") or message.get("finish_reason")
+        # Diagnostics carry the length only: hidden reasoning must never be
+        # persisted, returned, logged or reused as the visible answer.
+        reasoning = message.get("reasoning_content")
+        if not isinstance(reasoning, str):
+            reasoning = message.get("reasoning")
+        reasoning_length = len(reasoning) if isinstance(reasoning, str) else 0
+
+        request_id = request_id or (str(data.get("id") or "").strip() or None)
 
         with self._status_lock:
             self.last_provider = self.provider
             self.last_model = model or self.model
+            self.last_request_id = request_id
             self.last_error = None
         return {
             "content": content,
+            "content_empty": not content.strip(),
+            "finish_reason": finish_reason,
             "model": data.get("model", model or self.model),
             "provider": self.provider,
             "usage": data.get("usage"),
+            "request_id": request_id,
+            "reasoning_length": reasoning_length,
         }
 
     def _chat_or_none(self, system: str, user: str) -> Optional[str]:
@@ -986,42 +1192,92 @@ class LLMClient:
 
         Any transport error, fence/JSON failure, non-dict payload or missing
         key returns ``fallback_fn()``. With ``MSOE_LLM_EXTERNAL=off`` no socket
-        is ever opened. ``raise_on_error`` and ``allow_fallback_model`` are
-        used by the AgentRun planner so a timeout degrades deterministically
-        instead of being silently retried on a second model.
+        is ever opened.
+
+        With ``raise_on_error`` the failure is typed: an unusable provider
+        answer raises :class:`LLMProtocolError` (carrying ``finish_reason`` and
+        ``content_empty`` metadata so the caller can decide whether one schema
+        repair is worthwhile), while a config/network/envelope failure raises
+        :class:`LLMTransportError`.  A non-positive timeout is refused before
+        any socket is opened.  ``allow_fallback_model`` is used by the AgentRun
+        planner so a timeout degrades deterministically instead of being
+        silently retried on a second model.
         """
+        if timeout is not None:
+            try:
+                timeout_s = float(timeout)
+            except (TypeError, ValueError) as exc:
+                raise LLMTransportError(
+                    "timeout must be a number of seconds") from exc
+            if timeout_s <= 0:
+                # A non-positive budget is a caller bug, not a provider
+                # problem; refuse before opening a socket.
+                raise LLMTransportError(
+                    "non-positive timeout; provider call refused")
+        else:
+            timeout_s = None
+
         fallback = _normalise_fallback(fallback_fn, required_keys)
         if (not self.external_allowed or not external_inference_allowed()
                 or not self.has_api_key):
             if raise_on_error:
-                raise RuntimeError("external inference is disabled or unconfigured")
+                raise LLMTransportError(
+                    "external inference is disabled or unconfigured")
             return fallback
-        model = self._task_models.get(task_tier, self.model)
+        model = self.model_for_task(task_tier)
         candidates = [model]
         if allow_fallback_model and self.fallback_model and self.fallback_model != model:
             candidates.append(self.fallback_model)
         last_error: Optional[Exception] = None
         for candidate in candidates:
             try:
-                if timeout is None:
+                if timeout_s is None:
                     result = self.chat(system_prompt, user_prompt, model=candidate)
                 else:
                     result = self.chat(system_prompt, user_prompt, model=candidate,
-                                       timeout=timeout)
+                                       timeout=timeout_s)
             except Exception as exc:
                 last_error = exc
                 with self._status_lock:
                     self.last_error = str(exc)[:400]
                     self.last_provider = "deterministic"
                 continue
-            parsed = _parse_json_object(result.get("content") or "", required_keys)
+            envelope = result if isinstance(result, dict) else {}
+            content = str(envelope.get("content") or "")
+            finish_reason = envelope.get("finish_reason")
+            parsed = _parse_json_object(content, required_keys)
             if parsed is not None:
                 with self._status_lock:
                     self.last_model = candidate
                 return parsed
-            last_error = RuntimeError("model response was not valid JSON")
-        if raise_on_error and last_error is not None:
-            raise last_error
+            if not content.strip() or envelope.get("content_empty"):
+                last_error = LLMProtocolError(
+                    "model returned empty content"
+                    f" (finish_reason={finish_reason or 'unknown'},"
+                    f" model={candidate})",
+                    finish_reason=finish_reason,
+                    content_empty=True,
+                    content_length=len(content),
+                )
+            else:
+                last_error = LLMProtocolError(
+                    "model response was not a JSON object with the required "
+                    f"keys {list(required_keys)}"
+                    f" (finish_reason={finish_reason or 'unknown'},"
+                    f" model={candidate})",
+                    finish_reason=finish_reason,
+                    content_empty=False,
+                    content_length=len(content),
+                )
+            with self._status_lock:
+                self.last_error = str(last_error)[:400]
+                self.last_provider = "deterministic"
+        if raise_on_error:
+            if isinstance(last_error, LLMError):
+                raise last_error
+            if last_error is not None:
+                raise LLMTransportError(str(last_error)) from last_error
+            raise LLMTransportError("model call failed without a usable response")
         return fallback
 
     def classify_parent_message(self, text: str) -> dict[str, Any]:

@@ -87,10 +87,14 @@ test("the artifact viewer shows real counts, citations and a working download", 
   await expect(viewer).toBeVisible();
   await expect(page.getByTestId("alan-artifact-row").first()).toBeVisible();
 
+  // The registry is newest-first. Repeated runs legitimately register another
+  // artifact with the same human filename, so select the newest match; the
+  // SHA assertion below still proves it is the artifact this test created.
   const row = page
     .getByTestId("alan-artifact-row")
-    .filter({ hasText: pptx.filename });
-  await expect(row).toHaveCount(1);
+    .filter({ hasText: pptx.filename })
+    .first();
+  await expect(row).toBeVisible();
   await row.click();
 
   const detail = page.getByTestId("alan-artifact-detail");
@@ -117,10 +121,10 @@ test("the artifact viewer shows real counts, citations and a working download", 
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(pptx.sha256);
 });
 
-test("the artifact page is reachable from the Workbench tab", async ({ page }) => {
+test("the artifact page is reachable from the Workbench drawer", async ({ page }) => {
   await page.getByRole("link", { name: "Alan", exact: true }).click();
-  await page.getByRole("tab", { name: "Workbench" }).click();
-  const workbench = page.getByRole("tabpanel", { name: "Workbench" });
+  await page.getByRole("button", { name: "Workbench" }).click();
+  const workbench = page.getByRole("dialog", { name: "Workbench" });
   const link = workbench.getByRole("link", { name: "Artifacts" });
   await expect(link).toBeVisible();
   await link.click();

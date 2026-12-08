@@ -195,7 +195,9 @@ describe("workbench links", () => {
     expect(routes.every((route) => route.startsWith("/"))).toBe(true);
     expect(routes[0]).toBe("/");
     expect(routes).toContain("/approvals");
-    expect(routes).toContain("/agent");
+    expect(routes).not.toContain("/agent");
+    expect(routes).not.toContain("/executive");
+    expect(routes).not.toContain("/sinker");
   });
 });
 

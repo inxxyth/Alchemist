@@ -37,6 +37,8 @@ REFUSAL_EPISODE_INCOMPLETE = "EPISODE_INCOMPLETE"
 REFUSAL_GRADING_NOT_READY = "GRADING_NOT_READY"
 REFUSAL_GRADING_NEEDS_REVIEW = "GRADING_NEEDS_REVIEW"
 REFUSAL_SEND_REQUIRES_APPROVAL = "SEND_REQUIRES_APPROVAL"
+REFUSAL_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+REFUSAL_MODEL_PROTOCOL = "MODEL_PROTOCOL"
 REFUSAL_CODES = frozenset({
     REFUSAL_NO_EVIDENCE,
     REFUSAL_TOOL_UNKNOWN,
@@ -54,6 +56,8 @@ REFUSAL_CODES = frozenset({
     REFUSAL_GRADING_NOT_READY,
     REFUSAL_GRADING_NEEDS_REVIEW,
     REFUSAL_SEND_REQUIRES_APPROVAL,
+    REFUSAL_MODEL_UNAVAILABLE,
+    REFUSAL_MODEL_PROTOCOL,
 })
 
 # Identifier fields that make an evidence item citable.
@@ -114,6 +118,8 @@ INTENT_EVIDENCE_KINDS: dict[str, frozenset[str]] = {
                            "rubric_evaluation"}),
     "proactive": frozenset({"proactive_attendance", "proactive_clinic",
                              "proactive_grading", "proactive_wrap"}),
+    "safeguarding_prevention": frozenset({"policy_clause", "policy_search",
+                                          "safeguarding_plan"}),
 }
 
 _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -129,6 +135,14 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                    "proactive tasks", "what did the scans find",
                    "الفحوص الاستباقية", "فحص الحضور", "فحص العيادة",
                    "ملخص نهاية اليوم")),
+    # Safeguarding prevention/awareness is a plan from the loaded clauses, not
+    # a refusal and not a generic policy lookup.
+    ("safeguarding_prevention", (
+        "narcotic", "narcotics", "substance misuse", "drug awareness",
+        "drug prevention", "drug abuse", "awareness campaign",
+        "prevention plan", "safeguarding awareness",
+        "التوعية بالمخدرات", "الوقاية من المخدرات", "إساءة استخدام المواد",
+    )),
     # Agent workspace reads. These are deliberately specific phrases: a bare
     # "approval" or "audit" must not steal a compliance or policy question.
     ("worklog", ("worklog", "work log", "what did you do", "what have you done",
@@ -255,6 +269,23 @@ _NON_SCHOOL_SUFFIXES = frozenset({
 
 _MULTI_DIGIT_RE = re.compile(r"\b\d{2,}(?:\.\d+)?\b")
 _DECIMAL_RE = re.compile(r"\b\d+\.\d+\b")
+#: A quoted timestamp is provenance, not a school fact. Mask it before the
+#: numeric guard so clock digits and fractional seconds are not treated as
+#: invented counts.
+_ISO_TIMESTAMP_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"
+    r"(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"
+)
+#: "Last 30 days" is a requested window, not a measured value.
+_TIME_WINDOW_RE = re.compile(
+    r"\b(?:last|past|next|previous|within|over|for)\s+\d+\s+"
+    r"(?:day|days|week|weeks|month|months|year|years)\b",
+    re.IGNORECASE,
+)
+#: Spelled counts ("two clinic visits") need the digit 2 to be visible to the
+#: support set. The multi-digit regex intentionally skipped 0-9, which made
+#: every spelled number unprovable even when the evidence carried it.
+_SINGLE_DIGIT_RE = re.compile(r"\b\d\b")
 
 _SPELLED_NUMBERS = {
     "zero": 0.0, "one": 1.0, "two": 2.0, "three": 3.0, "four": 4.0,
@@ -464,6 +495,55 @@ def validate_step_proposal(
     return True, None, None
 
 
+_AGENTIC_META_EVIDENCE = frozenset({
+    "school_context", "school_catalog", "capability",
+})
+
+
+#: A goal that asks for a deliverable document, not just an answer. An explicit
+#: file format always counts; a generic noun (brief/report/pack) counts only
+#: with a creation verb, so "show me the report" stays a read question.
+_DOCUMENT_FORMAT_RE = re.compile(r"\b(?:pdf|docx|pptx|xlsx)\b", re.IGNORECASE)
+_DOCUMENT_NOUN_RE = re.compile(
+    r"\b(?:brief|report|pack|deck|one[- ]pager|memo|write[- ]?up|document)\b",
+    re.IGNORECASE,
+)
+_DOCUMENT_VERB_RE = re.compile(
+    r"\b(?:prepare|create|make|draft|render|generate|build|write|give|"
+    r"produce|compile|put together)\b",
+    re.IGNORECASE,
+)
+
+
+def requests_document(text: str) -> bool:
+    """Whether the goal asks for a rendered document as the outcome."""
+    body = str(text or "")
+    if _DOCUMENT_FORMAT_RE.search(body):
+        return True
+    return bool(_DOCUMENT_NOUN_RE.search(body)
+                and _DOCUMENT_VERB_RE.search(body))
+
+
+def has_domain_evidence(history: list[dict[str, Any]]) -> bool:
+    """Require at least one executed non-meta tool with citable evidence.
+
+    The meta tools (context/catalogue/capability discovery) orient the model;
+    they cannot by themselves terminate an agentic answer.
+    """
+    for item in history:
+        if str(item.get("status") or "") != "EXECUTED":
+            continue
+        for entry in item.get("evidence") or []:
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("kind") or "") in _AGENTIC_META_EVIDENCE:
+                continue
+            if entry.get("kind") and any(entry.get(key)
+                                         for key in EVIDENCE_ID_KEYS):
+                return True
+    return False
+
+
 def _has_citable_evidence(steps: list[dict[str, Any]]) -> bool:
     for step in steps:
         if step.get("status") != "EXECUTED":
@@ -512,8 +592,12 @@ def detect_contradiction(steps: list[dict[str, Any]]) -> bool:
 
 
 def _number_tokens(text: str) -> list[str]:
-    found = _MULTI_DIGIT_RE.findall(text or "")
-    found.extend(_DECIMAL_RE.findall(text or ""))
+    cleaned = str(text or "")
+    cleaned = _ISO_TIMESTAMP_RE.sub(" ", cleaned)
+    cleaned = _TIME_WINDOW_RE.sub(" ", cleaned)
+    found = _MULTI_DIGIT_RE.findall(cleaned)
+    found.extend(_DECIMAL_RE.findall(cleaned))
+    found.extend(_SINGLE_DIGIT_RE.findall(cleaned))
     return list(dict.fromkeys(found))
 
 

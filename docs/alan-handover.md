@@ -169,3 +169,57 @@ or browser path; do not claim a live provider without the input.
 - [x] Tree clean.
 - [x] Tag `v2.0-alan`.
 - [x] Day 25 recorded in the ledger, README and PLAN.
+
+## Agentic Alan v3 handover (2026-12-04)
+
+### Working state
+
+The v3 implementation is in the `alan-v1` working tree, not committed or
+release-gated. `MSOE_ALAN_EXECUTION_MODE` defaults to `agentic` with a
+deterministic fallback when `MSOE_LLM_EXTERNAL=off`.
+
+### Enable the durable runtime
+
+```bash
+MSOE_ALAN_DURABLE_WORKER=on
+MSOE_ALAN_EVENT_WORKER=on
+```
+
+Or run the goal worker directly with `python -m alan.durable_worker`.
+The event worker is currently started through `alan.events.EventWorker`.
+
+### Implemented
+
+- iterative agent loop, plan revision and structured final result;
+- evidence contracts, grounding verification, citation rebinding and one
+  grounded repair turn;
+- document-goal reminder that renders an artifact from the run's evidence;
+- durable goals, safe run events and agent API;
+- agent-first `/plugin` and `/chat` with live events, outcome, files and
+  proposals;
+- governed `school.query` plus capability discovery and exact `policy.get`;
+- lease-based goal worker with recovery and permission intersection;
+- proactive inbox for clinic, family, grading, attendance sync, approvals,
+  connector sync and policy-pack changes, with dedup, coalescing and leases.
+
+### Verified
+
+Targeted agentic Python matrix: **300 passed**; attendance/security gate:
+**93 passed**; offline/security slice: **35 passed**. Web: `tsc` clean, **283**
+Vitest tests, build **153.30 kB gzip** (JS). Playwright home, artifact-viewer
+and quiet-UI specs: **7/7**. These are recorded runs, not a full release gate.
+
+### Pending / blocked
+
+- Legacy Playwright specs are partially migrated to the agent shell; the full
+  browser matrix has not been re-run for this release gate.
+- Per-school event concurrency remains open.
+- The composer has no upload endpoint; attachments are an honest unsupported
+  state rather than a fake file chip.
+- Full `make test`, a clean 27/30 held-out run, reviewer and QA must close
+  before the release commit.
+- The production UX backlog (a full artifact editor, uploads) is recorded in
+  `docs/planning/alan/POST-PROTOTYPE-WEAKNESSES.md`. The visual identity,
+  live task progress, and artifact page preview/download/lean editing are
+  built.
+- No commit or push.

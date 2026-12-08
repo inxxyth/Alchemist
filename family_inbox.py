@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -28,13 +27,8 @@ try:
 except Exception:  # pragma: no cover
     psycopg2 = None
 
-PG_CONFIG = {
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+from db_config import PG_CONFIG
+
 PG_CONNECT_TIMEOUT = 3
 
 PRIORITIES = (
@@ -308,6 +302,23 @@ def ingest_family_event(event: dict[str, Any],
         raise
     finally:
         conn.close()
+    if not deduplicated:
+        try:
+            from alan import events as alan_events
+            alan_events.emit_event(
+                school_id=str(record.get("school_id") or sid)[:64],
+                source="family",
+                event_type="family.notification.received",
+                external_id=f"family-notification:{int(record['notification_id'])}",
+                payload={
+                    "notification_id": int(record["notification_id"]),
+                    "source_app": record.get("source_app"),
+                    "priority": record.get("priority"),
+                },
+            )
+        except Exception:
+            # The notification is stored and audited; capture is best-effort.
+            pass
     if record.get("created_at"):
         record["created_at"] = record["created_at"].isoformat()
     if record.get("release_at"):

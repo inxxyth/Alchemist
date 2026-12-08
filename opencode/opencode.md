@@ -38,27 +38,34 @@ replay-safe outbox.
 
 ---
 
-## 2. Current state (as of 2026-11-13)
+## 2. Current state (as of 2026-12-03)
 
 | Item | State |
 |---|---|
-| Working branch | `alan-v1` (clean; cut from the closed `grading-v1`) |
-| Alan branch | `alan-v1` — exists; Day 1 has not started |
-| API | FastAPI in `main.py` (large; ~5.6k lines) |
+| Working branch | `alan-v1` — Agentic Alan v3 is in the working tree, not yet a release commit |
+| API | FastAPI in `main.py` (large; ~6.5k lines) |
 | Database | PostgreSQL (`schema.sql`), Neo4j for the policy/risk graph |
-| Frontend | React 19 + TypeScript + Vite in `web/` |
+| Frontend | React 19 + TypeScript + Vite in `web/`; agent-first `/plugin` and `/chat` |
 | Attendance | Phase 3 complete: scan, stage, batch approve, calendar, lateness, templates, receipts, sibling consolidation |
 | Email | One approval-gated path: `mail_transport.py` (`host` SMTP or Composio → Gmail) |
 | WhatsApp | `messaging.py` (Meta Cloud API, templates + deliveries) |
 | Family digest | Implemented and staging-gated (`family_inbox.py`) |
 | Clinic | CLINIC-1 closed episodes (`clinic_service.py`) |
 | Grading | GRADING-1 evidence-backed moderation + publish (`grading_engine.py`) |
-| Agent runtime | `agent/` — 21 read/propose tools, no write tool |
-| Alan package | `alan/` does **not exist yet**; Day 1 creates it |
-| Alan plans | Normative in `docs/planning/alan/` |
+| Agent runtime | `agent/` — 52 read/propose tools, no write tool; iterative AgenticPlanner |
+| Alan package | `alan/` exists: chat, durable goals, API, workers, connectors, artifacts, proactive events |
+| Alan plans | `AGENTIC-ALAN-FINAL-PLAN.md` is normative for v3; older plans remain historical |
 
-**Important:** before starting Alan, close out and commit the current
-`grading-v1` work. Do not branch `alan-v1` from a dirty tree. See §15.
+**Current execution modes:**
+
+- Agentic is the default when an inference provider is available.
+- `MSOE_LLM_EXTERNAL=off` selects the deterministic offline path.
+- `MSOE_ALAN_EXECUTION_MODE=legacy|deterministic|agentic` overrides the mode.
+- Durable goal worker: `MSOE_ALAN_DURABLE_WORKER=on`.
+- Proactive event worker: `MSOE_ALAN_EVENT_WORKER=on`.
+
+The working tree is not a release baseline. Run the targeted agentic suites in
+`AGENTS.md` before treating a change as green.
 
 ---
 
@@ -90,6 +97,13 @@ replay-safe outbox.
    service. Deterministic fallbacks are not error paths.
 10. **Audit everything.** Approval decisions, side effects, refusals, auth
     failures and PII redactions land in `audit_log`.
+11. **OpenRouter, whole catalogue, bounded spend.** The product and deployment
+    provider is OpenRouter. Every catalogue model id is selectable, so a judge
+    can choose a stronger model; the default and fallback stay free variants
+    (`:free`) so an unattended deploy cannot spend. Budget is bounded on the
+    OpenRouter key, not by a code allowlist. `llm_client.validate_model_id`
+    rejects only malformed ids and `LLMConfigError` fires before any network
+    call. Never commit a key.
 
 ---
 
@@ -151,12 +165,11 @@ New cross-layer edges need explicit review. Do not put host-specific SQL in
 
 ### Agent tools today
 
-`agent/tools.py` contains **21 read/propose tools**:
-`roster.query`, `risk.scan`, `policy.lookup`, `graph.evidence_path`,
-`attendance.classify`, `rubric.evaluate`, `substitute.rank`, `roi.estimate`,
-`notification.draft`, `portal.sink`, `clinic.visits.summary`, six `clinic.*`
-reads/proposes, `staff.leave.summary`, and four `grading.*` reads. There is no
-`write` tool.
+`agent/tools.py` contains **52 read/propose tools**. The agentic additions are
+`school.context`, `school.catalog`, `school.query`, `capability.list`,
+`capability.describe` and `policy.get`; the existing domain tools remain
+available. `school.query` accepts only a declarative AST over allowlisted views.
+There is no `write` tool, no raw SQL tool and no direct-send tool.
 
 ### Planned Alan service areas (19)
 
@@ -292,32 +305,30 @@ Rules:
 - WhatsApp: `messaging.py`; `MSOE_WHATSAPP_TEMPLATE_MODE=auto|text|template`.
 - Portal: `integrations/dom_sinker/`; prepare/readback/stage, never submit
   without approval.
+- Inference: `MSOE_LLM_PROVIDER=openrouter` (the default) reads
+  `OPENROUTER_MODEL` / `OPENROUTER_FALLBACK_MODEL`; the whole OpenRouter
+  catalogue is selectable and the defaults are free variants (`:free`).
+  `llm_client.validate_model_id` rejects only malformed ids. Spend is bounded
+  on the OpenRouter key. OpenCode Go remains a local development switch
+  (`MSOE_LLM_PROVIDER=opencode-go`, `OPENCODE_GO_MODEL`); `beam-free` is a
+  deprecated alias for `iceman-contributor-free`.
 
 ---
 
-## 10. Alan — the next build
+## 10. Alan — current v3 build
 
-Read the normative Alan plan before starting Day 1:
+Read these before working on Agentic Alan:
 
-1. `docs/planning/alan/README.md` — index, locked decisions, open inputs
-2. `docs/planning/alan/BASELINE.md` — recorded green baseline
-3. `docs/planning/alan/KICKOFF.md` — Day 1 instruction
-4. `docs/planning/alan/PLAN.md`
-5. `docs/planning/alan/CONNECTORS-VOICE.md` (wins on conflict)
-6. `docs/planning/alan/REVIEW-PROMPT.md`
+1. `docs/planning/alan/AGENTIC-ALAN-FINAL-PLAN.md` — normative v3 plan
+2. `docs/agentic-alan.md` — operator/developer guide
+3. `docs/planning/alan/README.md` — programme index and history
+4. `docs/planning/alan/PLAN.md` and `CONNECTORS-VOICE.md` — shipped v2.0 context
+5. `docs/planning/alan/BASELINE.md` — historical baseline
 
-Start with `/alan-kickoff`. Local `scratch/ALAN-*.md` copies are not normative.
+The Day 1–25 build is complete; do not re-run `/alan-kickoff`. Local
+`scratch/ALAN-*.md` copies are not normative.
 
-Alan Day 1 gate (from the kickoff):
-
-- plan committed and normative;
-- baseline green;
-- `alan/` schema/API skeleton;
-- four artifact formats generate and reopen;
-- plugin shell renders;
-- connector/voice spikes proven or `BLOCKED` with a fixture fallback.
-
-Alan guardrails:
+Current v3 guardrails:
 
 - Alan reads, explains, renders and proposes. **No writes.**
 - No direct email/WhatsApp/portal send, no approval execution.
@@ -416,6 +427,17 @@ or operations change. Use `opencode/templates/handoff.md`.
 ### Fast, no external stack
 
 ```bash
+# Agentic Alan targeted suites
+python -m pytest test_agentic_loop.py test_agent_goals.py test_agent_api.py \
+  test_agent_worker.py test_agent_events.py test_school_query.py \
+  test_alan_schema.py test_alan_chat.py test_alan_tool_manifest.py \
+  test_agent_run.py test_agent_tools.py test_agent_grounding.py \
+  test_agent_policy.py test_agent_model_gateway.py test_agent_context.py \
+  test_agent_result.py test_agent_production_path.py \
+  test_agent_job_evals.py test_alan_brain_phase1.py \
+  test_alan_policy_pack.py test_llm_provider.py -q
+
+# Attendance/security gate
 python -m pytest test_attendance_comms.py test_attendance_api.py \
   test_whatsapp_bridge.py test_family_digest_stage.py \
   test_family_inbox.py test_approval_preflight.py test_security.py -q

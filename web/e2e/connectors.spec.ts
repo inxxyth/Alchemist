@@ -48,9 +48,8 @@ test("connect, read the inbox, revoke, and verify the read is blocked", async ({
   await expect(gmail.getByTestId("alan-connector-revoke")).toBeVisible();
   await expect(gmail).toContainText("Your account");
 
-  // Overview: the health tile and the inbox card agree with the person.
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
-  await expect(page.getByTestId("alan-plugin")).toBeVisible();
+  // Operations Workbench: the health tile and inbox card agree with the person.
+  await page.goto(`${API}/app/operations`);
   const health = page.getByTestId("alan-connector-health");
   await expect(health).toBeVisible();
   await expect(
@@ -77,7 +76,7 @@ test("connect, read the inbox, revoke, and verify the read is blocked", async ({
   await expect(gmailAgain).toContainText("Blocked", { timeout: 20_000 });
   await expect(gmailAgain.getByTestId("alan-connector-revoke")).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.goto(`${API}/app/operations`);
   await expect(page.getByTestId("alan-inbox-blocked")).toContainText(
     "Connect Gmail to read your own inbox.",
   );

@@ -50,6 +50,9 @@ services:
     image: msoe-api:latest
     container_name: msoe_api
     restart: unless-stopped
+    volumes:
+      - ./evidence:/app/evidence
+      - ./web/dist:/app/web/dist:ro,z
     environment:
       PGHOST: msoe_postgres
       PGPORT: "5432"
@@ -64,16 +67,21 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3.5-lightning:free}
       OPENROUTER_FALLBACK_MODEL: ${OPENROUTER_FALLBACK_MODEL:-nvidia/nemotron-3.5-super-vl:free}
-      # Alan Brain provider switch. OpenRouter remains the default; OpenCode Go
-      # (Beam Free) is the development profile. Both use the same OpenAI-
-      # compatible client. No key is ever written into this file.
+      # Alan Brain provider switch. OpenRouter is the product provider and its
+      # whole catalogue is selectable; OpenCode Go is a local development
+      # profile. Both use the same OpenAI-compatible client. No key is ever
+      # written into this file.
       MSOE_LLM_PROVIDER: ${MSOE_LLM_PROVIDER:-openrouter}
       OPENCODE_GO_API_KEY: ${OPENCODE_GO_API_KEY:-}
       OPENCODE_GO_BASE_URL: ${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
-      OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-beam-free}
+      # COST POLICY: the default model is a free variant so an unattended
+      # deploy cannot spend. Any catalogue entry may be selected; bound spend
+      # on the provider key, not with a code allowlist.
+      OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-iceman-contributor-free}
+      OPENCODE_GO_FALLBACK_MODEL: ${OPENCODE_GO_FALLBACK_MODEL:-iceman-contributor-free}
       # Free reasoning models need headroom for hidden reasoning + answer.
-      OPENROUTER_MAX_TOKENS: ${OPENROUTER_MAX_TOKENS:-4096}
-      OPENROUTER_TIMEOUT_S: ${OPENROUTER_TIMEOUT_S:-60}
+      OPENROUTER_MAX_TOKENS: ${OPENROUTER_MAX_TOKENS:-16384}
+      OPENROUTER_TIMEOUT_S: ${OPENROUTER_TIMEOUT_S:-150}
       # Per-client API keys (F.6). Format: "school_id:secret,school_id2:secret2".
       # Demo default for local dev — override via host env in production.
       MSOE_API_KEYS: ${MSOE_API_KEYS:-default:demo-api-key-2026}
@@ -121,6 +129,15 @@ services:
       #   deterministic planner and /health says so. Set "off" for the complete
       #   offline profile (`make offline`), which remains first-class.
       MSOE_LLM_EXTERNAL: ${MSOE_LLM_EXTERNAL:-on}
+      # Agentic Alan: agentic is the product default; offline providers fall
+      # back to the deterministic path. Durable/event workers are opt-in until
+      # the operator enables the long-horizon runtime.
+      MSOE_ALAN_EXECUTION_MODE: ${MSOE_ALAN_EXECUTION_MODE:-agentic}
+      MSOE_ALAN_DURABLE_WORKER: ${MSOE_ALAN_DURABLE_WORKER:-off}
+      MSOE_ALAN_EVENT_WORKER: ${MSOE_ALAN_EVENT_WORKER:-off}
+      MSOE_ALAN_COWORK_DEADLINE_S: ${MSOE_ALAN_COWORK_DEADLINE_S:-420}
+      MSOE_ALAN_WAKE_DEADLINE_S: ${MSOE_ALAN_WAKE_DEADLINE_S:-420}
+      MSOE_ALAN_COWORK_MAX_MODEL_CALLS: ${MSOE_ALAN_COWORK_MAX_MODEL_CALLS:-22}
       # MSOE_RETENTION_DAYS: horizon for retention_sweep.py on
       #   attendance_logs / audit_log.  Students are never swept (K.6).
       MSOE_RETENTION_DAYS: ${MSOE_RETENTION_DAYS:-365}
@@ -130,7 +147,7 @@ services:
       # Q-HOST: synthetic is the demo default; Gibbon is an explicit profile.
       MSOE_SYNTHETIC_SHARED_SECRET: ${MSOE_SYNTHETIC_SHARED_SECRET:-msoe-synthetic-hmac-2026-dev}
       MSOE_HOST_MANIFEST: ${MSOE_HOST_MANIFEST:-}
-      MSOE_SESSION_TTL_S: ${MSOE_SESSION_TTL_S:-1800}
+      MSOE_SESSION_TTL_S: ${MSOE_SESSION_TTL_S:-28800}
       MSOE_ALLOWED_ORIGINS: ${MSOE_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
       MSOE_COOKIE_SECURE: ${MSOE_COOKIE_SECURE:-0}
     ports:
@@ -148,8 +165,6 @@ services:
       timeout: 5s
       retries: 8
       start_period: 15s
-    volumes:
-      - ./web/dist:/app/web/dist:ro,z
     networks:
       - msoe-net
 

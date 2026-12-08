@@ -221,3 +221,42 @@ approval path applies an idempotent local write to `grade_submissions` with
 `source_system='alchemist_grading'`. There is no direct grade write route and no
 external SIS write in v1. `agent/` exposes four read-only grading tools; none
 has `effect="write"`.
+
+## Agentic Alan v3 (2026-12-04)
+
+The live Alan path is an iterative agent loop:
+
+```text
+chat goal or committed event
+  → ModelGateway decision
+  → validated ToolSpec call
+  → observation + evidence
+  → AgenticPlanner continues / revises / asks / finishes
+  → durable goal + run events
+  → answer, artifact or PENDING_HUMAN_APPROVAL
+```
+
+- `agent/agentic_loop.py` plugs the iterative planner into the existing
+  `AgentRuntime`, preserving budget, cancellation, tenant, permission, evidence
+  and proposal state handling.
+- `agent/model_gateway.py` owns the strict JSON decision protocol. It currently
+  uses JSON actions; provider-native tool-call frames are not yet wired.
+- `alan/goals.py` adds durable `agent_goals` and safe `agent_run_events`.
+- `alan/durable_worker.py` claims due goals with a lease, revalidates the role,
+  runs one bounded wake and records the terminal state.
+- `agent/school_query.py` provides declarative reads over allowlisted views;
+  domain tools remain authoritative for regulated calculations.
+- `agent/grounding.py` verifies every finding, number, date, clause and named
+  domain against executed evidence; a wrong citation is rebound only when the
+  claim itself is supported, and a rejected synthesis gets one repair turn.
+- `alan/events.py` records deduplicated proactive events and converts them to
+  durable Cowork goals. Clinic, family, grading, attendance sync, approvals,
+  connector sync and policy-pack changes are instrumented; sync events coalesce
+  and dispatch honours quiet hours.
+- `/plugin` and `/chat` render the agent-first shell with live goal events,
+  a goal rail, threadline, work panel, Pulse drawer and structured outcomes;
+  the prior card Overview remains as the read-only `/operations` Workbench page.
+
+No model-facing write tool exists. Model actions are validated by the same
+`validate_step_proposal` path; approval execution and outbound transports remain
+outside Alan.

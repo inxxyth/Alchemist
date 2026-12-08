@@ -20,9 +20,8 @@ async function signIn(page: Page): Promise<void> {
 }
 
 async function openOverview(page: Page): Promise<void> {
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
-  await expect(page).toHaveURL(/\/app\/plugin$/);
-  await expect(page.getByTestId("alan-plugin")).toBeVisible();
+  await page.goto(`${API}/app/operations`);
+  await expect(page.getByTestId("alan-overview")).toBeVisible();
 }
 
 test("the Teams cards are read-only and never claim a send", async ({

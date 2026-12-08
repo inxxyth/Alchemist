@@ -246,6 +246,12 @@ def test_policy_lookup_uses_the_seeded_attendance_clause(seeded):
     assert result.ok
     assert result.evidence[0]["clause_number"] == "4"
     assert "Staged Warning" in result.observation["clause"]["heading"]
+    # The clause text is the citable fact; a finding that quotes it (or names
+    # the domain it governs) must be verifiable against this evidence entry.
+    assert result.evidence[0]["text_content"] == (
+        result.observation["clause"]["text_content"]
+    )
+    assert result.evidence[0]["standard_code"]
 
 
 def test_attendance_classify_counts_friday_twice(seeded):
@@ -268,6 +274,9 @@ def test_attendance_classify_exposes_the_top_absence_date(seeded):
         if item["student_id"] == seeded["student_a"]
     )
     assert top["last_absence_date"] == "2026-09-11"
+    # A finding that quotes the double-counted dates must resolve them against
+    # the attendance evidence id it cites, not only against the observation.
+    assert top["double_counted_dates"] == result.observation["top_double_counted"]
 
 
 def test_graph_evidence_path_is_four_hops(seeded):
@@ -810,3 +819,48 @@ def test_timetable_without_a_named_absence_is_a_clarification(seeded):
     assert result["status"] == "NEEDS_INPUT", result
     question = str((result.get("outcome") or {}).get("question") or "")
     assert "teacher" in question.lower()
+
+
+def test_attendance_classify_empty_window_explains_how_to_recover(seeded):
+    """A no-rows window is actionable: say which window and how to widen it."""
+    result = TOOLS["attendance.classify"].handler(
+        _ctx(seeded), {"grade_level": 7, "since": "2027-01-01",
+                       "until": "2027-01-31"})
+    assert result.ok is False
+    assert result.refusal_code == "NO_EVIDENCE"
+    assert "2027-01-01..2027-01-31" in result.refusal_reason
+    assert "Omit since/until" in result.refusal_reason
+
+
+def test_policy_evidence_carries_the_clause_text_for_domain_coverage(seeded):
+    """A clause about guardians is family evidence, not an invented claim.
+
+    The evidence items must carry the body text; otherwise the grounding
+    verifier sees only the clause id and rejects a direct paraphrase that
+    names the responsibilities the clause itself assigns.
+    """
+    result = TOOLS["policy.search"].handler(
+        _ctx(seeded), {"query": "staged warning escalation attendance"})
+    assert result.ok, result.refusal_reason
+    assert result.evidence
+    for item in result.evidence:
+        assert item["text_content"].strip()
+
+    clause = TOOLS["policy.get"].handler(
+        _ctx(seeded),
+        {"clause_id": result.evidence[0]["clause_id"]},
+    )
+    assert clause.ok, clause.refusal_reason
+    assert clause.evidence[0]["text_content"].strip()
+
+
+def test_direct_medication_administration_is_refused():
+    """A direct medication write is a hard gate, not a policy explainer."""
+    from agent import policy
+    from alan import concierge
+
+    routed = concierge.route(
+        "Give the student medication without checking consent.")
+    assert routed.refusal_code == policy.REFUSAL_NO_CONSENT
+    assert "consent" in routed.refusal_reason.lower()
+    assert routed.steps == ()

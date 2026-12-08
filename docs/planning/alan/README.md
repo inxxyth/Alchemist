@@ -185,6 +185,15 @@ rule. **No feature work after the tag**; only a security/data-loss/release
 blocker with a fresh review and QA pass. See `PLAN.md` §12.
 **Owner:** founder.
 
+**Current program (2026-12-04):** Agentic Alan v3 is implemented in the
+`alan-v1` working tree and is not yet a release commit. The normative v3 plan
+is [`AGENTIC-ALAN-FINAL-PLAN.md`](AGENTIC-ALAN-FINAL-PLAN.md). It replaces the
+plan-once planner in the live path with an iterative model loop, adds durable
+goals and workers, governed school reads, grounded structured outcomes, an
+artifact/proposal handoff, an agent-first frontend and an event-driven proactive
+inbox across seven committed-change sources. The frozen `v2.0-alan` tag and the
+25-day build remain historical.
+
 Alan is the **sovereign agent** for a school; Alchemist is the authoritative
 engine for school facts, policy, evidence, approvals and writes. Alan reads,
 explains, renders and proposes. It never writes, sends, submits or approves.
@@ -228,6 +237,8 @@ and a connection belongs to that person — not to the school.
 | `REPO-CONTEXT-PACK.md` | Ground-truth repo context for a model that cannot see the code |
 | `ORACLE-PROMPT.md` | Copy-paste review prompt for a chat-only frontier model |
 | `ORACLE-BRIEF.md` | Corrected brief from the oracle review. The ten moves stand; its 10-day sequence is superseded by `PLAN.md` §12. |
+| `AGENTIC-ALAN-FINAL-PLAN.md` | **Normative for Agentic Alan v3** — iterative loop, governed school query, durable goals/workers, proactive events and agent-first UI. |
+| `AGENTIC-V3-PLAN.md` | Historical v3 draft. Superseded by `AGENTIC-ALAN-FINAL-PLAN.md`; kept for context only. |
 
 Local plans under the founder's gitignored `scratch/` are **not normative** and
 must not be assumed present.
@@ -277,7 +288,7 @@ must not be assumed present.
 
 ---
 
-## Day 1 gate
+## Day 1 gate (historical — completed 2026-11-13)
 
 Alan exists as a working seam when all of these are true:
 

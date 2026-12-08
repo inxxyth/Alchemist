@@ -1,7 +1,7 @@
 // `/chat` — the standalone default. Same components as the plugin, no
 // Workbench tab and no host chrome.
-import { PluginShell } from "../components/plugin/PluginShell";
+import { AgentShell } from "../components/agent/AgentShell";
 
 export function Chat() {
-  return <PluginShell variant="chat" />;
+  return <AgentShell variant="chat" />;
 }

@@ -172,3 +172,40 @@ cover:
   root license. See `VENDORED.md` for details.
 - Review third-party Python/npm dependencies and their licenses as part of the
   release checklist; do not add a dependency without a license review.
+
+## Agentic Alan security additions (2026-12-04)
+
+- **Model action validation:** model output is normalised by
+  `agent/model_gateway.py` and every tool call still passes
+  `validate_step_proposal`; `effect=write` is unreachable from the loop.
+- **No approval execution:** Alan goals, workers and event handling call only
+  the existing domain/read tools. A proposal remains
+  `PENDING_HUMAN_APPROVAL` until a named human uses the approval API.
+- **Governed query:** `school.query` accepts a declarative AST, never SQL.
+  Every query has a server-injected `school_id`, bound filter values, an
+  allowlisted view/field/operator contract, a row cap, a statement timeout and
+  a query hash/as-of/row-count evidence row. Unknown and forbidden views return
+  the same error.
+- **Durable goal fencing:** workers claim goals with `FOR UPDATE SKIP LOCKED`
+  and a lease/heartbeat; an expired lease is recovered and a stranded run is
+  cancelled before a new one starts. Stored permissions are intersected with
+  the role's current grants on resume.
+- **Proactive inbox:** `agent_events` is tenant-scoped, deduplicated by
+  `(school_id, source, dedup_key)` and carries PII-scrubbed payloads. Event
+  claims use leases and attempts; event handling creates a goal, never a send.
+- **Evidence verification before display:** every finding is checked against
+  the run's persisted evidence. Numbers, dates, policy clauses and named
+  domains must resolve; a real claim bound to the wrong id may be rebound, but
+  the finding text is never changed and an invented claim is refused. The
+  answer may not introduce a domain the run never touched (only its own action
+  and gap sentences are exempt), and an artifact or proposal id the run did not produce
+  is refused even when the run produced none. The planner receives date-only
+  orientation, not pre-run counts it cannot cite.
+- **Document rendering is read-only:** when a goal asks for a brief or report,
+  the runtime may remind the model once to render an artifact from the run's
+  evidence. Artifact tools have `effect=read`; they create a local file and a
+  registry row, never an approval, send or school-record write.
+- **No PII in model prompts or UI events:** goals/events store safe summaries,
+  not raw parent contacts, EIDs, complaint text or private reasoning.
+- **Curfew remains separate:** quiet hours do not bypass the 20:00–07:00 GST
+  outbound curfew; only an audited `URGENT_COMPLIANCE` path can.

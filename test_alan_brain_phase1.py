@@ -46,6 +46,7 @@ def _cleanup(school_id: str) -> None:
     try:
         with conn.cursor() as cur:
             for table in (
+                "agent_goals",
                 "clinic_medications", "clinic_actions", "clinic_observations",
                 "clinic_followups", "clinic_episodes", "clinic_student_profiles",
                 "leave_requests", "staff", "chat_messages", "chat_threads",
@@ -194,6 +195,12 @@ def test_clinic_visits_summary_counts_distinct_students_and_visits(tenant):
     assert result.observation["student_count"] == 1
     assert result.observation["visit_count"] == 2
     assert result.evidence[0]["kind"] == "clinic_visits"
+    # Every date the observation exposes must be citable from the evidence id;
+    # otherwise a correct "visits by day" finding looks invented.
+    assert result.evidence[0]["visits_by_day"] == [
+        {"date": day, "count": count}
+        for day, count in sorted(result.observation["by_day"].items())
+    ]
 
 
 def test_staff_leave_summary_counts_next_week_leave(tenant):

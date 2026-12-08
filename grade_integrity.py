@@ -16,7 +16,6 @@ The audited competitor failures are concrete:
 from __future__ import annotations
 
 import json
-import os
 import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -28,13 +27,8 @@ try:
 except Exception:  # pragma: no cover
     psycopg2 = None
 
-PG_CONFIG = {
-    "host": os.environ.get("PGHOST", "localhost"),
-    "port": int(os.environ.get("PGPORT", "5432")),
-    "dbname": os.environ.get("PGDATABASE", "msoe_db"),
-    "user": os.environ.get("PGUSER", "msoe_admin"),
-    "password": os.environ.get("PGPASSWORD", "msoe_secure_2026"),
-}
+from db_config import PG_CONFIG
+
 PG_CONNECT_TIMEOUT = 3
 
 ANOMALY_BLANK = "ALEF_BLANK_SUBMISSION_SUSPECT"

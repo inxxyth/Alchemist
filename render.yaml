@@ -1,0 +1,71 @@
+# Render blueprint for the judge prototype.
+#
+# The web service builds the repository Dockerfile (SPA inside the image) and
+# talks to Render Postgres through DATABASE_URL. Free plans are used so the
+# demo starts inside the trial credit; upgrade the web service if 512 MB is too
+# small for LibreOffice artifact rendering.
+services:
+  - type: web
+    name: alan-by-alchemist
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: MSOE_LLM_PROVIDER
+        value: openrouter
+      - key: MSOE_LLM_EXTERNAL
+        value: "on"
+      - key: OPENROUTER_MODEL
+        value: nvidia/nemotron-3.5-lightning:free
+      - key: OPENROUTER_FALLBACK_MODEL
+        value: nvidia/nemotron-3.5-super-vl:free
+      - key: OPENROUTER_MAX_TOKENS
+        value: "16384"
+      - key: OPENROUTER_TIMEOUT_S
+        value: "150"
+      - key: MSOE_ALAN_EXECUTION_MODE
+        value: agentic
+      - key: MSOE_ALAN_DURABLE_WORKER
+        value: "on"
+      - key: MSOE_ALAN_EVENT_WORKER
+        value: "off"
+      - key: MSOE_ALAN_COWORK_DEADLINE_S
+        value: "420"
+      - key: MSOE_ALAN_WAKE_DEADLINE_S
+        value: "420"
+      - key: MSOE_ALAN_COWORK_MAX_MODEL_CALLS
+        value: "22"
+      - key: MSOE_DATA_REGION
+        value: eu-central
+      - key: MSOE_SYNTHETIC_DEMO
+        value: "on"
+      - key: MSOE_RETENTION_DAYS
+        value: "365"
+      - key: MSOE_POLICY_PACK
+        value: policy_vault
+      - key: MSOE_COOKIE_SECURE
+        value: "1"
+      - key: MSOE_SESSION_TTL_S
+        value: "28800"
+      - key: MSOE_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: MSOE_AUTH_RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: alan-db
+          property: connectionString
+      # Set these in the Render dashboard when the blueprint is created; they
+      # are never committed.
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: MSOE_API_KEYS
+        sync: false
+
+databases:
+  - name: alan-db
+    plan: free
+    region: frankfurt

@@ -32,16 +32,33 @@ Read → explain → propose → human approves → replay-safe outbox → audit
 8. `MSOE_LLM_EXTERNAL=off` must work.
 9. Audit approval decisions and side effects.
 10. Do not break existing routes or tests.
+11. **OpenRouter, whole catalogue, bounded spend.** The product and deployment
+    provider is OpenRouter. Any catalogue model id is selectable so a judge can
+    choose a stronger model; the default and fallback stay free variants
+    (`:free`) so an unattended deploy cannot spend. Budget is bounded on the
+    OpenRouter key, not by a code allowlist. `llm_client.validate_model_id`
+    rejects only malformed ids, and `LLMConfigError` fires before any network
+    call. Never commit a key.
 
 ## Current state
 
-- Branch: `alan-v1`, clean, cut from the closed `grading-v1` tree.
-- Alan Day 1 has **not** started. Entry point: `/alan-kickoff`.
+- Branch: `alan-v1`. The Agentic Alan v3 work is in the working tree and is not
+  yet a release commit.
+- Alan Day 1–25 shipped. The Brain v2.1 surface and the v3 agentic slice now
+  coexist: `agent/agentic_loop.py`, `agent/model_gateway.py`, durable goals,
+  governed school queries, a durable worker and the proactive event inbox.
+- `alan/` exists. It contains the chat spine, durable goals/API, workers,
+  connectors, artifacts, proactive surfaces and the tool manifest.
+- The default product path is agentic when an inference provider is available;
+  `MSOE_LLM_EXTERNAL=off` remains the deterministic offline path. Durable and
+  event workers are opt-in through `MSOE_ALAN_DURABLE_WORKER=on` and
+  `MSOE_ALAN_EVENT_WORKER=on`.
+- The final implementation plan is
+  `docs/planning/alan/AGENTIC-ALAN-FINAL-PLAN.md`. The older
+  `AGENTIC-V3-PLAN.md` is retained as a historical draft.
 - Attendance Phase 3 is complete: scan, stage, batch approve, calendar,
   lateness, WhatsApp templates, delivery receipts, sibling consolidation.
-- `alan/` does not exist yet. Day 1 creates it.
-- Alan plans are normative in `docs/planning/alan/` (committed). The
-  founder's `scratch/ALAN-*.md` copies are local and non-normative.
+- The founder's `scratch/ALAN-*.md` copies are local and non-normative.
 
 ## Agent routing
 
@@ -63,7 +80,17 @@ Use `/alan-plan`, `/alan-status`, `/alan-review`, `/alan-verify`,
 ## Verification before commit
 
 ```bash
-# Targeted (no external stack)
+# Agentic Alan targeted suites
+python -m pytest test_agentic_loop.py test_agent_goals.py test_agent_api.py \
+  test_agent_worker.py test_agent_events.py test_school_query.py \
+  test_alan_schema.py test_alan_chat.py test_alan_tool_manifest.py \
+  test_agent_run.py test_agent_tools.py test_agent_grounding.py \
+  test_agent_policy.py test_agent_model_gateway.py test_agent_context.py \
+  test_agent_result.py test_agent_production_path.py \
+  test_agent_job_evals.py test_alan_brain_phase1.py \
+  test_alan_policy_pack.py test_llm_provider.py -q
+
+# Existing attendance/security gate
 python -m pytest test_attendance_comms.py test_attendance_api.py \
   test_whatsapp_bridge.py test_family_digest_stage.py \
   test_family_inbox.py test_approval_preflight.py test_security.py -q

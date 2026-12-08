@@ -204,6 +204,32 @@ def _line(label: str, section: dict[str, Any], detail: Callable[[], str]) -> str
     return f"- {label}: {detail()}."
 
 
+def build_orientation(now: Optional[datetime] = None) -> dict[str, Any]:
+    """Date/weekday only: safe orientation for the agentic planner.
+
+    The full context counts are a snapshot, not that run's evidence. A model
+    that sees "14385 approvals" will put it in an answer it cannot cite. The
+    agent must read tools for every school fact, so it gets the date only.
+    """
+    when = now or datetime.now(GST)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=GST)
+    local = when.astimezone(GST)
+    return {
+        "local_date": local.date().isoformat(),
+        "weekday": local.strftime("%A"),
+        "local_time_gst": local.isoformat(),
+    }
+
+
+def render_orientation(context: dict[str, Any]) -> str:
+    return (
+        f"Date: {context.get('local_date')} ({context.get('weekday')}), "
+        f"GST {context.get('local_time_gst')}. "
+        "Use tools for every count and school fact."
+    )
+
+
 def render_context(context: dict[str, Any]) -> str:
     """Render the context as a short, PII-free prompt block."""
     sections = context.get("sections") or {}
@@ -264,6 +290,8 @@ def render_context(context: dict[str, Any]) -> str:
 __all__ = [
     "GST",
     "SECTION_PERMISSIONS",
+    "build_orientation",
     "build_school_context",
     "render_context",
+    "render_orientation",
 ]

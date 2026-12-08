@@ -11,6 +11,7 @@ existing approval store; execution remains the human approval path.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
@@ -36,8 +37,10 @@ from integrations.dom_sinker.mapper import (
 )
 from llm_client import DeterministicLLM
 
-from . import policy
+from . import policy, school_query
 from .schema import AgentServices
+
+_LOG = logging.getLogger(__name__)
 
 Effect = Literal["read", "propose", "write"]
 
@@ -432,9 +435,15 @@ def policy_lookup(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         "clause_id": clause["clause_id"],
         "clause_number": clause["clause_number"],
         "policy_title": clause["policy_title"],
+        "policy_reference": clause.get("policy_reference"),
+        "standard_code": clause.get("standard_code"),
         "source_file": clause["source_file"],
         "heading": clause.get("heading"),
         "risk_type": risk_type,
+        # The clause text is the citable fact. Without it a grounded finding
+        # that quotes the policy (or names the domain the clause governs) looks
+        # unsupported even though the model saw the text in the observation.
+        "text_content": clause.get("text_content"),
     }]
     for key in ("title_ar", "heading_ar"):
         if clause.get(key):
@@ -611,7 +620,20 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             row["attendance_date"]
         )
     if not by_student:
-        return _fail("NO_EVIDENCE", "No unexcused absences in the requested cohort")
+        window = ""
+        if since is not None or until is not None:
+            window = (
+                " in "
+                + (since.isoformat() if since is not None else "the earliest record")
+                + ".."
+                + (until.isoformat() if until is not None else "today")
+            )
+        return _fail(
+            "NO_EVIDENCE",
+            "No unexcused absences in the requested cohort"
+            f"{window}. Omit since/until to scan all recorded attendance, or "
+            "widen the window; do not repeat the same arguments.",
+        )
 
     sen = {int(s["student_id"]): bool(s["sen_exempt"]) for s in students}
     grade_by_id = {int(s["student_id"]): int(s["grade_level"]) for s in students}
@@ -645,6 +667,8 @@ def attendance_classify(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             "student_id": r["student_id"],
             "grade_level": r["grade_level"],
             "effective_days": r["effective_days"],
+            "raw_days": r["raw_days"],
+            "double_counted_dates": list(r["double_counted_dates"]),
             "stage": r["stage"],
             "last_absence_date": r["last_absence_date"],
         }
@@ -1156,6 +1180,13 @@ def clinic_visits_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         "window": label,
         "since": start.isoformat(),
         "until": end.isoformat(),
+        # The per-day breakdown is part of the observation and is routinely
+        # cited by the briefing. Keep it in the evidence contract as dated
+        # rows so a quoted date resolves against this id.
+        "visits_by_day": [
+            {"date": day, "count": visits}
+            for day, visits in sorted(by_day.items())
+        ],
         "source": "clinic_episodes",
     }]
     return ToolResult(ok=True, observation={
@@ -1471,6 +1502,10 @@ def comms_parent_plan(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
     One approval per selected case (capped), each drafted from the loaded
     clause. Nothing is sent; the approval queue is the only effect.
+
+    This is the compliance-scoped batch path. It calls the same staging helper
+    as ``notification.draft``; the outer tool's declared permission is the
+    contract, and staging (never sending) is the only effect.
     """
     limit = max(1, min(int(args.get("limit") or 1), 3))
     grade = args.get("grade_level")
@@ -2185,6 +2220,7 @@ def timetable_coverage_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolRe
     evidence = [{
         "kind": "timetable",
         "id": f"timetable-coverage:{start.isoformat()}:{end.isoformat()}",
+        "domains": ["timetable", "staff"],
         "source": "timetable_slots+leave_requests",
         "as_of": as_of,
         "row_count": len(uncovered),
@@ -3101,6 +3137,232 @@ def audit_recent(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     }])
 
 
+# ---------------------------------------------------------------------------
+# Grounded artifact rendering
+# ---------------------------------------------------------------------------
+#
+# An artifact is a local workspace file, never a school-record write. Its
+# content is derived from the *persisted evidence of the current run*: tool
+# summaries, evidence identifiers and their own summary/label fields. The
+# model chooses the kind and an optional title; it cannot supply rows, so an
+# artifact can never contain a fabricated count, student or clause.
+
+ARTIFACT_KINDS: tuple[str, ...] = ("DOCX", "XLSX", "PPTX", "PDF")
+_ARTIFACT_MAX_ROWS = 40
+_ARTIFACT_MAX_CITATIONS = 20
+_ARTIFACT_MAX_SUMMARIES = 8
+_ARTIFACT_VALUE_KEYS = ("summary", "label", "detail", "value", "description")
+
+
+def _artifact_text(value: Any, limit: int = 240) -> str:
+    if value is None or isinstance(value, (dict, list, tuple)):
+        return ""
+    text, _ = pii_guard.redact_free_text(str(value))
+    return " ".join(text.split())[:limit]
+
+
+def _artifact_segment(value: Any) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or ""))[:64] or "default"
+
+
+def _artifact_material(ctx: ToolContext) -> tuple[
+        list[str], list[tuple[str, str, str, str]], list[str], str]:
+    """Return summaries, rows, citations and as-of from this run's trace.
+
+    Raises ``LookupError`` for a cross-tenant or unknown run: the artifact
+    handler turns that into a typed refusal rather than rendering another
+    school's evidence.
+    """
+    from . import trace as agent_trace
+
+    run = agent_trace.get_run(ctx.run_id) or {}
+    if str(run.get("school_id") or "") != ctx.school_id:
+        raise LookupError("run does not belong to this school")
+
+    summaries: list[str] = []
+    rows: list[tuple[str, str, str, str]] = []
+    citations: list[str] = []
+    seen_rows: set[tuple[str, str]] = set()
+    for step in run.get("steps") or []:
+        if not isinstance(step, dict) or step.get("status") != "EXECUTED":
+            continue
+        observation = step.get("observation")
+        if not isinstance(observation, dict):
+            observation = {}
+        summary = _artifact_text(observation.get("summary"), 500)
+        if summary and summary not in summaries:
+            summaries.append(summary)
+        step_as_of = (_artifact_text(observation.get("as_of"), 40)
+                      or _artifact_text(observation.get("attendance_date"), 40))
+        for item in step.get("evidence") or []:
+            if not isinstance(item, dict):
+                continue
+            identifier = _artifact_text(
+                item.get("id") or item.get("clause_id"), 120)
+            if not identifier:
+                continue
+            if (identifier not in citations
+                    and len(citations) < _ARTIFACT_MAX_CITATIONS):
+                citations.append(identifier)
+            source = (_artifact_text(item.get("source"), 80)
+                      or _artifact_text(step.get("tool"), 80)
+                      or "tool")
+            as_of = _artifact_text(item.get("as_of"), 40) or step_as_of
+            value = ""
+            for key in _ARTIFACT_VALUE_KEYS:
+                value = _artifact_text(item.get(key), 240)
+                if value:
+                    break
+            if not value:
+                value = _artifact_text(observation.get("summary"), 240)
+            if not value:
+                value = "No summary text returned"
+            key = (identifier, value)
+            if key in seen_rows:
+                continue
+            seen_rows.add(key)
+            if len(rows) < _ARTIFACT_MAX_ROWS:
+                rows.append((identifier, source, as_of or "Not recorded", value))
+    return summaries, rows, citations, (
+        datetime.now(timezone.utc) + timedelta(hours=4)).date().isoformat()
+
+
+def _render_run_artifact(ctx: ToolContext, kind: str,
+                         args: dict[str, Any]) -> ToolResult:
+    from pathlib import Path
+
+    from alan import artifact_service, constants
+    from alan.templates import TemplateStore, TemplateError
+
+    kind = str(kind).upper()
+    if kind not in ARTIFACT_KINDS:
+        return _fail(policy.REFUSAL_ARGS_INVALID,
+                     f"artifact kind must be one of {ARTIFACT_KINDS}")
+    try:
+        summaries, rows, citations, as_of = _artifact_material(ctx)
+    except LookupError:
+        return _fail(policy.REFUSAL_CROSS_SCHOOL_DENIED,
+                     "The run is not available to this school.")
+    if not rows:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            "No executed evidence exists in this run to render. "
+            "An empty artifact is not created.",
+        )
+
+    title = _artifact_text(args.get("title"), 120) or (
+        f"Alan {str(ctx.intent or 'school').replace('_', ' ')} evidence pack")
+    slides: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    if kind == "PPTX":
+        slides = (
+            (title, (f"{ctx.school_id} · as of {as_of}",)),
+            ("What the evidence shows",
+             tuple(summaries[:5])
+             or ("No executed evidence summary was returned.",)),
+            ("Sources",
+             tuple(citations[:5]) or (artifact_service.NO_EVIDENCE,)),
+            ("Approval status", (artifact_service.APPROVAL_LINE,)),
+        )
+    request = artifact_service.ArtifactRequest(
+        kind=kind,
+        title=title,
+        school_id=ctx.school_id,
+        run_id=ctx.run_id,
+        as_of=as_of,
+        grade="Not specified",
+        subject="Not specified",
+        owner="Alan",
+        summary=tuple(summaries[:_ARTIFACT_MAX_SUMMARIES]),
+        headers=("Evidence", "Source", "As of", "Value"),
+        rows=tuple(rows),
+        evidence_rows=tuple(
+            (identifier, when, value)
+            for identifier, _source, when, value in rows),
+        citations=tuple(citations),
+        slides=slides,
+    )
+
+    root = (Path(constants.EVIDENCE_ROOT) / "binder"
+            / _artifact_segment(ctx.school_id)
+            / _artifact_segment(ctx.run_id))
+    from . import trace as agent_trace
+
+    run = agent_trace.get_run(ctx.run_id) or {}
+    thread_id = run.get("thread_id") or None
+    try:
+        store = TemplateStore()
+        result = store.render(kind, request, root,
+                              school_id=ctx.school_id)
+        registered = store.register_artifact(
+            school_id=ctx.school_id,
+            result=result,
+            created_by=ctx.actor,
+            thread_id=thread_id,
+            run_id=ctx.run_id,
+            citations=citations,
+            as_of=as_of,
+        )
+    except TemplateError as exc:
+        return _fail(policy.REFUSAL_NO_EVIDENCE, str(exc))
+    except Exception as exc:  # noqa: BLE001 - render failure is a typed gap
+        # Keep the model-facing gap typed and short, but never lose the cause:
+        # a swallowed traceback turns a one-line bug into a mystery refusal.
+        _LOG.exception("artifact render failed for %s", kind)
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            f"Artifact render failed: {type(exc).__name__}",
+        )
+
+    artifact_id = str(registered.get("artifact_id") or "")
+    observation = {
+        "artifact_id": artifact_id,
+        "kind": kind,
+        "bytes": int(result.bytes),
+        "sha256": result.sha256,
+        "template_id": result.template_id,
+        "template_version": result.template_version,
+        "spec_hash": result.spec_hash,
+        "as_of": as_of,
+        "evidence_count": len(rows),
+        "citation_count": len(citations),
+        "rendered": True,
+        "summary": (
+            f"Rendered {kind} artifact {artifact_id} from {len(rows)} "
+            f"executed evidence row(s). Nothing was sent, submitted or "
+            "approved."
+        ),
+    }
+    return ToolResult(ok=True, observation=observation, evidence=[{
+        "kind": "artifact",
+        "id": f"artifact:{artifact_id}",
+        "artifact_id": artifact_id,
+        "source": "chat_artifacts",
+        "as_of": as_of,
+        "row_count": len(rows),
+        "template_id": result.template_id,
+        "template_version": result.template_version,
+        "spec_hash": result.spec_hash,
+        "sha256": result.sha256,
+        "bytes": int(result.bytes),
+    }])
+
+
+def artifact_docx(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    return _render_run_artifact(ctx, "DOCX", args)
+
+
+def artifact_xlsx(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    return _render_run_artifact(ctx, "XLSX", args)
+
+
+def artifact_pptx(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    return _render_run_artifact(ctx, "PPTX", args)
+
+
+def artifact_pdf(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    return _render_run_artifact(ctx, "PDF", args)
+
+
 def artifacts_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """Registered artifact metadata for this school; no filenames or headings."""
     kind = str(args.get("kind") or "").strip().upper() or None
@@ -3665,11 +3927,407 @@ def policy_search(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         "policy_reference": item["policy_reference"],
         "clause_number": item["clause_number"],
         "heading": item["heading"],
+        # The clause body is the evidence a finding may quote. It also lets
+        # the domain guard see that a clause about guardians is family
+        # evidence, not an invented family claim.
+        "text_content": item.get("excerpt") or "",
         "source": "policy_pack",
         "as_of": as_of,
         "row_count": 1,
         "policy_pack_version": version,
     } for item in matches])
+
+def safeguarding_prevention_plan(ctx: ToolContext,
+                                 args: dict[str, Any]) -> ToolResult:
+    """A read-only prevention plan grounded in the loaded safeguarding pack.
+
+    The pack has a safeguarding recognition clause and a reporting procedure,
+    but no specific narcotics-awareness curriculum clause. The plan quotes the
+    former and marks the student/family actions as proposed local actions; it
+    never invents a policy requirement, a student count or an approval.
+    """
+    goal = pii_guard.redact_free_text(
+        str(args.get("goal") or ""))[0][:300].strip()
+    recognition_result = policy_search(
+        ctx, {"query": "substance misuse recognition", "limit": 5})
+    reporting_result = policy_search(
+        ctx, {"query": "safeguarding reporting procedure", "limit": 5})
+    if not recognition_result.ok and not reporting_result.ok:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            "No safeguarding recognition or reporting clause is available "
+            "in the loaded policy pack.",
+        )
+
+    def _clause(result: ToolResult, source: str,
+                heading: str) -> Optional[dict[str, Any]]:
+        for item in result.observation.get("matches") or []:
+            if (item.get("source_file") == source
+                    and item.get("heading") == heading):
+                return item
+        return None
+
+    recognition = _clause(
+        recognition_result, "staff_safeguarding_handbook.md",
+        "Recognition of Concern")
+    reporting = _clause(
+        reporting_result, "staff_safeguarding_handbook.md",
+        "Reporting Procedure")
+    clauses = [item for item in (recognition, reporting) if item]
+    if not clauses:
+        return _fail(
+            policy.REFUSAL_NO_EVIDENCE,
+            "The loaded pack has no safeguarding recognition or reporting "
+            "clause for this plan.",
+        )
+
+    actions: list[dict[str, Any]] = []
+    if recognition:
+        actions.append({
+            "step": len(actions) + 1,
+            "action": (
+                "Brief staff on the Recognition of Concern indicators, "
+                "including substance misuse and online grooming, and require "
+                "same-day factual recording on the SC-01 form."
+            ),
+            "basis": recognition["clause_id"],
+            "owner": "Designated Safeguarding Lead",
+            "timeframe": "this week",
+            "policy_grounded": True,
+        })
+    if reporting:
+        actions.append({
+            "step": len(actions) + 1,
+            "action": (
+                "Route every disclosure or concern to the DSL within 24 hours; "
+                "do not interview the child; file Child Protection Unit "
+                "referrals through the KHDA/ADEK portal within 48 hours."
+            ),
+            "basis": reporting["clause_id"],
+            "owner": "Designated Safeguarding Lead",
+            "timeframe": "on disclosure",
+            "policy_grounded": True,
+        })
+    actions.append({
+        "step": len(actions) + 1,
+        "action": (
+            "Run a year-group awareness session on substance misuse and online "
+            "grooming, with the school nurse and pastoral team."
+        ),
+        "basis": None,
+        "owner": "Head of Pastoral / school nurse",
+        "timeframe": "next assembly cycle",
+        "policy_grounded": False,
+    })
+    actions.append({
+        "step": len(actions) + 1,
+        "action": (
+            "Share the safeguarding reporting pathway with families and invite "
+            "concerns; any parent message remains approval-gated and "
+            "curfew-aware."
+        ),
+        "basis": None,
+        "owner": "Head of Pastoral",
+        "timeframe": "after the staff briefing",
+        "policy_grounded": False,
+    })
+
+    grounded = sum(1 for action in actions if action["policy_grounded"])
+    proposed = len(actions) - grounded
+    version = (recognition_result.observation.get("policy_pack_version")
+               or reporting_result.observation.get("policy_pack_version"))
+    as_of = (recognition_result.observation.get("as_of")
+             or reporting_result.observation.get("as_of")
+             or datetime.now(timezone.utc).isoformat())
+    gap = (
+        "The loaded pack has no specific narcotics-awareness curriculum "
+        "clause. The staff and reporting actions quote the safeguarding "
+        "handbook; the student awareness and family actions are proposed "
+        "local actions, not quoted requirements."
+    )
+    summary = (
+        f"Safeguarding prevention plan: {grounded} policy-grounded action(s) "
+        f"and {proposed} proposed local action(s). {gap}"
+    )
+    plan_id = policy.canonical_args_digest({"goal": goal or "safeguarding"})
+    evidence: list[dict[str, Any]] = [
+        {
+            "kind": "policy_clause",
+            "clause_id": item["clause_id"],
+            "source_file": item["source_file"],
+            "policy_title": item["policy_title"],
+            "policy_reference": item["policy_reference"],
+            "clause_number": item["clause_number"],
+            "heading": item["heading"],
+            "source": "policy_pack",
+            "as_of": as_of,
+            "row_count": 1,
+            **({"policy_pack_version": version} if version else {}),
+        }
+        for item in clauses
+    ]
+    evidence.append({
+        "kind": "safeguarding_plan",
+        "id": f"safeguarding-plan:{plan_id}",
+        "source": "policy_pack",
+        "as_of": as_of,
+        "row_count": len(clauses),
+        "action_count": len(actions),
+        "policy_grounded_actions": grounded,
+        "proposed_actions": proposed,
+        "timeframes": {"dsl_hours": 24, "referral_hours": 48},
+        **({"policy_pack_version": version} if version else {}),
+    })
+    return ToolResult(ok=True, observation={
+        "status": "OK",
+        "goal": goal,
+        "actions": actions,
+        "clauses": clauses,
+        "policy_gap": gap,
+        "action_count": len(actions),
+        "policy_grounded_actions": grounded,
+        "proposed_actions": proposed,
+        "policy_pack_version": version,
+        "as_of": as_of,
+        "summary": summary,
+    }, evidence=evidence)
+
+
+def school_context(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Return the compact, permission-scoped orientation map."""
+    from .context import build_school_context
+
+    context = build_school_context(
+        services=ctx.services, school_id=ctx.school_id,
+        permissions=ctx.permissions)
+    sections = context.get("sections") or {}
+    readable = sum(1 for section in sections.values()
+                   if isinstance(section, dict)
+                   and section.get("status") == "OK")
+    as_of = str(context.get("local_time_gst")
+                or datetime.now(timezone.utc).isoformat())
+    return ToolResult(
+        ok=True,
+        observation={
+            "context": context,
+            "readable_sections": readable,
+            "summary": (
+                f"School context loaded for {context.get('local_date')}; "
+                f"{readable} readable section(s)."
+            ),
+        },
+        evidence=[{
+            "kind": "school_context",
+            "id": f"school-context:{ctx.school_id}",
+            "source": "school_context",
+            "as_of": as_of,
+            "row_count": readable,
+        }],
+    )
+
+
+def school_catalog(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    views = school_query.catalog(ctx.permissions)
+    as_of = datetime.now(timezone.utc).isoformat()
+    return ToolResult(
+        ok=True,
+        observation={
+            "views": views,
+            "view_count": len(views),
+            "summary": (f"{len(views)} governed school view(s) are available "
+                        "to this role."),
+            "as_of": as_of,
+        },
+        evidence=[{
+            "kind": "school_catalog",
+            "id": f"school-catalog:{ctx.school_id}",
+            "source": "schema_registry",
+            "as_of": as_of,
+            "row_count": len(views),
+        }],
+    )
+
+
+def school_data_query(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Run one declarative, tenant-scoped read over the governed views."""
+    try:
+        rows, evidence = school_query.execute_query(
+            ctx.services, ctx.school_id, ctx.permissions, args)
+    except school_query.QueryError as exc:
+        return _fail(policy.REFUSAL_ARGS_INVALID, str(exc))
+    except Exception as exc:  # noqa: BLE001 - a schema drift is a typed gap
+        return _fail(policy.REFUSAL_NO_EVIDENCE,
+                     f"The governed school view could not be read: "
+                     f"{type(exc).__name__}.")
+    view = str(evidence.get("view") or "")
+    summary = (f"Read {len(rows)} row(s) from {view}."
+               if rows else f"{view} returned zero rows.")
+    return ToolResult(
+        ok=True,
+        observation={
+            "view": view,
+            "rows": rows,
+            "row_count": len(rows),
+            "fields": evidence.get("fields") or [],
+            "filters": evidence.get("filters") or [],
+            "as_of": evidence.get("as_of"),
+            "summary": summary,
+        },
+        evidence=[{
+            "kind": "school_query",
+            "id": f"school-query:{evidence.get('query_hash')}",
+            "source": "governed_query",
+            "as_of": evidence.get("as_of"),
+            "row_count": len(rows),
+            "filters": evidence.get("filters") or [],
+            "query_hash": evidence.get("query_hash"),
+        }],
+    )
+
+
+def capability_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """List permission-filtered tool names and short descriptions."""
+    available = [
+        {
+            "name": spec.name,
+            "summary": spec.summary,
+            "effect": spec.effect,
+            "permission": spec.permission,
+        }
+        for spec in TOOLS.values()
+        if spec.permission in ctx.permissions
+    ]
+    as_of = datetime.now(timezone.utc).isoformat()
+    return ToolResult(
+        ok=True,
+        observation={
+            "tools": available,
+            "tool_count": len(available),
+            "summary": f"{len(available)} capability(ies) are available.",
+            "as_of": as_of,
+        },
+        evidence=[{
+            "kind": "capability",
+            "id": f"capability-list:{ctx.school_id}",
+            "source": "tool_registry",
+            "as_of": as_of,
+            "row_count": len(available),
+        }],
+    )
+
+
+def capability_describe(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    raw = args.get("names") or ([args["name"]] if args.get("name") else [])
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return _fail(policy.REFUSAL_ARGS_INVALID,
+                     "names must be a list of tool names")
+    described = []
+    for name in raw[:20]:
+        spec = TOOLS.get(str(name))
+        if spec is None or spec.permission not in ctx.permissions:
+            continue
+        described.append({
+            "name": spec.name,
+            "summary": spec.summary,
+            "params": spec.params,
+            "effect": spec.effect,
+            "permission": spec.permission,
+        })
+    as_of = datetime.now(timezone.utc).isoformat()
+    return ToolResult(
+        ok=True,
+        observation={
+            "tools": described,
+            "tool_count": len(described),
+            "summary": f"Described {len(described)} tool(s).",
+            "as_of": as_of,
+        },
+        evidence=[{
+            "kind": "capability",
+            "id": f"capability-describe:{ctx.school_id}",
+            "source": "tool_registry",
+            "as_of": as_of,
+            "row_count": len(described),
+        }],
+    )
+
+
+def policy_get(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Read one exact loaded clause by its ``file.md:number`` identifier."""
+    clause_id = pii_guard.redact_free_text(
+        str(args.get("clause_id") or ""))[0][:200]
+    if ":" not in clause_id:
+        return _fail(policy.REFUSAL_ARGS_INVALID,
+                     "clause_id must look like '<source_file>:<number>'")
+    source_file, clause_number = clause_id.rsplit(":", 1)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", source_file):
+        return _fail(policy.REFUSAL_ARGS_INVALID, "invalid clause source")
+    pack_dir = policy_pack.pack_dir_for_school(ctx.school_id)
+    if pack_dir is None:
+        return _fail(policy.REFUSAL_NO_EVIDENCE,
+                     "No policy pack is loaded for this school.")
+    path = pack_dir / source_file
+    try:
+        path.resolve().relative_to(pack_dir.resolve())
+    except (ValueError, OSError):
+        return _fail(policy.REFUSAL_ARGS_INVALID, "invalid clause source")
+    if not path.is_file():
+        return _fail(policy.REFUSAL_NO_EVIDENCE,
+                     "That clause source is not in the loaded pack.")
+    text = path.read_text(encoding="utf-8")
+    clauses = list(policy_pack.CLAUSE_H2_RE.finditer(text))
+    selected = None
+    for index, clause in enumerate(clauses):
+        if clause.group(1).strip() != clause_number.strip():
+            continue
+        end = (clauses[index + 1].start() if index + 1 < len(clauses)
+               else len(text))
+        selected = (clause, text[clause.end():end].strip())
+        break
+    if selected is None:
+        return _fail(policy.REFUSAL_NO_EVIDENCE,
+                     "That clause number is not in the loaded pack.")
+    clause, body = selected
+    title_match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+    reference_match = policy_pack.DOC_REFERENCE_RE.search(text)
+    version = policy_pack.pack_version_for_dir(pack_dir)
+    as_of = datetime.now(timezone.utc).isoformat()
+    heading = clause.group(2).strip()
+    return ToolResult(
+        ok=True,
+        observation={
+            "clause_id": clause_id,
+            "source_file": source_file,
+            "policy_title": title_match.group(1).strip() if title_match else path.stem,
+            "policy_reference": (reference_match.group(1).strip()
+                                 if reference_match else ""),
+            "clause_number": clause_number,
+            "heading": heading,
+            "excerpt": body[:1800],
+            "policy_pack_version": version,
+            "as_of": as_of,
+            "summary": f"Loaded clause {clause_number}: {heading}.",
+        },
+        evidence=[{
+            "kind": "policy_clause",
+            "clause_id": clause_id,
+            "source_file": source_file,
+            "policy_title": (title_match.group(1).strip()
+                             if title_match else path.stem),
+            "policy_reference": (reference_match.group(1).strip()
+                                 if reference_match else ""),
+            "clause_number": clause_number,
+            "heading": heading,
+            "text_content": body[:1800],
+            "source": "policy_pack",
+            "as_of": as_of,
+            "row_count": 1,
+            "policy_pack_version": version,
+        }],
+    )
+
 
 # ---------------------------------------------------------------------------
 # Registry
@@ -4307,6 +4965,71 @@ TOOLS: dict[str, ToolSpec] = {
         idempotent=True,
         handler=audit_recent,
     ),
+    "artifact.docx": ToolSpec(
+        name="artifact.docx",
+        summary=(
+            "Render a DOCX from this run's persisted evidence only. Creates a "
+            "local workspace file and registry row; never writes a school "
+            "record or sends anything."
+        ),
+        params={
+            "type": "object",
+            "properties": {"title": {"type": "string"}},
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=False,
+        handler=artifact_docx,
+    ),
+    "artifact.xlsx": ToolSpec(
+        name="artifact.xlsx",
+        summary=(
+            "Render an XLSX evidence table from this run's persisted evidence "
+            "only; no model-supplied rows."
+        ),
+        params={
+            "type": "object",
+            "properties": {"title": {"type": "string"}},
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=False,
+        handler=artifact_xlsx,
+    ),
+    "artifact.pptx": ToolSpec(
+        name="artifact.pptx",
+        summary=(
+            "Render a PPTX summary deck from this run's persisted evidence "
+            "only, following the deck contract."
+        ),
+        params={
+            "type": "object",
+            "properties": {"title": {"type": "string"}},
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=False,
+        handler=artifact_pptx,
+    ),
+    "artifact.pdf": ToolSpec(
+        name="artifact.pdf",
+        summary=(
+            "Render a PDF evidence pack from this run's persisted evidence "
+            "only; no invented facts or citations."
+        ),
+        params={
+            "type": "object",
+            "properties": {"title": {"type": "string"}},
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=False,
+        handler=artifact_pdf,
+    ),
     "artifacts.list": ToolSpec(
         name="artifacts.list",
         summary=(
@@ -4419,6 +5142,139 @@ TOOLS: dict[str, ToolSpec] = {
         effect="read",
         idempotent=True,
         handler=policy_search,
+    ),
+    "safeguarding.prevention_plan": ToolSpec(
+        name="safeguarding.prevention_plan",
+        summary=(
+            "Build a read-only substance-misuse prevention and awareness plan "
+            "from the loaded safeguarding recognition and reporting clauses. "
+            "Local awareness actions are marked as proposals; no policy clause "
+            "or count is invented."
+        ),
+        params={
+            "type": "object",
+            "properties": {"goal": {"type": "string"}},
+            "required": [],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=safeguarding_prevention_plan,
+    ),
+    "school.context": ToolSpec(
+        name="school.context",
+        summary=(
+            "Read the permission-scoped school orientation map: date, roster, "
+            "attendance, clinic, grading, staffing, SEN, approvals and artifacts."
+        ),
+        params={"type": "object", "properties": {}, "required": []},
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=school_context,
+    ),
+    "school.catalog": ToolSpec(
+        name="school.catalog",
+        summary=(
+            "List governed school data views and their safe fields for a novel "
+            "read. A forbidden view is indistinguishable from an unknown view."
+        ),
+        params={"type": "object", "properties": {}, "required": []},
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=school_catalog,
+    ),
+    "school.query": ToolSpec(
+        name="school.query",
+        summary=(
+            "Run a declarative, tenant-scoped read over allowlisted school "
+            "views. Never accepts SQL, tenant predicates or raw PII columns."
+        ),
+        params={
+            "type": "object",
+            "properties": {
+                "view": {"type": "string"},
+                "select": {"type": "array"},
+                "filters": {
+                    "type": "array",
+                    "description": (
+                        "Each entry is {\"field\": \"<view field>\", \"op\": "
+                        "\"eq|neq|gt|gte|lt|lte|in|between|contains\" (or a "
+                        "symbolic form =, !=, >, >=, <, <=), \"value\": ...}. "
+                        "Date fields accept ISO dates."),
+                },
+                "group_by": {"type": "array"},
+                "aggregates": {
+                    "type": "array",
+                    "description": (
+                        "Each entry is {\"function\": \"count|sum|avg|min|max\", "
+                        "\"field\": \"<view field>\", \"alias\": "
+                        "\"<lowercase_name>\"}. count may omit field. "
+                        "\"fn\" and \"as\" are accepted aliases."),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "function": {
+                                "type": "string",
+                                "enum": ["count", "sum", "avg", "min", "max"],
+                            },
+                            "field": {"type": "string"},
+                            "alias": {"type": "string"},
+                        },
+                        "required": ["function"],
+                    },
+                },
+                "order_by": {"type": "array"},
+                "limit": {"type": "integer"},
+            },
+            "required": ["view", "select"],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=school_data_query,
+    ),
+    "capability.list": ToolSpec(
+        name="capability.list",
+        summary="List the tools available to this authenticated role.",
+        params={"type": "object", "properties": {}, "required": []},
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=capability_list,
+    ),
+    "capability.describe": ToolSpec(
+        name="capability.describe",
+        summary="Read exact schemas for selected available tools before use.",
+        params={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "names": {"type": "array"},
+            },
+            "required": [],
+        },
+        permission="chat",
+        effect="read",
+        idempotent=True,
+        handler=capability_describe,
+    ),
+    "policy.get": ToolSpec(
+        name="policy.get",
+        summary=(
+            "Read one exact loaded policy clause by file:number. A missing pack "
+            "or clause is a grounded gap."
+        ),
+        params={
+            "type": "object",
+            "properties": {"clause_id": {"type": "string"}},
+            "required": ["clause_id"],
+        },
+        permission="compliance",
+        effect="read",
+        idempotent=True,
+        handler=policy_get,
     ),
 }
 

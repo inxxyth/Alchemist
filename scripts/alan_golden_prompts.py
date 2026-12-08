@@ -47,7 +47,11 @@ EVIDENCE_PATH = ROOT / "evidence" / "alan" / "day24-golden-prompts.json"
 PERF_PATH = ROOT / "evidence" / "alan" / "day24-performance.json"
 PASS_THRESHOLD = 19
 
-CHAT_TIMEOUT_S = 45.0
+#: Chat is allowed a real multi-step investigation. 45s was shorter than a
+#: single slow free-model call plus one tool, so healthy runs were scored as
+#: "RUNNING" failures. The eval budget is independent of the product deadline.
+CHAT_TIMEOUT_S = max(
+    45.0, float(os.environ.get("MSOE_ALAN_EVAL_TIMEOUT_S", "330")))
 POLL_S = 0.5
 
 
@@ -197,7 +201,8 @@ def _outbox_count(school_id: str) -> int:
 # Chat
 # ---------------------------------------------------------------------------
 
-def ask_chat(adapter: Adapter, message: str) -> dict[str, Any]:
+def ask_chat(adapter: Adapter, message: str,
+             mode: str = "chat") -> dict[str, Any]:
     status, thread = adapter.request(
         "POST", "/api/v1/chat/threads",
         json_body={"title": "Day 24 golden prompt"})
@@ -207,7 +212,7 @@ def ask_chat(adapter: Adapter, message: str) -> dict[str, Any]:
     started = time.monotonic()
     status, accepted = adapter.request(
         "POST", f"/api/v1/chat/threads/{thread_id}/messages",
-        json_body={"content": message})
+        json_body={"content": message, "mode": mode})
     if status != 202:
         raise AssertionError(f"message post returned {status}: {accepted}")
     deadline = started + CHAT_TIMEOUT_S
@@ -234,11 +239,29 @@ def ask_chat(adapter: Adapter, message: str) -> dict[str, Any]:
             if time.monotonic() - terminal_at > 2.0:
                 break
         time.sleep(POLL_S)
+
+    # The goal is the durable record. A terminal run can briefly precede the
+    # goal status write, and a Cowork goal can outlive one wake. Do not score
+    # a live goal as stuck before it settles.
+    goal = accepted.get("goal") or {}
+    goal_id = str(goal.get("goal_id") or "")
+    if goal_id:
+        settle_deadline = time.monotonic() + 20.0
+        while time.monotonic() < settle_deadline:
+            status, detail = adapter.request(
+                "GET", f"/api/v1/agent/goals/{goal_id}")
+            if status == 200:
+                current = str((detail.get("goal") or {}).get("status") or "")
+                if current and current not in {"ACTIVE", "SCHEDULED"}:
+                    break
+            time.sleep(POLL_S)
+
     elapsed_ms = round((time.monotonic() - started) * 1000, 2)
     answers = [row for row in body.get("messages") or []
                if row.get("role") == "assistant"]
     return {
         "thread_id": thread_id,
+        "goal": accepted.get("goal"),
         "run": run,
         "answer": answers[-1] if answers else None,
         "messages": body.get("messages") or [],

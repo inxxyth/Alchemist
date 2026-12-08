@@ -181,3 +181,31 @@ def test_an_unreviewed_or_unanchored_circular_is_refused(tmp_path):
         policy_pack.import_circular(
             pack, anchorless, actor="policy.owner",
             review_note="Reviewed but has no citable clause.", reviewed=True)
+
+
+def test_pack_update_without_a_school_does_not_emit_a_tenant_event(
+        tmp_path, monkeypatch):
+    """A pack helper with no tenant must not write to the default tenant.
+
+    The event is a proactive signal. Without an explicit school_id there is no
+    tenant to route it to, so emission is skipped rather than guessed.
+    """
+    import alan.events as alan_events
+
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        alan_events, "emit_event", lambda **kwargs: calls.append(kwargs))
+
+    pack = tmp_path / "pack"
+    shutil.copytree(policy_pack.default_pack_dir(), pack)
+    circular = tmp_path / "test_circular_no_tenant.md"
+    circular.write_text(CIRCULAR, encoding="utf-8")
+    imported = policy_pack.import_circular(
+        pack, circular,
+        actor="policy.owner@example.test",
+        review_note="Reviewed against the November 2026 finance circular.",
+        reviewed=True,
+        clauses=["TEST-CIRC-2026-11§1"],
+    )
+    assert imported["status"] == "IMPORTED"
+    assert calls == []

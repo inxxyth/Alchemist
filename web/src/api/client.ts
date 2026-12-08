@@ -1,5 +1,9 @@
 import type { AuthResponse, HostConfig, MeResponse } from "./types";
 import { parseSseBuffer } from "../lib/chat";
+import {
+  parseGoalEventBuffer,
+  type GoalStreamFrame,
+} from "../lib/agentEvents";
 import type {
   ChatEvent,
   ChatMessage,
@@ -8,12 +12,26 @@ import type {
   ChatThread,
 } from "../lib/chat";
 import type { MorningBrief } from "../lib/brief";
+import type {
+  AgentEffort,
+  AgentGoal,
+  AgentGoalDetail,
+  AgentHome,
+  AgentMode,
+  AgentPulse,
+  AgentStatus,
+} from "../lib/agentHome";
 import type { ProactiveLatest } from "../lib/proactive";
 import type { DataHealth, WelfareScan } from "../lib/welfare";
 import type { FamilyShield, OutreachSummary } from "../lib/shield";
 import type { ModerationSummary } from "../lib/moderation";
 import type { CosignReadiness } from "../lib/cosign";
-import type { ArtifactListResponse } from "../lib/artifact";
+import type {
+  ArtifactEditResponse,
+  ArtifactListResponse,
+  ArtifactPageList,
+  ArtifactPreview,
+} from "../lib/artifact";
 import type {
   ConnectorAccount,
   ConnectorHealthResponse,
@@ -73,6 +91,13 @@ export function clearSession(): void {
   csrfToken = null;
 }
 
+function notifyAuthExpired(status: number, path: string): void {
+  if (status !== 401 || path.includes("/auth/session")) return;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("msoe:auth-expired"));
+  }
+}
+
 /** SPA mount prefix, derived at runtime so one build serves /app and /alchemist/app. */
 export function appBase(): string {
   if (typeof window === "undefined") return "";
@@ -118,7 +143,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       body = text;
     }
   }
-  if (!response.ok) throw new ApiError(response.status, body);
+  if (!response.ok) {
+    notifyAuthExpired(response.status, path);
+    throw new ApiError(response.status, body);
+  }
   return body as T;
 }
 
@@ -163,6 +191,7 @@ export async function streamChatEvents(
     { headers, credentials: "same-origin", signal },
   );
   if (!response.ok || !response.body) {
+    notifyAuthExpired(response.status, `/events/${threadId}`);
     throw new ApiError(response.status, await response.text());
   }
 
@@ -187,6 +216,61 @@ export async function streamChatEvents(
     }
     if (!finished && buffer.trim()) {
       for (const event of parseSseBuffer(`${buffer}\n\n`).events) onEvent(event);
+    }
+  } finally {
+    if (finished) await reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
+ * Read the durable goal-event SSE stream. The server emits `event`, `done`
+ * and `error` frames (see `alan/agent_api.py`); a caller reconnects with
+ * `after=nextAfter(state)` when the 120s server window closes.
+ */
+export async function streamAgentGoalEvents(
+  goalId: string,
+  after: number,
+  signal: AbortSignal,
+  onFrame: (frame: GoalStreamFrame) => void,
+): Promise<void> {
+  const headers = new Headers({ Accept: "text/event-stream" });
+  if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
+  else if (serviceKey) headers.set("X-API-Key", serviceKey);
+  const search = after > 0 ? `?after=${Math.trunc(after)}` : "";
+  const response = await fetch(
+    apiUrl(
+      `/api/v1/agent/goals/${encodeURIComponent(goalId)}/events${search}`,
+    ),
+    { headers, credentials: "same-origin", signal },
+  );
+  if (!response.ok || !response.body) {
+    notifyAuthExpired(response.status, `/events/${goalId}`);
+    throw new ApiError(response.status, await response.text());
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finished = false;
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parsed = parseGoalEventBuffer(buffer);
+      buffer = parsed.rest;
+      for (const frame of parsed.frames) {
+        onFrame(frame);
+        if (frame.type === "done") {
+          finished = true;
+          break;
+        }
+      }
+    }
+    if (!finished && buffer.trim()) {
+      for (const frame of parseGoalEventBuffer(`${buffer}\n\n`).frames) {
+        onFrame(frame);
+      }
     }
   } finally {
     if (finished) await reader.cancel().catch(() => undefined);
@@ -350,6 +434,10 @@ export const api = {
     request<import("./types").SubstituteResponse>(
       "/api/v1/operations/substitute-dispatch",
       { method: "POST", body: JSON.stringify(payload) },
+    ),
+  substituteProgress: (params: { limit?: number } = {}) =>
+    request<import("./types").SubstituteProgressResponse>(
+      `/api/v1/operations/substitute-progress${query(params)}`,
     ),
   executive: (payload: Record<string, unknown>) =>
     request<import("./types").ExecutiveResponse>("/api/v1/executive/query", {
@@ -638,16 +726,65 @@ export const api = {
       messages: ChatMessage[];
       run: ChatRun | null;
     }>(`/api/v1/chat/threads/${encodeURIComponent(threadId)}`),
-  chatSend: (threadId: string, content: string) =>
+  chatSend: (
+    threadId: string,
+    content: string,
+    options: {
+      mode?: AgentMode;
+      effort?: AgentEffort;
+      goalId?: string | null;
+    } = {},
+  ) =>
     request<{
       status: string;
       thread: ChatThread;
       message: ChatMessage;
       run: ChatRun;
+      goal?: AgentGoal;
     }>(`/api/v1/chat/threads/${encodeURIComponent(threadId)}/messages`, {
       method: "POST",
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({
+        content,
+        mode: options.mode ?? "chat",
+        effort: options.effort ?? "high",
+        goal_id: options.goalId ?? undefined,
+      }),
     }),
+  agentHome: () => request<AgentHome>("/api/v1/agent/home"),
+  agentGoals: (params: { status?: string; limit?: number } = {}) =>
+    request<{
+      status: string;
+      school_id: string;
+      count: number;
+      goals: AgentGoal[];
+    }>(`/api/v1/agent/goals${query(params)}`),
+  agentGoal: (goalId: string) =>
+    request<AgentGoalDetail>(
+      `/api/v1/agent/goals/${encodeURIComponent(goalId)}`,
+    ),
+  agentPulse: (limit = 50) =>
+    request<AgentPulse>(`/api/v1/agent/pulse${query({ limit })}`),
+  agentStatus: () => request<AgentStatus>("/api/v1/agent/status"),
+  agentAnswer: (goalId: string, content: string) =>
+    request<{ status: string; goal: AgentGoal }>(
+      `/api/v1/agent/goals/${encodeURIComponent(goalId)}/answer`,
+      { method: "POST", body: JSON.stringify({ content }) },
+    ),
+  agentPause: (goalId: string) =>
+    request<{ status: string; goal: AgentGoal }>(
+      `/api/v1/agent/goals/${encodeURIComponent(goalId)}/pause`,
+      { method: "POST" },
+    ),
+  agentResume: (goalId: string) =>
+    request<{ status: string; goal: AgentGoal }>(
+      `/api/v1/agent/goals/${encodeURIComponent(goalId)}/resume`,
+      { method: "POST" },
+    ),
+  agentCancel: (goalId: string) =>
+    request<{ status: string; goal: AgentGoal }>(
+      `/api/v1/agent/goals/${encodeURIComponent(goalId)}/cancel`,
+      { method: "POST" },
+    ),
   chatCancel: (threadId: string) =>
     request<{
       status: string;
@@ -662,6 +799,22 @@ export const api = {
   chatArtifacts: (limit = 50) =>
     request<ArtifactListResponse>(
       `/api/v1/chat/artifacts${query({ limit })}`,
+    ),
+  chatArtifactPreview: (artifactId: string) =>
+    request<ArtifactPreview>(
+      `/api/v1/chat/artifacts/${encodeURIComponent(artifactId)}/preview`,
+    ),
+  chatArtifactPages: (artifactId: string) =>
+    request<ArtifactPageList>(
+      `/api/v1/chat/artifacts/${encodeURIComponent(artifactId)}/pages`,
+    ),
+  chatArtifactEdit: (
+    artifactId: string,
+    edits: Array<{ find: string; replace: string }>,
+  ) =>
+    request<ArtifactEditResponse>(
+      `/api/v1/chat/artifacts/${encodeURIComponent(artifactId)}/edit`,
+      { method: "POST", body: JSON.stringify({ edits }) },
     ),
   // Alan morning brief (ALAN-1 Day 4). Both calls are read-only: the run
   // produces a brief and stages nothing.
@@ -827,4 +980,5 @@ export const api = {
       { method: "POST", body: JSON.stringify(payload) },
     ),
   streamChat: streamChatEvents,
+  streamAgentGoalEvents,
 };

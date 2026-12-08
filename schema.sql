@@ -1237,3 +1237,121 @@ END $$;
 -- can name the exact spec that produced it. Additive; the shipped markdown in
 -- templates/artifacts/ stays the fallback when a school has no active row.
 ALTER TABLE artifact_templates ADD COLUMN IF NOT EXISTS spec_hash CHAR(64);
+
+-- ---------------------------------------------------------------------------
+-- Agentic Alan v3 — durable goals, safe run events and proactive inbox.
+-- Additive only.  agent_runs.goal_id is nullable so every existing trace writer
+-- remains valid even when it does not know about goals.
+-- ---------------------------------------------------------------------------
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS goal_id VARCHAR(24);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_goal
+    ON agent_runs (school_id, goal_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_goals (
+    goal_id           VARCHAR(24) PRIMARY KEY,
+    school_id         VARCHAR(64) NOT NULL DEFAULT 'default',
+    thread_id         VARCHAR(24)
+                      REFERENCES chat_threads(thread_id) ON DELETE SET NULL,
+    actor             VARCHAR(128) NOT NULL,
+    mode              VARCHAR(16) NOT NULL DEFAULT 'chat'
+                      CHECK (mode IN ('chat','cowork')),
+    status            VARCHAR(24) NOT NULL DEFAULT 'ACTIVE'
+                      CHECK (status IN ('ACTIVE','WAITING_INPUT',
+                                        'WAITING_APPROVAL','WAITING_EVENT',
+                                        'SCHEDULED','PAUSED','SUCCEEDED',
+                                        'CANCELLED','FAILED')),
+    goal_text         TEXT NOT NULL,
+    clarification     TEXT,
+    session_role      VARCHAR(32) NOT NULL DEFAULT 'service',
+    permissions       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    current_plan      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    plan_version      SMALLINT NOT NULL DEFAULT 1,
+    active_run_id     VARCHAR(24),
+    wake_at           TIMESTAMPTZ,
+    waiting_reason    TEXT,
+    budget            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    lease_owner       VARCHAR(128),
+    lease_expires_at  TIMESTAMPTZ,
+    heartbeat_at      TIMESTAMPTZ,
+    wakes_used        SMALLINT NOT NULL DEFAULT 0,
+    version           INTEGER NOT NULL DEFAULT 1,
+    idempotency_key   VARCHAR(128),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_agent_goals_school_status
+    ON agent_goals (school_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_goals_thread
+    ON agent_goals (school_id, thread_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_goals_actor
+    ON agent_goals (school_id, actor, updated_at DESC);
+ALTER TABLE agent_goals
+    ADD COLUMN IF NOT EXISTS clarification TEXT;
+ALTER TABLE agent_goals
+    ADD COLUMN IF NOT EXISTS session_role VARCHAR(32) NOT NULL DEFAULT 'service';
+ALTER TABLE agent_goals
+    ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE agent_goals
+    ADD COLUMN IF NOT EXISTS wakes_used SMALLINT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_agent_goals_wake
+    ON agent_goals (school_id, wake_at)
+    WHERE status IN ('ACTIVE','SCHEDULED');
+CREATE UNIQUE INDEX IF NOT EXISTS agent_goals_idempotency_uidx
+    ON agent_goals (school_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS agent_run_events (
+    seq           BIGSERIAL PRIMARY KEY,
+    event_key     VARCHAR(160) NOT NULL,
+    goal_id       VARCHAR(24) NOT NULL
+                  REFERENCES agent_goals(goal_id) ON DELETE CASCADE,
+    run_id        VARCHAR(24),
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    event_type    VARCHAR(48) NOT NULL,
+    status        VARCHAR(24),
+    plan_version  SMALLINT,
+    summary       TEXT NOT NULL DEFAULT '',
+    evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    payload       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS agent_run_events_key_uidx
+    ON agent_run_events (goal_id, event_key);
+CREATE INDEX IF NOT EXISTS agent_run_events_school_seq
+    ON agent_run_events (school_id, seq);
+CREATE INDEX IF NOT EXISTS agent_run_events_goal_seq
+    ON agent_run_events (goal_id, seq);
+
+CREATE TABLE IF NOT EXISTS agent_events (
+    event_id      BIGSERIAL PRIMARY KEY,
+    school_id     VARCHAR(64) NOT NULL DEFAULT 'default',
+    source        VARCHAR(32) NOT NULL,
+    external_id   VARCHAR(128),
+    event_type    VARCHAR(48) NOT NULL,
+    payload       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    occurred_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    dedup_key     VARCHAR(160) NOT NULL,
+    status        VARCHAR(16) NOT NULL DEFAULT 'PENDING'
+                  CHECK (status IN ('PENDING','PROCESSING','PROCESSED',
+                                    'FAILED','IGNORED')),
+    attempts      SMALLINT NOT NULL DEFAULT 0,
+    available_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    claimed_by    VARCHAR(128),
+    claimed_at    TIMESTAMPTZ,
+    lease_expires_at TIMESTAMPTZ,
+    processed_at  TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE agent_events
+    ADD COLUMN IF NOT EXISTS claimed_by VARCHAR(128);
+ALTER TABLE agent_events
+    ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+ALTER TABLE agent_events
+    ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS agent_events_dedup_uidx
+    ON agent_events (school_id, source, dedup_key);
+CREATE INDEX IF NOT EXISTS agent_events_pending_idx
+    ON agent_events (school_id, status, available_at);
+CREATE INDEX IF NOT EXISTS agent_events_lease_idx
+    ON agent_events (status, lease_expires_at);

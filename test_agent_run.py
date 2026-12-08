@@ -23,6 +23,7 @@ from agent import AgentServices, run_agent
 from agent import policy
 from agent import trace as agent_trace
 from agent.planner import Decision, DeterministicPlanner, LLMPlanner, PlannerTimeout
+from agent.runtime import AgentRuntime
 from agent.tools import TOOLS, ToolSpec, ToolResult
 
 PG = {
@@ -744,3 +745,456 @@ def test_hero_attendance_goal_stays_the_notification_run(seeded):
     tools = [s["tool"] for s in run["steps"] if s["phase"] == "ACT"]
     assert "portal.sink" not in tools
     assert tools[-1] == "notification.draft"
+
+
+# ---------------------------------------------------------------------------
+# Proposal continuation
+# ---------------------------------------------------------------------------
+
+class _ContinuingPlanner:
+    """Run every scripted call, then finish with a structured result."""
+
+    def __init__(self, calls, final):
+        self.calls = list(calls)
+        self.final = final
+        self.i = 0
+
+    def first_plan(self, goal, catalogue, ctx=None):
+        plan = [
+            {"step": index + 1, "tool": call["tool"],
+             "args": call.get("args") or {}, "why": "scripted"}
+            for index, call in enumerate(self.calls)
+        ]
+        return Decision(done=False, next=self.calls[0], plan=plan)
+
+    def next_step(self, history, budget):
+        if self.i >= len(self.calls):
+            return self.final
+        call = self.calls[self.i]
+        self.i += 1
+        return Decision(done=False, next=call)
+
+
+def test_propose_continues_and_finalises_with_staged_ids(seeded, monkeypatch):
+    """A proposal is a handoff, not the end of the investigation.
+
+    The scripted run proposes, performs one more real read, then synthesises.
+    The final status must still be AWAITING_HUMAN, every produced approval id
+    must reach the outcome, and the structured result must survive.
+    """
+    def first_read(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Grade 7 has 1 active student."},
+            evidence=[{
+                "kind": "roster_count",
+                "id": "roster:7:1",
+                "count": 1,
+                "grade_level": 7,
+                "source": "test",
+            }],
+        )
+
+    def propose(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Two parent drafts are staged."},
+            evidence=[
+                {"kind": "approval", "id": "approval:ACT-8801",
+                 "action_id": "ACT-8801", "source": "test"},
+                {"kind": "approval", "id": "approval:ACT-8802",
+                 "action_id": "ACT-8802", "source": "test"},
+            ],
+        )
+
+    def second_read(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Clause 4.2 governs the escalation."},
+            evidence=[{
+                "kind": "policy_clause",
+                "id": "policy.md:4.2",
+                "clause_id": "4.2",
+                "source": "policy_pack",
+            }],
+        )
+
+    _install_tool(monkeypatch, "test.read.one", first_read)
+    _install_tool(monkeypatch, "test.propose", propose,
+                  effect="propose", permission="approvals")
+    _install_tool(monkeypatch, "test.read.two", second_read,
+                  permission="compliance")
+
+    answer = ("Grade 7 has 1 active student and clause 4.2 governs the "
+              "escalation. Two proposals await a named human decision.")
+    final = Decision(
+        done=True,
+        answer=answer,
+        result={
+            "completion": "complete",
+            "answer": answer,
+            "findings": [
+                {"text": "Grade 7 has 1 active student.",
+                 "evidence_ids": ["roster:7:1"]},
+                {"text": "Clause 4.2 governs the escalation.",
+                 "evidence_ids": ["policy.md:4.2"]},
+            ],
+            "interpretations": [],
+            "recommendations": ["Review the two staged drafts."],
+            "assumptions": [],
+            "gaps": [],
+            "follow_ups": [],
+        },
+    )
+    planner = _ContinuingPlanner(
+        [
+            {"tool": "test.read.one", "args": {}},
+            {"tool": "test.propose", "args": {}},
+            {"tool": "test.read.two", "args": {}},
+        ],
+        final,
+    )
+    run = _run("Prepare an attendance follow-up.", planner=planner)
+
+    assert run["status"] == "AWAITING_HUMAN", run
+    assert run["steps_used"] == 3
+    tools = [step["tool"] for step in run["steps"] if step["phase"] == "ACT"]
+    assert tools == ["test.read.one", "test.propose", "test.read.two"]
+    assert "PROPOSE" in [step["phase"] for step in run["steps"]]
+    outcome = run["outcome"]
+    assert outcome["approval_id"] == "ACT-8801"
+    assert outcome["proposal_ids"] == ["ACT-8801", "ACT-8802"]
+    assert outcome["findings"][0]["evidence_ids"] == ["roster:7:1"]
+    assert outcome["recommendations"] == ["Review the two staged drafts."]
+    assert outcome["outbox_id"] is None
+
+    with _conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM action_outbox WHERE action_id IN "
+                "('ACT-8801','ACT-8802')"
+            )
+            assert cur.fetchone()[0] == 0
+
+
+class _RepairPlanner(_ContinuingPlanner):
+    """Return a rejected synthesis, then a corrected one."""
+
+    def __init__(self, calls, finals):
+        super().__init__(calls, finals[0])
+        self.finals = list(finals)
+        self.index = 0
+
+    def next_step(self, history, budget):
+        if self.i < len(self.calls):
+            call = self.calls[self.i]
+            self.i += 1
+            return Decision(done=False, next=call)
+        final = self.finals[min(self.index, len(self.finals) - 1)]
+        self.index += 1
+        return final
+
+
+def test_rejected_synthesis_gets_one_grounded_repair(seeded, monkeypatch):
+    """A grounding failure is a revision turn, not an immediate dead end.
+
+    The first synthesis invents an evidence id and an unsupported number. The
+    runtime must record the verification failure, feed it back to the planner,
+    and accept only the corrected result that cites real evidence.
+    """
+    def read(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Grade 7 has 1 active student."},
+            evidence=[{
+                "kind": "roster_count",
+                "id": "roster:7:1",
+                "count": 1,
+                "grade_level": 7,
+                "source": "test",
+            }],
+        )
+
+    _install_tool(monkeypatch, "test.read.repair", read)
+    bad_answer = "Grade 7 has 1 active student and 9 clinic visits."
+    good_answer = "Grade 7 has 1 active student."
+    bad = Decision(
+        done=True,
+        answer=bad_answer,
+        result={
+            "completion": "complete",
+            "answer": bad_answer,
+            "findings": [
+                {"text": "Grade 7 has 1 active student and 9 clinic visits.",
+                 "evidence_ids": ["invented:1"]},
+            ],
+            "interpretations": [],
+            "recommendations": [],
+            "assumptions": [],
+            "gaps": [],
+            "follow_ups": [],
+        },
+    )
+    good = Decision(
+        done=True,
+        answer=good_answer,
+        result={
+            "completion": "complete",
+            "answer": good_answer,
+            "findings": [
+                {"text": "Grade 7 has 1 active student.",
+                 "evidence_ids": ["roster:7:1"]},
+            ],
+            "interpretations": [],
+            "recommendations": [],
+            "assumptions": [],
+            "gaps": [],
+            "follow_ups": [],
+        },
+    )
+    planner = _RepairPlanner(
+        [{"tool": "test.read.repair", "args": {}}], [bad, good])
+    runtime = AgentRuntime(
+        services=_services(None), school_id=SCHOOL, actor="test",
+        role="service", permissions=frozenset(ALL_PERMISSIONS),
+        max_steps=8, max_llm_calls=8, deadline_s=15.0,
+        planner=planner, force_agentic=True,
+    )
+    try:
+        run = runtime.run("How many active students are in Grade 7?")
+    finally:
+        agent_trace.close_thread_connection()
+
+    assert run["status"] == "SUCCEEDED", run
+    assert run["outcome"]["answer"] == good_answer
+    assert run["outcome"]["findings"][0]["evidence_ids"] == ["roster:7:1"]
+    rejected = [step for step in run["steps"]
+                if step.get("phase") == "VERIFY"
+                and step.get("status") == "REFUSED"]
+    assert len(rejected) == 1
+    assert "invented:1" in (rejected[0].get("error_detail") or "")
+    assert planner.index == 2
+
+
+class _DocumentPlanner:
+    """Read, finish without the requested document, render it, then finish."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def first_plan(self, goal, catalogue, ctx=None):
+        return Decision(
+            done=False,
+            next={"tool": "test.read.document", "args": {}},
+            plan=[{"step": 1, "tool": "test.read.document", "args": {},
+                   "why": "read evidence"}],
+        )
+
+    def next_step(self, history, budget):
+        self.calls += 1
+        if self.calls == 1:
+            return Decision(
+                done=False,
+                next={"tool": "test.read.document", "args": {}},
+                plan=[{"step": 1, "tool": "test.read.document", "args": {},
+                       "why": "read evidence"}],
+            )
+        if self.calls == 2:
+            answer = "Grade 7 has 1 active student."
+            return Decision(done=True, answer=answer, result={
+                "completion": "complete",
+                "answer": answer,
+                "findings": [{"text": "Grade 7 has 1 active student.",
+                              "evidence_ids": ["roster:7:1"]}],
+                "interpretations": [],
+                "recommendations": [],
+                "assumptions": [],
+                "gaps": [],
+                "follow_ups": [],
+            })
+        if self.calls == 3:
+            return Decision(
+                done=False,
+                next={"tool": "artifact.pdf", "args": {}},
+                plan=[{"step": 2, "tool": "artifact.pdf", "args": {},
+                       "why": "render the brief"}],
+            )
+        answer = "Grade 7 has 1 active student. The PDF brief is doc-1."
+        return Decision(done=True, answer=answer, result={
+            "completion": "complete",
+            "answer": answer,
+            "findings": [{"text": "Grade 7 has 1 active student.",
+                          "evidence_ids": ["roster:7:1"]}],
+            "interpretations": [],
+            "recommendations": [],
+            "assumptions": [],
+            "gaps": [],
+            "follow_ups": [],
+        })
+
+
+def test_document_goal_gets_one_reminder_to_render_the_artifact(
+        seeded, monkeypatch):
+    """A brief is not complete as prose: the runtime asks once for the file.
+
+    The reminder is a read-only artifact render over this run's persisted
+    evidence. It creates no approval and no outbox row.
+    """
+    def read(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Grade 7 has 1 active student."},
+            evidence=[{
+                "kind": "roster_count",
+                "id": "roster:7:1",
+                "count": 1,
+                "grade_level": 7,
+                "source": "test",
+            }],
+        )
+
+    def render_pdf(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Rendered PDF brief doc-1.",
+                         "artifact_id": "doc-1", "rendered": True},
+            evidence=[{
+                "kind": "artifact",
+                "id": "artifact:doc-1",
+                "artifact_id": "doc-1",
+                "source": "test",
+            }],
+        )
+
+    _install_tool(monkeypatch, "test.read.document", read)
+    _install_tool(monkeypatch, "artifact.pdf", render_pdf,
+                  permission="chat")
+    before = (_approval_count(),)
+    runtime = AgentRuntime(
+        services=_services(None), school_id=SCHOOL, actor="test",
+        role="service", permissions=frozenset(ALL_PERMISSIONS),
+        max_steps=8, max_llm_calls=8, deadline_s=15.0,
+        planner=_DocumentPlanner(), force_agentic=True,
+    )
+    try:
+        run = runtime.run("Prepare the PDF leadership brief for tomorrow.")
+    finally:
+        agent_trace.close_thread_connection()
+
+    assert run["status"] == "SUCCEEDED", run
+    assert run["outcome"]["artifact_ids"] == ["doc-1"]
+    reminders = [step for step in run["steps"]
+                 if step.get("error_code") == "ARTIFACT_REQUIRED"]
+    assert len(reminders) == 1
+    tools = [step["tool"] for step in run["steps"] if step["phase"] == "ACT"]
+    assert tools == ["test.read.document", "artifact.pdf"]
+    assert _approval_count() == before[0]
+    with _conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM action_outbox WHERE action_id = %s",
+                ("doc-1",),
+            )
+            assert cur.fetchone()[0] == 0
+
+
+def _invented_id_run(seeded, monkeypatch, field: str, value: str):
+    def read(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Grade 7 has 1 active student."},
+            evidence=[{
+                "kind": "roster_count",
+                "id": "roster:7:1",
+                "count": 1,
+                "grade_level": 7,
+                "source": "test",
+            }],
+        )
+
+    _install_tool(monkeypatch, f"test.read.{field}", read)
+    answer = "Grade 7 has 1 active student."
+    final = Decision(done=True, answer=answer, result={
+        "completion": "complete",
+        "answer": answer,
+        "findings": [{"text": "Grade 7 has 1 active student.",
+                      "evidence_ids": ["roster:7:1"]}],
+        "interpretations": [],
+        "recommendations": [],
+        "assumptions": [],
+        "gaps": [],
+        "follow_ups": [],
+        field: [value],
+    })
+    planner = _ContinuingPlanner(
+        [{"tool": f"test.read.{field}", "args": {}}], final)
+    runtime = AgentRuntime(
+        services=_services(None), school_id=SCHOOL, actor="test",
+        role="service", permissions=frozenset(ALL_PERMISSIONS),
+        max_steps=6, max_llm_calls=6, deadline_s=15.0,
+        planner=planner, force_agentic=True,
+    )
+    try:
+        return runtime.run("How many active students are in Grade 7?")
+    finally:
+        agent_trace.close_thread_connection()
+
+
+def test_invented_artifact_id_is_refused_when_the_run_produced_none(
+        seeded, monkeypatch):
+    run = _invented_id_run(seeded, monkeypatch, "artifact_ids",
+                           "artifact:invented")
+    assert run["status"] == "REFUSED", run
+    assert run["refusal_code"] == "NO_EVIDENCE"
+    details = " ".join(step.get("error_detail") or ""
+                       for step in run["steps"])
+    assert "was not produced by this run" in details
+
+
+def test_invented_proposal_id_is_refused_when_the_run_produced_none(
+        seeded, monkeypatch):
+    run = _invented_id_run(seeded, monkeypatch, "proposal_ids",
+                           "approval:ACT-INVENTED")
+    assert run["status"] == "REFUSED", run
+    details = " ".join(step.get("error_detail") or ""
+                       for step in run["steps"])
+    assert "was not produced by this run" in details
+
+
+def test_agentic_answer_without_a_structured_result_is_still_grounded(
+        seeded, monkeypatch):
+    """A custom planner cannot bypass verification by omitting result."""
+    def read(ctx, args):
+        return ToolResult(
+            ok=True,
+            observation={"summary": "Grade 7 has 1 active student."},
+            evidence=[{
+                "kind": "roster_count",
+                "id": "roster:7:1",
+                "count": 1,
+                "grade_level": 7,
+                "source": "test",
+            }],
+        )
+
+    _install_tool(monkeypatch, "test.read.nostructured", read)
+    planner = _ContinuingPlanner(
+        [{"tool": "test.read.nostructured", "args": {}}],
+        Decision(done=True, answer="Grade 7 has 9 clinic visits."),
+    )
+    runtime = AgentRuntime(
+        services=_services(None), school_id=SCHOOL, actor="test",
+        role="service", permissions=frozenset(ALL_PERMISSIONS),
+        max_steps=6, max_llm_calls=6, deadline_s=15.0,
+        planner=planner, force_agentic=True,
+    )
+    try:
+        run = runtime.run("How many active students are in Grade 7?")
+    finally:
+        agent_trace.close_thread_connection()
+
+    assert run["status"] == "REFUSED", run
+    assert run["refusal_code"] == "NO_EVIDENCE"
+    details = " ".join(step.get("error_detail") or ""
+                       for step in run["steps"])
+    assert "clinic" in details or "number '9'" in details

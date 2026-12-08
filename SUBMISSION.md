@@ -6,6 +6,12 @@ This file exists so a reviewer can separate our work from the repository's
 dependencies in under two minutes. For the third-party inventory, read
 [`VENDORED.md`](VENDORED.md).
 
+> **Current submission pack:** see [`submission/`](submission/) for the
+> readiness matrix, Agent Card, architecture, test report, judge guide, demo
+> script, limitations and human TODO. The module counts below are the V1
+> inventory; the v3 agent code adds `agent/` + `alan/` (19,076 lines) and the
+> agent-first web surface (22,370 lines).
+
 ---
 
 ## One paragraph
@@ -31,7 +37,7 @@ iSAMS, OneRoster or a CSV drop.
 
 | Module | Lines | Responsibility |
 | --- | ---: | --- |
-| `main.py` | 5,109 | FastAPI app, 88 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
+| `main.py` | 6,510 | FastAPI app, 111 routes, auth/CSRF/rate-limit middleware, guardrail enforcement |
 | `connectors/` | 6,122 | 8 SIS dialects: Gibbon, PowerSchool, iSAMS, OneRoster, OpenEduCat, Graph Education, Canvas, CSV drop |
 | `sis_adapter.py` | 1,559 | Canonical mapping engine — normalises every dialect into one roster shape |
 | `llm_client.py` | 1,000 | OpenRouter client, 3 workload tiers, deterministic offline fallback, number-guarded grounding |
@@ -56,12 +62,12 @@ iSAMS, OneRoster or a CSV drop.
 | `auth_gibbon.py` | 242 | HMAC SSO assertion verify, nonce + TTL, role map |
 | `approval_preflight.py` | 134 | Pre-approval readiness check |
 | `integrations/gibbon/` | 781 | Reference host adapter (our code, not upstream) |
-| `agent/` | 3,755 | AgentRun loop: schema, trace, effect algebra, 14 typed tools, deterministic + LLM planners, runtime |
+| `agent/` + `alan/` | 19,076 | Agentic loop, model gateway, durable goals/workers, 52 read/propose tools, governed reads, artifacts, proactive events |
 | `policy_vault/` | 7 docs | UAE regulatory corpus + pack config |
 | `schema.sql` | 809 | 31 tables, idempotent migrations only (never DROP) |
-| `web/src/` | 7,952 | React SPA — dashboard, compliance, curriculum, grading, substitutes, executive, graph, approvals, agent run, portal sinker, clinic desk |
-| `test_*.py` | 11,448 | Release-gate tests across 31 test files (290 pytest cases collected) |
-| **Total** | **~48,000** | |
+| `web/src/` | 22,370 | React SPA — Alan command center, progress boards, approvals, audit, graph, chat and plugin shell |
+| `test_*.py` | 33,353 | 87 test files; targeted agentic release gate is **300 passed** (see `submission/TEST_REPORT.md`) |
+| **Total** | **~95,000+** | Module line counts are approximate and overlap with tests |
 
 ## What is not ours
 
@@ -110,13 +116,15 @@ Three properties, each with a file that proves it:
 git clone --recurse-submodules https://github.com/inxxyth/Alchemist.git
 cd Alchemist
 
-make demo-fast     # synthetic host, offline: Postgres + Neo4j + API + MailHog
-make test          # default-stack suite (251 tests)
-make test-full     # release gate incl. Gibbon writeback/sync (266 tests)
+make judge-demo    # one command: API + web + synthetic data + printed judge key
 make clinic-seed   # synthetic CLINIC-DEMO-* students, episodes and patterns
 make e2e-clinic    # refusal -> consent -> approval -> attendance -> evidence
 make grading-seed  # synthetic GRADING-DEMO-* assessment and submissions
 make e2e-grading   # evidence -> moderation -> publish approval -> analytics
+
+# Current measured gate: 300 targeted Python + 93 attendance/security +
+# 35 offline/security + 283 web + 7/7 browser checks. See
+# submission/TEST_REPORT.md for commands and sample sizes.
 ```
 
 ```bash

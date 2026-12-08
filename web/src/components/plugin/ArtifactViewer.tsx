@@ -21,8 +21,15 @@ import {
 import { useAsync } from "../../lib/useAsync";
 import { useLocale } from "../LocaleProvider";
 import { EmptyState, ErrorState, Loading, Token } from "../Ui";
+import { ArtifactSidePanel } from "./ArtifactSidePanel";
 
-function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
+function ArtifactDetail({
+  artifact,
+  onPreview,
+}: {
+  artifact: ArtifactSummary;
+  onPreview: (artifactId: string) => void;
+}) {
   const { locale, t } = useLocale();
   const citations = artifactCitations(artifact);
   return (
@@ -82,14 +89,27 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
       ) : null}
       <p className="muted">{artifactAvailabilityText(artifact, locale)}</p>
 
-      <a
-        className="btn btn-ghost"
-        href={apiUrl(artifact.download_path)}
-        download
-        data-testid="alan-artifact-download"
-      >
-        {t("artifactOpen")}
-      </a>
+      {artifact.available ? (
+        <div className="artifact-detail-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onPreview(artifact.artifact_id)}
+          >
+            Preview and edit
+          </button>
+          <a
+            className="btn btn-ghost"
+            href={apiUrl(artifact.download_path)}
+            download
+            data-testid="alan-artifact-download"
+          >
+            {t("artifactOpen")}
+          </a>
+        </div>
+      ) : (
+        <p className="muted">The registry row exists, but the file is missing from this workspace.</p>
+      )}
     </article>
   );
 }
@@ -99,6 +119,7 @@ export function ArtifactViewer() {
   const [nonce, setNonce] = useState(0);
   const state = useAsync(() => api.chatArtifacts(), [nonce]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const rows = artifactRows(state.data);
   const selected =
     rows.find((row) => row.artifact_id === selectedId) ?? rows[0] ?? null;
@@ -157,9 +178,22 @@ export function ArtifactViewer() {
               ))}
             </ul>
           </nav>
-          {selected ? <ArtifactDetail artifact={selected} /> : null}
+          {selected ? (
+            <ArtifactDetail
+              artifact={selected}
+              onPreview={setPreviewId}
+            />
+          ) : null}
         </div>
       )}
+      <ArtifactSidePanel
+        artifactId={previewId}
+        onClose={() => setPreviewId(null)}
+        onEdited={(artifact) => {
+          setSelectedId(artifact.artifact_id);
+          setNonce((value) => value + 1);
+        }}
+      />
     </section>
   );
 }

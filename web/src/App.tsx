@@ -5,7 +5,6 @@ import { Layout } from "./components/Layout";
 import { LocaleProvider } from "./components/LocaleProvider";
 import { UiModeProvider } from "./components/UiModeProvider";
 import { HostBridgeProvider } from "./components/plugin/HostBridge";
-import { Agent } from "./pages/Agent";
 import { Audit, Approvals } from "./pages/Approvals";
 import { Artifacts } from "./pages/Artifacts";
 import { Attendance } from "./pages/Attendance";
@@ -15,11 +14,10 @@ import { Compliance } from "./pages/Compliance";
 import { Connectors } from "./pages/Connectors";
 import { Curriculum } from "./pages/Curriculum";
 import { Dashboard } from "./pages/Dashboard";
-import { Executive } from "./pages/Executive";
 import { Grading } from "./pages/Grading";
 import { Graph } from "./pages/Graph";
+import { Operations } from "./pages/Operations";
 import { Plugin } from "./pages/Plugin";
-import { Sinker } from "./pages/Sinker";
 import { Substitutes } from "./pages/Substitutes";
 import { Templates } from "./pages/Templates";
 
@@ -37,18 +35,18 @@ function Routing() {
             }
           />
           <Route
-            path="agent"
-            element={
-              <RequirePermission permission="executive">
-                <Agent />
-              </RequirePermission>
-            }
-          />
-          <Route
             path="plugin"
             element={
               <RequirePermission permission="chat">
                 <Plugin />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="operations"
+            element={
+              <RequirePermission permission="chat">
+                <Operations />
               </RequirePermission>
             }
           />
@@ -113,22 +111,6 @@ function Routing() {
             element={
               <RequirePermission permission="substitutes">
                 <Substitutes />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="executive"
-            element={
-              <RequirePermission permission="executive">
-                <Executive />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="sinker"
-            element={
-              <RequirePermission permission="approvals">
-                <Sinker />
               </RequirePermission>
             }
           />

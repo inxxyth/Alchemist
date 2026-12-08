@@ -352,7 +352,8 @@ def _append_change(pack_dir: Path, entry: dict[str, Any]) -> dict[str, Any]:
 def import_circular(pack_dir: str | os.PathLike[str],
                     circular_path: str | os.PathLike[str], *,
                     actor: str, review_note: str, reviewed: bool = False,
-                    clauses: Iterable[str] = ()) -> dict[str, Any]:
+                    clauses: Iterable[str] = (),
+                    school_id: str = "") -> dict[str, Any]:
     """Copy one reviewed circular into a pack and record the change.
 
     This is the operator path, not a runtime web fetch: the caller supplies a
@@ -395,13 +396,28 @@ def import_circular(pack_dir: str | os.PathLike[str],
         "pack_version_after": after,
         "at": datetime.now(timezone.utc).isoformat(),
     })
+    if school_id:
+        try:
+            from alan import events as alan_events
+            alan_events.emit_event(
+                school_id=str(school_id)[:64],
+                source="policy",
+                event_type="policy.pack.updated",
+                external_id=f"policy:{after}:{name}",
+                payload={"pack_version": after, "document": name,
+                         "action": "import_circular"},
+            )
+        except Exception:
+            # The pack change is already reviewed and recorded on disk.
+            pass
     return {"status": "IMPORTED", "version": after, "change": entry}
 
 
 def map_risk_to_document(pack_dir: str | os.PathLike[str], risk_type: str,
                          document: str, clause_keyword: str, *,
                          actor: str, review_note: str,
-                         reviewed: bool = False) -> dict[str, Any]:
+                         reviewed: bool = False,
+                         school_id: str = "") -> dict[str, Any]:
     """Re-point one existing risk at a reviewed document + clause keyword.
 
     The risk type must already exist in the pack config; a new type would be an
@@ -445,6 +461,23 @@ def map_risk_to_document(pack_dir: str | os.PathLike[str], risk_type: str,
         "pack_version_after": pack_version_for_dir(pack_path),
         "at": datetime.now(timezone.utc).isoformat(),
     })
+    if school_id:
+        try:
+            from alan import events as alan_events
+            alan_events.emit_event(
+                school_id=str(school_id)[:64],
+                source="policy",
+                event_type="policy.pack.updated",
+                external_id=f"policy-map:{risk_type}:{stem}",
+                payload={
+                    "pack_version": entry.get("pack_version_after"),
+                    "document": f"{stem}.md",
+                    "risk_type": risk_type,
+                    "action": "map_risk",
+                },
+            )
+        except Exception:
+            pass
     return {"status": "MAPPED", "version": entry["pack_version_after"],
             "change": entry}
 

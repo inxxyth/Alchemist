@@ -199,7 +199,14 @@ class FamilyDigestPreflightTest(unittest.TestCase):
         )
 
     def test_ready_when_recipient_body_and_events_exist(self):
-        result = self._readiness(self._payload())
+        # Curfew has its own tests. This readiness case must not flip at 20:00
+        # GST, otherwise the same suite is green by day and red by night.
+        with patch(
+            "approval_preflight.curfew_guard.evaluate_curfew_window",
+            return_value={"allowed_now": True, "release_at_gst": None,
+                          "reason": "OPEN_WINDOW_OR_URGENT"},
+        ):
+            result = self._readiness(self._payload())
         self.assertTrue(result["ready"])
         self.assertEqual(result["context"]["family_digest"]["notification_ids"],
                          [11, 12])

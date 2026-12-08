@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ApiError, api } from "../api/client";
+import { ApiError, api, clearSession } from "../api/client";
 import type { MeResponse } from "../api/types";
 import { branding, translate } from "../lib/branding";
 
@@ -51,6 +51,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    const expire = () => {
+      bootstrapPromise = null;
+      clearSession();
+      setUser(null);
+    };
+    window.addEventListener("msoe:auth-expired", expire);
+    return () => window.removeEventListener("msoe:auth-expired", expire);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -143,20 +153,17 @@ export function SignIn() {
     <main className="signin">
       <section className="card signin-card">
         <div className="brand signin-brand">
-          <span className="brand-mark" aria-hidden="true">
-            {branding.logoUrl ? (
-              <img src={branding.logoUrl} alt="" width={24} height={24} />
-            ) : (
-              branding.shortName.slice(0, 1)
-            )}
-          </span>
-          <span>
-            <strong>{branding.productName}</strong>
-            <small>{branding.productTagline}</small>
+          <span className="brand-mark" aria-hidden="true">⚗</span>
+          <span className="brand-copy">
+            <strong className="brand-alan">Alan</strong>
+            <small className="brand-by">by Alchemist</small>
           </span>
         </div>
         <h1>{t("signInTitle")}</h1>
         <p className="muted">{t("signInDetail")}</p>
+        <p className="signin-demo">
+          Synthetic demo data only — no real student, parent or staff records.
+        </p>
         <form className="form-stack" onSubmit={submit}>
           <label htmlFor="service-key">{t("serviceKey")}</label>
           <input

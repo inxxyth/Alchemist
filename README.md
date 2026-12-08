@@ -2,7 +2,34 @@
 
 > **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
 
-**Next intelligence program:** [Alan Brain v2.1](docs/planning/alan/ALAN-BRAIN-V2.1.md) — LLM-first planning, tools, memory, school context and a 100+ scenario generality benchmark. The engine is built; the brain becomes the default.
+**Current intelligence program:** [Agentic Alan v3](docs/planning/alan/AGENTIC-ALAN-FINAL-PLAN.md) — an iterative school agent with governed school data, durable goals, proactive events and an agent-first UI. Operator notes: [docs/agentic-alan.md](docs/agentic-alan.md). The frozen v2.0 build remains historical.
+
+> **Championship judges — start here.** The submission pack is
+> [`submission/`](submission/): [judge guide](submission/JUDGE_GUIDE.md),
+> [readiness report](submission/READINESS_REPORT.md),
+> [agent card](submission/AGENT_CARD.md),
+> [architecture](submission/ARCHITECTURE.md) and
+> [limitations](submission/LIMITATIONS_AND_DISCLOSURES.md).
+>
+> Local one-command demo: **`make judge-demo`** → open
+> `http://127.0.0.1:8000/app/plugin` and use the synthetic key
+> `demo-api-key-2026`. All data is synthetic; nothing is sent or written
+> without a named human approval. On a fresh clone, first
+> `cp env.example .env` and set an `OPENROUTER_API_KEY`; the default model is a
+> free variant, and the whole catalogue is selectable.
+
+### Built vs planned
+
+**Built:** agentic Chat/Cowork planning, 52 read/propose tools, governed
+`school.query`, policy-pack grounding, structured outcomes with evidence,
+DOCX/PDF/XLSX/PPTX artifacts, side preview and versioned find-and-replace
+edits, proposals, approval gate and replay-safe outbox, proactive Pulse events,
+and the Alan command center with progress boards.
+
+**Planned / human-only:** public hosted judge URL and credentials, file
+uploads, per-school event concurrency, a clean 27/30 held-out run, user
+interviews and business validation. See
+[`submission/LIMITATIONS_AND_DISCLOSURES.md`](submission/LIMITATIONS_AND_DISCLOSURES.md).
 
 Alchemist is a school-operations layer that sits beside an existing SIS. It
 pulls a canonical roster into PostgreSQL, reasons over policy, and stages every
@@ -72,7 +99,7 @@ Open <http://127.0.0.1:8000/app/grading>. Evidence:
 
 | Service | Purpose |
 | --- | --- |
-| `msoe_api` | FastAPI app: compliance, curriculum, grading, substitutes, executive, clinic, approvals, audit, graph, SIS status |
+| `msoe_api` | FastAPI app: Alan agent, compliance, curriculum, grading, substitutes, clinic, approvals, audit, graph, SIS status |
 | `msoe_postgres` | Canonical roster, clinic episodes, grading record, approvals, outbox, audit |
 | `msoe_neo4j` | Graph-grounded policy and risk queries |
 | `gibbon_app` + `gibbon_db` | Reference SIS (PHP/Apache + MySQL) — optional `gibbon` profile |
@@ -84,7 +111,7 @@ Open <http://127.0.0.1:8000/app/grading>. Evidence:
 The synthetic stage (default):
 
 ```bash
-make demo-fast       # Postgres + Neo4j + API + MailHog, offline, no Gibbon
+make demo-fast       # Postgres + Neo4j + API + MailHog, synthetic, no Gibbon
 ```
 
 The full Gibbon stack (optional):
@@ -103,7 +130,16 @@ Open:
 - Gibbon (only with `make demo-gibbon`): <http://127.0.0.1:8080/>
 - MailHog: <http://127.0.0.1:8025/>
 
-Reviewer click-through and troubleshooting: [`docs/first-run.md`](docs/first-run.md).
+Judge path after changing code or the web bundle:
+
+```bash
+make build-api       # rebuild the API image with the current web/dist
+make judge-demo      # start it with the durable worker on
+```
+
+`judge-demo` builds the API image only when it is missing; `build-api` is the
+explicit rebuild. Reviewer click-through and troubleshooting:
+[`docs/first-run.md`](docs/first-run.md).
 
 ## Host adapter
 
@@ -138,12 +174,16 @@ least-privilege database roles, DPA/DPIA notes, and the Gibbon GPLv3 boundary.
 
 ## Tests
 
+The Python gate assumes no live durable worker; if `make judge-demo` is running,
+`podman stop msoe_api` first (the Postgres/Neo4j containers can stay up).
+
 ```bash
-make test                 # default synthetic stack (251 tests)
-make test-full            # release gate: + Gibbon writeback/sync (266 tests)
-npm --prefix web test     # 45 Vitest cases
-make e2e-agent            # Agent beat (trace, refusal, approval/curfew hold)
-make e2e-sinker           # split-screen portal, drift -> 409, recovery
+podman stop msoe_api      # only if judge-demo is running
+make test                 # default-stack suite
+make test-full            # release gate: + Gibbon writeback/sync
+npm --prefix web test     # 283 Vitest cases
+make e2e-agent            # agent home, composer, no external action control
+make e2e-sinker           # historical portal sinker proof (not in the judge path)
 make e2e-clinic           # clinic refusal -> consent -> approval -> evidence
 make e2e-grading          # grading evidence -> moderation -> publish approval
 make offline              # the offline/hotspot switch; asserts /health
