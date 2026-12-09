@@ -37,8 +37,15 @@ test("agent home renders the composer and no external action control", async ({
   await expect(page.getByRole("button", { name: "Cowork", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Pulse" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Workbench" })).toBeVisible();
+  // The proactive rail is a complementary surface, not another dashboard.
   await expect(
-    page.getByRole("button", { name: /approve|execute|send email|send notice/i }),
+    page.getByRole("complementary", { name: "Things I've caught on to" }),
+  ).toBeVisible();
+  await expect(page.getByText(/clinic\.episode\.|grading\.submission\./)).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("main", { name: "Alan agent home" })
+      .getByRole("button", { name: /approve|execute|send email|send notice/i }),
   ).toHaveCount(0);
 });
 
@@ -61,6 +68,12 @@ test("home stays within 360 px and mirrors in Arabic", async ({ page }) => {
     clientWidth: document.documentElement.clientWidth,
   }));
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+  // The rail stacks under the composer on a phone; its cards must still be
+  // reachable, not collapsed by the flex layout.
+  await expect(
+    page.getByRole("complementary", { name: "Things I've caught on to" }),
+  ).toBeVisible();
+  await expect(page.locator(".alan-caught-card").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Switch language" }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

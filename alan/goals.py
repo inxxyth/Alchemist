@@ -25,6 +25,7 @@ import pii_guard
 
 import auth_gibbon
 
+from . import plain_language
 from .ddl import PG_CONFIG, ensure_schema
 
 PG_CONNECT_TIMEOUT = 5
@@ -820,8 +821,8 @@ def home(school_id: str, actor: str) -> dict[str, Any]:
             cur.execute(
                 "SELECT COUNT(*) FROM agent_events "
                 "WHERE school_id = %s "
-                "AND status IN ('PENDING','PROCESSED') "
-                "AND occurred_at >= NOW() - INTERVAL '24 hours'",
+                "AND status <> 'IGNORED' "
+                "AND occurred_at >= NOW() - INTERVAL '7 days'",
                 (school_id,),
             )
             pulse_count = int((cur.fetchone() or [0])[0] or 0)
@@ -1195,16 +1196,27 @@ def link_event_to_goal(*, school_id: str, goal_id: str, event_id: int,
         conn.close()
 
 
-def list_pulse(school_id: str, limit: int = 50) -> list[dict[str, Any]]:
-    """Safe proactive-event feed. Raw payloads are never returned."""
+def _pulse_rows(school_id: str, limit: int,
+                event_id: Optional[int] = None) -> list[dict[str, Any]]:
+    """Read the safe event feed; the payload never leaves this module.
+
+    ``payload`` is selected only so :mod:`alan.plain_language` can turn an
+    urgent clinic visit into an urgent sentence.  The result rows below carry
+    derived fields, never the payload itself.
+    """
     _ensure()
+    scope = " AND e.event_id = %s" if event_id is not None else ""
+    params: list[Any] = [school_id]
+    if event_id is not None:
+        params.append(int(event_id))
+    params.append(max(1, min(int(limit), 200)))
     conn = _connect()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
-                """
+                f"""
                 SELECT e.event_id, e.source, e.event_type, e.occurred_at,
-                       e.status, e.attempts, e.processed_at,
+                       e.status, e.attempts, e.processed_at, e.payload,
                        g.goal_id, g.status AS goal_status,
                        g.waiting_reason,
                        r.run_id, r.status AS run_status, r.outcome,
@@ -1234,57 +1246,76 @@ def list_pulse(school_id: str, limit: int = 50) -> list[dict[str, Any]]:
                        ORDER BY started_at DESC
                        LIMIT 1
                   ) r ON TRUE
-                 WHERE e.school_id = %s
+                 WHERE e.school_id = %s{scope}
                  ORDER BY e.occurred_at DESC, e.event_id DESC
                  LIMIT %s
                 """,
-                (school_id, max(1, min(int(limit), 200))),
+                tuple(params),
             )
-            rows = cur.fetchall()
+            return [dict(row) for row in cur.fetchall()]
     finally:
         conn.close()
-    result: list[dict[str, Any]] = []
-    for row in rows:
-        outcome = row.get("outcome") if isinstance(row.get("outcome"), dict) else {}
-        evidence_refs = row.get("evidence_refs")
-        if not isinstance(evidence_refs, list):
-            evidence_refs = []
-        reaction = None
-        if row.get("goal_id"):
-            reaction = {
-                "summary": _safe_text(outcome.get("answer") or "", 600),
-                "findings_count": len(outcome.get("findings") or []),
-                "recommendations_count": len(
-                    outcome.get("recommendations") or []),
-                "evidence_refs": evidence_refs[:40],
-                "artifact_ids": [
-                    str(item) for item in (
-                        outcome.get("artifact_ids") or [])[:20]
-                    if isinstance(item, (str, int))
-                ],
-                "proposal_ids": [
-                    str(item) for item in (
-                        outcome.get("proposal_ids") or [])[:20]
-                    if isinstance(item, (str, int))
-                ],
-                "waiting_reason": _safe_text(
-                    row.get("waiting_reason") or "", 300) or None,
-            }
-        result.append({
-            "event_id": int(row["event_id"]),
-            "source": row["source"],
-            "event_type": row["event_type"],
-            "occurred_at": _iso(row["occurred_at"]),
-            "status": row["status"],
-            "attempts": int(row["attempts"] or 0),
-            "processed_at": _iso(row["processed_at"]),
-            "goal_id": row.get("goal_id"),
-            "goal_status": row.get("goal_status"),
-            "run_id": row.get("run_id"),
-            "run_status": row.get("run_status"),
-            "reaction": reaction,
-        })
-    return result
+
+
+def _pulse_result(row: dict[str, Any]) -> dict[str, Any]:
+    outcome = row.get("outcome") if isinstance(row.get("outcome"), dict) else {}
+    evidence_refs = row.get("evidence_refs")
+    if not isinstance(evidence_refs, list):
+        evidence_refs = []
+    reaction = None
+    if row.get("goal_id"):
+        reaction = {
+            "summary": _safe_text(outcome.get("answer") or "", 600),
+            "findings_count": len(outcome.get("findings") or []),
+            "recommendations_count": len(
+                outcome.get("recommendations") or []),
+            "evidence_refs": evidence_refs[:40],
+            "artifact_ids": [
+                str(item) for item in (
+                    outcome.get("artifact_ids") or [])[:20]
+                if isinstance(item, (str, int))
+            ],
+            "proposal_ids": [
+                str(item) for item in (
+                    outcome.get("proposal_ids") or [])[:20]
+                if isinstance(item, (str, int))
+            ],
+            "waiting_reason": _safe_text(
+                row.get("waiting_reason") or "", 300) or None,
+        }
+    described = plain_language.describe(
+        row.get("source") or "", row.get("event_type") or "",
+        row.get("payload") or {})
+    return {
+        "event_id": int(row["event_id"]),
+        "source": row["source"],
+        "event_type": row["event_type"],
+        "headline": described["headline"],
+        "detail": described["detail"],
+        "domain": described["domain"],
+        "tone": described["tone"],
+        "occurred_at": _iso(row["occurred_at"]),
+        "status": row["status"],
+        "attempts": int(row["attempts"] or 0),
+        "processed_at": _iso(row["processed_at"]),
+        "goal_id": row.get("goal_id"),
+        "goal_status": row.get("goal_status"),
+        "run_id": row.get("run_id"),
+        "run_status": row.get("run_status"),
+        "reaction": reaction,
+    }
+
+
+def list_pulse(school_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Safe proactive-event feed. Raw payloads are never returned."""
+    return [_pulse_result(row) for row in _pulse_rows(school_id, limit)]
+
+
+def get_pulse_event(school_id: str,
+                    event_id: int) -> Optional[dict[str, Any]]:
+    """One safe feed row, scoped to the tenant, or ``None``."""
+    rows = _pulse_rows(school_id, 1, event_id=int(event_id))
+    return _pulse_result(rows[0]) if rows else None
 
 
 __all__ = [
@@ -1298,6 +1329,7 @@ __all__ = [
     "create_goal",
     "get_goal",
     "get_goal_by_idempotency",
+    "get_pulse_event",
     "home",
     "latest_seq",
     "list_events",

@@ -56,18 +56,14 @@ services:
         value: "120"
       - key: MSOE_AUTH_RATE_LIMIT_PER_MINUTE
         value: "20"
+      # Neon Postgres (free, no 30-day deletion). Set the pooled connection
+      # string in the Render dashboard; never commit it. The app uses the
+      # pooled URL, and the unpooled URL only for schema/seed work.
       - key: DATABASE_URL
-        fromDatabase:
-          name: alan-db
-          property: connectionString
+        sync: false
       # Set these in the Render dashboard when the blueprint is created; they
       # are never committed.
       - key: OPENROUTER_API_KEY
         sync: false
       - key: MSOE_API_KEYS
         sync: false
-
-databases:
-  - name: alan-db
-    plan: free
-    region: frankfurt

@@ -20,6 +20,7 @@ import audit_log
 from agent import trace
 from agent.agentic_loop import execution_mode
 
+from . import caught
 from . import goals
 from .constants import EVENT_CHAT, PERMISSION_CHAT
 from .router import _identity, _require_permission
@@ -257,6 +258,44 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
         events = goals.list_pulse(school_id, limit=limit)
         return {"status": "OK", "school_id": school_id,
                 "count": len(events), "events": events}
+
+    @router.post("/pulse/{event_id}/thread")
+    def caught_thread(event_id: int, request: Request) -> dict[str, Any]:
+        """Open the plain-English conversation for one caught item.
+
+        This creates Alan workspace state only: a thread and its first
+        assistant message.  It never stages an approval, sends a message or
+        writes a school record.
+        """
+        school_id, actor = _require_permission(
+            request, PERMISSION_CHAT,
+            "POST /api/v1/agent/pulse/{event_id}/thread")
+        try:
+            result = caught.open_thread(school_id, actor, event_id)
+        except caught.CaughtNotFound as exc:
+            _audit(request, "chat.caught.open", "not_found",
+                   goal_id=f"event:{event_id}")
+            raise HTTPException(
+                status_code=404,
+                detail="Proactive item not found",
+            ) from exc
+        audit_log.record(
+            EVENT_CHAT, "chat.caught.open", "OK",
+            actor=actor, school_id=school_id,
+            detail={
+                "event_id": int(event_id),
+                "thread_id": result["thread"]["thread_id"],
+                "created": bool(result["created"]),
+            },
+        )
+        return {
+            "status": "OK",
+            "school_id": school_id,
+            "event": result["event"],
+            "thread": result["thread"],
+            "messages": result["messages"],
+            "created": bool(result["created"]),
+        }
 
     @router.get("/status")
     def agent_status(request: Request) -> dict[str, Any]:

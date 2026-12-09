@@ -21,6 +21,7 @@ import type {
   AgentPulse,
   AgentStatus,
 } from "../lib/agentHome";
+import type { CaughtThreadResponse } from "../lib/caught";
 import type { ProactiveLatest } from "../lib/proactive";
 import type { DataHealth, WelfareScan } from "../lib/welfare";
 import type { FamilyShield, OutreachSummary } from "../lib/shield";
@@ -733,6 +734,7 @@ export const api = {
       mode?: AgentMode;
       effort?: AgentEffort;
       goalId?: string | null;
+      context?: string;
     } = {},
   ) =>
     request<{
@@ -748,6 +750,7 @@ export const api = {
         mode: options.mode ?? "chat",
         effort: options.effort ?? "high",
         goal_id: options.goalId ?? undefined,
+        context: options.context,
       }),
     }),
   agentHome: () => request<AgentHome>("/api/v1/agent/home"),
@@ -764,6 +767,11 @@ export const api = {
     ),
   agentPulse: (limit = 50) =>
     request<AgentPulse>(`/api/v1/agent/pulse${query({ limit })}`),
+  agentCaughtThread: (eventId: number) =>
+    request<CaughtThreadResponse>(
+      `/api/v1/agent/pulse/${encodeURIComponent(String(eventId))}/thread`,
+      { method: "POST" },
+    ),
   agentStatus: () => request<AgentStatus>("/api/v1/agent/status"),
   agentAnswer: (goalId: string, content: string) =>
     request<{ status: string; goal: AgentGoal }>(

@@ -144,6 +144,64 @@ decided (approved/rejected), connector sync completed and policy pack updated.
 Attendance/connector syncs coalesce inside a debounce window. Quiet hours are
 honoured by event dispatch; per-school concurrency is still open.
 
+## The proactive rail ("Things I've caught on to")
+
+The Alan home has a right-hand Pulse rail. It is a notification surface, not a
+dashboard:
+
+- `GET /api/v1/agent/pulse` now also returns a plain-English `headline`,
+  `detail`, `domain` and `tone`. The raw event payload still never leaves the
+  server; `alan/plain_language.py` derives the sentence from the event type and
+  a small allowlist of already-scrubbed payload fields.
+- `POST /api/v1/agent/pulse/{event_id}/thread` creates (or reopens) the one
+  conversation for that item. The thread is titled **Things I've caught on to**,
+  carries `chat_threads.source_event_id` and starts with a deterministic
+  assistant message: what changed, what is still open, what Alan has not done,
+  and two or three grounded next steps. No model call is needed to open a card.
+- Every later turn is an ordinary chat run. The card description is sent as run
+  context, not written into the transcript, so the principal still sees only
+  their own words. The run keeps the normal read/propose boundary and approval
+  gate.
+- The rail polls only while the tab is visible and no caught conversation is
+  open. A new event raises a "Just caught" banner inside the rail and an unread
+  dot. With no events the rail reads **Alan's on the lookout** and shows the
+  three watched areas (absences, clinic, grading).
+- The card's status is about the next human step ("Waiting for you", "Waiting
+  for your approval", "I looked into it"), never an internal run state. The
+  header Pulse badge counts unignored events from the last seven days.
+
+The one-event-one-thread guarantee is a partial unique index on
+`(school_id, created_by, source_event_id)`; the column is additive and exists in
+both `schema.sql` and `alan/ddl.py`. Opening a card writes only workspace state
+(a thread and a message) and is audited as `chat.caught.open`; it never stages
+an approval or sends anything.
+
+## Refusal contract
+
+A refusal is a product answer, not an error screen. Every refusal must say:
+
+1. what Alan could not do;
+2. what is missing or gated;
+3. what the person can try next, or how to unblock it.
+
+`agent/refusal_text.py` is the single translator. It maps the closed code
+(`NO_EVIDENCE`, `NO_CONSENT`, `SEND_REQUIRES_APPROVAL`, `BUDGET_*`, ...) to a
+`title`, a plain `reason` and a short `try_next` list. The model prompt also
+tells the planner to refuse in plain English, so the stored reason improves
+even before the presentation layer translates it. The chat answer
+(`_answer_text`), the evidence pill (`title`/`reason`/`try_next`/`detail`) and
+the proactive rail all use it. The machine code stays in
+`agent_runs.refusal_code`, the audit row and `data-refusal-code`; the UI never
+leads with it and never renders a bare `NO_EVIDENCE` rectangle. Old persisted
+messages that still carry the pre-fix tool sentence fall back to the same plain
+copy in `RefusalNotice`.
+
+The offline route is deliberately conservative: the person's own words are
+routed first. A caught-chat follow-up may borrow the event context only when it
+clearly refers back to the item ("Summarise the visit", "What should I do
+next?"). An unrelated question ("who won the world cup") stays unknown and
+refuses honestly instead of being answered from the event's clinic context.
+
 ## Verification
 
 ```bash
@@ -159,12 +217,14 @@ npm run build
 
 Recorded state before the final release gate:
 
-- targeted agentic Python matrix: **300 passed**;
+- targeted agentic Python matrix: **309 passed**;
 - attendance/security gate: **93 passed**;
 - offline/security slice: **35 passed**;
+- refusal slice: `test_alan_evidence.py + test_alan_arabic.py` **32 passed**;
 - `tsc`: clean;
-- Vitest: **283 passed**;
-- production build: **153.30 kB gzip** (JS).
+- Vitest: **293 passed**;
+- production build: **160.13 kB gzip** (JS);
+- proactive rail slice: `test_agent_api.py` **15 passed**; `web/e2e/{agent-home,chat}.spec.ts` **6 passed**.
 
 The held-out job corpus is `scripts/alan_job_evals.py` (30 jobs). Its latest
 evidence is `evidence/alan/agentic-jobs.json`; the evaluator scores terminal

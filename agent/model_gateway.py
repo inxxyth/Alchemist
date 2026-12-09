@@ -366,6 +366,9 @@ class ModelGateway:
             "path or policy requirement. Clearly separate observed facts, "
             "interpretation, recommendations and gaps. A missing source is a "
             "typed gap, not a fabricated answer.\n"
+            "When you refuse, write the reason in plain English: what you "
+            "could not do, what is missing or gated, and what the person can "
+            "try next. Never return a bare code or a tool name.\n"
             "Return strict JSON only. Do not include private chain-of-thought. "
             "Use public_summary for a short operational progress statement."
         )

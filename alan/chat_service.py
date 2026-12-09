@@ -37,6 +37,7 @@ from agent import AgentRuntime
 from agent import trace
 from agent.agentic_loop import execution_mode
 from agent.orchestrator import AlanOrchestrator, plan_subagent_tasks
+from agent.refusal_text import explain_refusal
 from agent.schema import AgentServices
 
 from . import blocks as answer_blocks
@@ -232,6 +233,7 @@ def _thread_row(row: dict[str, Any]) -> dict[str, Any]:
         "created_by": row["created_by"],
         "title": row["title"],
         "status": row["status"],
+        "source_event_id": row.get("source_event_id"),
         "last_message_at": _iso(row.get("last_message_at")),
         "created_at": _iso(row.get("created_at")),
         "updated_at": _iso(row.get("updated_at")),
@@ -272,18 +274,35 @@ def _run_row(row: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def create_thread(school_id: str, actor: str,
-                  title: Optional[str] = None) -> dict[str, Any]:
+                  title: Optional[str] = None,
+                  source_event_id: Optional[int] = None) -> dict[str, Any]:
     thread_id = uuid.uuid4().hex[:24]
     clean_title = evidence.clean_text(title or DEFAULT_TITLE, THREAD_TITLE_MAX)
     row = _execute(
         """
-        INSERT INTO chat_threads (thread_id, school_id, created_by, title)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO chat_threads
+            (thread_id, school_id, created_by, title, source_event_id)
+        VALUES (%s, %s, %s, %s, %s)
         RETURNING *
         """,
-        (thread_id, school_id, actor, clean_title or DEFAULT_TITLE),
+        (thread_id, school_id, actor, clean_title or DEFAULT_TITLE,
+         int(source_event_id) if source_event_id is not None else None),
     )
     return _thread_row(row or {})
+
+
+def get_thread_by_source_event(school_id: str, actor: str,
+                               source_event_id: int
+                               ) -> Optional[dict[str, Any]]:
+    """The one conversation a person already opened for a proactive item."""
+    row = _one(
+        """
+        SELECT * FROM chat_threads
+        WHERE school_id = %s AND created_by = %s AND source_event_id = %s
+        """,
+        (school_id, actor, int(source_event_id)),
+    )
+    return _thread_row(row) if row else None
 
 
 def list_threads(school_id: str, actor: str,
@@ -643,6 +662,27 @@ def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
               f"{type(exc).__name__}", flush=True)
 
 
+def _refusal_answer(code: str, run: dict[str, Any], reason: str = "",
+                    arabic: bool = False) -> str:
+    """The human refusal: what failed, what is missing, what to try next.
+
+    The code stays in the trace and the refusal pill.  It is not the answer.
+    """
+    explanation = explain_refusal(
+        code, reason, intent=str(run.get("intent") or ""))
+    if arabic:
+        return (
+            "لم أستطع إكمال ذلك الآن.\n\n"
+            + arabic_refusal_reason(code, explanation.reason)
+            + "\n\nجرّب إضافة الصف أو الفترة أو اسم الطالب، أو اسأل عن مصدر واحد."
+        )
+    lines = [f"{explanation.title}.", explanation.reason]
+    if explanation.try_next:
+        lines.append("What you can try:")
+        lines.extend(f"- {item}" for item in explanation.try_next)
+    return "\n\n".join(lines)
+
+
 def _answer_text(run: dict[str, Any]) -> str:
     status = str(run.get("status") or "")
     outcome = run.get("outcome") or {}
@@ -660,10 +700,7 @@ def _answer_text(run: dict[str, Any]) -> str:
     if status == "REFUSED":
         code = str(run.get("refusal_code") or evidence.NO_EVIDENCE)
         reason = str(run.get("refusal_reason") or "no admissible evidence.")
-        if arabic:
-            reason = arabic_refusal_reason(code, reason)
-            return f"لا أستطيع الإجابة من بيانات المدرسة: {reason}"
-        return ("I can't answer that from the school data: " + reason)
+        return _refusal_answer(code, run, reason, arabic)
     if status == "CANCELLED":
         return ("أوقفته قبل إنتاج إجابة." if arabic else
                 "Stopped by you before an answer was produced.")
@@ -674,9 +711,12 @@ def _answer_text(run: dict[str, Any]) -> str:
         return ("Alan prepared a proposal. A named human must approve it; "
                 "nothing was sent.")
     if status == "BUDGET_EXCEEDED":
-        return ("The run hit its budget before producing an answer. "
-                "No evidence was returned.")
-    return "The run did not produce an answer. No evidence was returned."
+        return _refusal_answer(
+            "BUDGET_RUN", run,
+            "The run hit its budget before producing an answer.", arabic)
+    return _refusal_answer(
+        str(run.get("refusal_code") or evidence.NO_EVIDENCE), run,
+        "The run stopped before producing an answer.", arabic)
 
 
 def _persist_answer(run: dict[str, Any], thread_id: str,
@@ -825,6 +865,7 @@ __all__ = [
     "create_thread",
     "events_snapshot",
     "get_thread",
+    "get_thread_by_source_event",
     "latest_run",
     "list_messages",
     "list_threads",

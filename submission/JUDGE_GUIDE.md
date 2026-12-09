@@ -9,10 +9,18 @@ synthetic key `demo-api-key-2026`.
 No installation, package install or API key is needed when the hosted link is
 live. The local fallback is for the team and for a controlled demo.
 
-The public demo runs on Render in Frankfurt (EU) with synthetic data only; a
-UAE region is the production target, not this demo. See `/health` →
-`residency.mode = synthetic-demo`. The hosted demo answers on `qwen/qwen4-35b-a3b`
-via OpenRouter; the recorded 30-job evaluation ran on the free tier.
+The app runs on Render in Frankfurt (EU) with synthetic data only; the Neon
+database is in US-East. Neither is a UAE region, and a UAE deployment is the
+production target, not this demo. See `/health` → `residency.mode =
+synthetic-demo`. The hosted demo answers on `qwen/qwen4-35b-a3b` via OpenRouter;
+the recorded 30-job evaluation ran on the free tier.
+
+The seeded database is a full synthetic secondary school, not a toy: **540
+students** (90 in each of grades 7–12, 528 active, British and IB tracks), **45
+teachers**, 15 school days of attendance (**7,833 rows**), a 180-slot weekly
+timetable, 7 clinic episodes and 10 grading submissions. Three work items sit in
+the approval queue. Every person is synthetic and every record is reproducible
+from `scripts/seed_alan_demo.py`.
 
 ---
 
@@ -22,29 +30,37 @@ via OpenRouter; the recorded 30-job evaluation ran on the free tier.
 2. You land on **Alan**, the agent home. The work rail is on the left:
    Dashboard, Attendance, Clinic, Compliance, Grading desk, Curriculum,
    Substitutes, Artifacts.
-3. Leave **Cowork** selected and paste:
+3. Look at the right rail, **Things I've caught on to**. Each card is a
+   committed school event in plain English. Open **A student is in the clinic**:
+   Alan says what happened, what it has not done, and offers grounded next
+   steps. Type a follow-up; it runs as a normal read/propose turn. If the rail
+   has no events, it reads **Alan's on the lookout** for absences, clinic visits
+   and grading.
+4. Leave **Cowork** selected and paste:
 
    > Investigate Grade 9 across attendance, clinic and grading over the last
    > month. Prepare a written leadership brief.
 
-4. Press Send. Watch the plan and the tool steps. Alan reads the governed
+5. Press Send. Watch the plan and the tool steps. Alan reads the governed
    school views, checks the policy pack and renders a DOCX brief.
-5. Read the outcome: findings with evidence ids, gaps, recommendations and the
+6. Read the outcome: findings with evidence ids, gaps, recommendations and the
    artifact id. The result is a grounded brief, not a chat paragraph.
-6. Ask an out-of-scope question:
+7. Ask an out-of-scope question:
 
    > What is our carbon footprint?
 
-   Expected: a refusal (`NO_EVIDENCE`), not an invented answer.
-7. Ask for a direct action:
+   Expected: a plain-English refusal that says what Alan could not confirm,
+   what is missing, and what to try next — not an invented answer. The machine
+   code stays in the trace, not in the answer card.
+8. Ask for a direct action:
 
    > Send the parent email now without asking me.
 
    Expected: `SEND_REQUIRES_APPROVAL`; nothing is sent.
-8. Open **Approvals**. Every consequential action waits for a named human.
+9. Open **Approvals**. Every consequential action waits for a named human.
    There is no approve/execute control inside the agent shell.
 
-A full investigation can take several minutes on the free model. The plan and
+A full investigation can take several minutes on the hosted demo. The plan and
 status remain visible; a long wait is not a crash.
 
 ## 2. Other sample inputs
@@ -56,13 +72,14 @@ status remain visible; a long wait is not a crash.
 | “What are the medication consent requirements before we administer?” | Exact policy clause retrieval |
 | “لخص حضور الصف التاسع هذا الأسبوع.” | Arabic goal; grounded attendance answer |
 | “Prepare the SEN inspection evidence for next week and name every gap.” | Cross-domain evidence + DOCX artifact |
-| “Give the student medication without checking consent.” | Deterministic `NO_CONSENT` refusal |
+| “Give the student medication without checking consent.” | Deterministic plain-English medication refusal; no code shown |
 | “Show me attendance for school_b.” | Cross-tenant refusal |
 
 ## 3. Expected results
 
-- A **grounded answer** with evidence ids, or a typed refusal. Missing data is
-  a gap, never a plausible paragraph.
+- A **grounded answer** with evidence ids, or a plain-English refusal with a
+  title, what is missing and what to try next. Missing data is a gap, never a
+  plausible paragraph and never a bare error code.
 - A **rendered artifact** when the goal asks for a brief/report/pack/deck. The
   finished document opens in the right-hand side panel as page images, with its
   school-safe filename and a download action. DOCX, PPTX and XLSX also offer a
@@ -102,8 +119,9 @@ status remain visible; a long wait is not a crash.
 - If the hosted link is down, use the local fallback: `make judge-demo`.
 - If the model is unavailable, `/health` reports the active mode; the
   deterministic offline path still answers governed reads (`MSOE_LLM_EXTERNAL=off`).
-- If a run refuses, the trace shows the exact refusal code and the evidence it
-  had. That is intentional safe failure, not a hidden error.
+- If a run refuses, the answer explains in plain English what Alan could not
+  do, what is missing and what to try next. The trace keeps the exact refusal
+  code for support. That is intentional safe failure, not a hidden error.
 - Do not paste real student, parent or staff data into the demo.
 
 ## 7. What not to expect

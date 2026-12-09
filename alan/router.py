@@ -13,6 +13,7 @@ a thread row, a message row, an audited agent run and an audit event.
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -57,6 +58,18 @@ from .constants import (
 SSE_POLL_S = 0.5
 SSE_MAX_S = 120.0
 
+#: A follow-up that clearly refers back to the caught item may inherit the
+#: item's domain for the offline planner. An unrelated question ("who won the
+#: world cup") must stay unknown and refuse honestly instead of being answered
+#: from the event's clinic context.
+_EVENT_FOLLOW_UP_RE = re.compile(
+    r"\b(?:summarise|summarize|summary|explain|details?|what happened|"
+    r"tell me more|this (?:visit|event|message|submission|case|item)|"
+    r"the (?:visit|event|message|submission|case|item)|"
+    r"what should i do|next steps?|follow[- ]?up)\b",
+    re.IGNORECASE,
+)
+
 
 class ThreadCreate(BaseModel):
     title: Optional[str] = Field(None, max_length=200)
@@ -70,6 +83,10 @@ class MessageCreate(BaseModel):
     mode: str = Field("chat", pattern="^(chat|cowork)$")
     effort: str = Field("high", pattern="^(quick|high|deep)$")
     goal_id: Optional[str] = Field(None, max_length=24)
+    # The proactive rail sends the caught item's plain-English description as
+    # run context.  It is not persisted as a user message; the durable goal
+    # and the transcript keep the principal's own words.
+    context: Optional[str] = Field(None, max_length=600)
     school_id: Optional[str] = Field(
         None, description="Ignored unless it matches the session tenant",
     )
@@ -358,7 +375,20 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             title = chat_service._title_for(content)
         chat_service.touch_thread(thread_id, school_id, title)
 
+        run_goal = content
+        if body.context and body.context.strip():
+            run_goal = f"{body.context.strip()}\n\n{content}"
+        # The keyword route is a guardrail and the offline planner's hint. Route
+        # the person's own words first; only a clear reference back to the
+        # caught item may borrow the event context ("Summarise the visit").
+        # "who won the world cup" must stay unknown and refuse honestly rather
+        # than inherit the clinic plan. The context cannot introduce a write:
+        # the tool registry and the approval gate are unchanged.
         routed = chat_service.route_message(content)
+        if (routed.intent == "unknown"
+                and body.context and body.context.strip()
+                and _EVENT_FOLLOW_UP_RE.search(content)):
+            routed = chat_service.route_message(run_goal)
         # The agent may read and stage text/metadata proposals. The tool
         # registry still enforces each tool's declared permission and effect;
         # no write-effect tool exists, and every propose result stops at the
@@ -372,7 +402,7 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
                 actor=person_id,
                 role=role,
                 permissions=run_permissions,
-                goal=content,
+                goal=run_goal,
                 routed=routed,
                 services=services_factory(),
                 goal_id=goal["goal_id"],
@@ -422,7 +452,8 @@ def build_router(services_factory: Callable[[], Any]) -> APIRouter:
             actor=person_id, school_id=school_id,
             detail={"thread_id": thread_id, "run_id": run_id,
                     "goal_id": goal["goal_id"],
-                    "intent": routed.intent, "chars": len(content)},
+                    "intent": routed.intent, "chars": len(content),
+                    "context_chars": len(run_goal) - len(content)},
         )
         return {
             "status": "ACCEPTED",

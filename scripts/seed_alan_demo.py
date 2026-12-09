@@ -89,18 +89,55 @@ def _voice_fixture_id(school_id: str) -> str:
     suffix = hashlib.sha256(school_id.encode("utf-8")).hexdigest()[:6]
     return f"voice-demo-{suffix}"
 
-STUDENTS: tuple[dict[str, Any], ...] = tuple(
-    {
-        "grade": grade,
-        "source": f"{PREFIX}{grade:02d}01",
-        "first_name": "Demo",
-        "last_name": f"Grade {grade}",
-        "gender": "F" if grade % 2 else "M",
-        "parent": f"Demo Parent {grade}",
-        "language": "ar" if grade == 10 else "en",
-    }
-    for grade in range(7, 13)
-)
+#: A realistic secondary school for the hosted demo. The default stays at one
+#: student per grade so the deterministic 20-prompt fixture and its golden
+#: counts remain stable; `--students-per-grade 90` is the realistic demo seed.
+DEFAULT_STUDENTS_PER_GRADE = 1
+MAX_STUDENTS_PER_GRADE = 90
+BULK_ATTENDANCE_DAYS = 15
+
+
+def _student_rows(per_grade: int) -> tuple[dict[str, Any], ...]:
+    count = max(1, min(int(per_grade), MAX_STUDENTS_PER_GRADE))
+    rows: list[dict[str, Any]] = []
+    for grade in range(7, 13):
+        for index in range(1, count + 1):
+            case = index == 1
+            curriculum = (
+                "British" if index <= max(1, int(count * 0.8)) else "IB")
+            if index % 41 == 0:
+                vaccination, expiry_days = "expired", -400
+            elif index % 23 == 0:
+                vaccination, expiry_days = "partial", -30
+            else:
+                vaccination, expiry_days = "up_to_date", 200
+            rows.append({
+                "grade": grade,
+                "index": index,
+                "source": f"{PREFIX}{grade:02d}{index:02d}",
+                "first_name": "Demo" if case else f"Student {grade}{index:02d}",
+                "last_name": f"Grade {grade}",
+                "gender": "F" if (grade + index) % 2 == 0 else "M",
+                "parent": (
+                    f"Demo Parent {grade}" if case
+                    else f"Parent {grade}{index:02d}"),
+                "language": "ar" if grade == 10 and case else "en",
+                "curriculum": curriculum,
+                "family_suffix": f"family-{grade}-{index:02d}",
+                "phone": f"+9715000{grade:02d}{index:02d}",
+                "parent_email": (
+                    f"alan.demo.parent.{grade}.{index:02d}@example.test"),
+                "student_email": (
+                    f"alan.demo.student.{grade}.{index:02d}@example.test"),
+                "vaccination": vaccination,
+                "vaccination_expiry_days": expiry_days,
+                "is_active": True if count <= 2 else index <= count - 2,
+            })
+    return tuple(rows)
+
+
+STUDENTS: tuple[dict[str, Any], ...] = _student_rows(
+    DEFAULT_STUDENTS_PER_GRADE)
 
 
 # ---------------------------------------------------------------------------
@@ -168,9 +205,11 @@ def _signed_consent(cur, school_id: str, student_id: int, slug: str,
     return token_hash[:12]
 
 
-def _upsert_student(cur, school_id: str, item: dict[str, Any]) -> int:
+def _upsert_student(cur, school_id: str, item: dict[str, Any],
+                    reference: date) -> int:
     grade = int(item["grade"])
-    phone = f"+9715000000{grade:02d}"
+    expiry = reference + timedelta(days=int(item["vaccination_expiry_days"]))
+    family_id = f"{school_id}:alan-demo-{item['family_suffix']}"
     cur.execute(
         """
         INSERT INTO students (
@@ -180,33 +219,97 @@ def _upsert_student(cur, school_id: str, item: dict[str, Any]) -> int:
             parent_phone, vaccination_status, vaccination_expiry,
             enrollment_date, is_active, family_id, preferred_language
         ) VALUES (
-            %s, %s, NULL, %s, %s, %s, NULL, %s, 'British',
+            %s, %s, NULL, %s, %s, %s, NULL, %s, %s,
             'Alchemist Demo School', 'Dubai', 'Demo', %s, %s, %s, %s,
-            'up_to_date', NULL, DATE '2025-09-01', TRUE, %s, %s
+            %s, %s, DATE '2025-09-01', %s, %s, %s
         )
         ON CONFLICT (school_id, source_student_id) DO UPDATE SET
             first_name = EXCLUDED.first_name,
             last_name = EXCLUDED.last_name,
             gender = EXCLUDED.gender,
             grade_level = EXCLUDED.grade_level,
+            curriculum_track = EXCLUDED.curriculum_track,
             parent_full_name = EXCLUDED.parent_full_name,
             parent_email = EXCLUDED.parent_email,
             student_email = EXCLUDED.student_email,
             parent_phone = EXCLUDED.parent_phone,
+            vaccination_status = EXCLUDED.vaccination_status,
+            vaccination_expiry = EXCLUDED.vaccination_expiry,
             family_id = EXCLUDED.family_id,
             preferred_language = EXCLUDED.preferred_language,
-            is_active = TRUE
+            is_active = EXCLUDED.is_active
         RETURNING student_id
         """,
         (
             school_id, item["source"], item["first_name"], item["last_name"],
-            item["gender"], grade, item["parent"],
-            f"alan.demo.parent.{grade}@example.test",
-            f"alan.demo.student.{grade}@example.test", phone,
-            f"{school_id}:alan-demo-family-{grade}", item["language"],
+            item["gender"], grade, item["curriculum"], item["parent"],
+            item["parent_email"], item["student_email"], item["phone"],
+            item["vaccination"], expiry, item["is_active"], family_id,
+            item["language"],
         ),
     )
     return int(cur.fetchone()[0])
+
+
+_STUDENT_UPSERT_SQL = """
+    INSERT INTO students (
+        school_id, source_student_id, emirates_id, first_name, last_name,
+        gender, date_of_birth, grade_level, curriculum_track, school_name,
+        emirate, nationality, parent_full_name, parent_email, student_email,
+        parent_phone, vaccination_status, vaccination_expiry,
+        enrollment_date, is_active, family_id, preferred_language
+    ) VALUES %s
+    ON CONFLICT (school_id, source_student_id) DO UPDATE SET
+        first_name = EXCLUDED.first_name,
+        last_name = EXCLUDED.last_name,
+        gender = EXCLUDED.gender,
+        grade_level = EXCLUDED.grade_level,
+        curriculum_track = EXCLUDED.curriculum_track,
+        parent_full_name = EXCLUDED.parent_full_name,
+        parent_email = EXCLUDED.parent_email,
+        student_email = EXCLUDED.student_email,
+        parent_phone = EXCLUDED.parent_phone,
+        vaccination_status = EXCLUDED.vaccination_status,
+        vaccination_expiry = EXCLUDED.vaccination_expiry,
+        family_id = EXCLUDED.family_id,
+        preferred_language = EXCLUDED.preferred_language,
+        is_active = EXCLUDED.is_active
+    RETURNING source_student_id, student_id
+"""
+
+_STUDENT_UPSERT_TEMPLATE = (
+    "(%s, %s, NULL, %s, %s, %s, NULL, %s, %s, "
+    "'Alchemist Demo School', 'Dubai', 'Demo', %s, %s, %s, %s, "
+    "%s, %s, DATE '2025-09-01', %s, %s, %s)")
+
+
+def _upsert_students(cur, school_id: str, rows: Iterable[dict[str, Any]],
+                     reference: date) -> dict[str, int]:
+    """Batch upsert students and return ``source_student_id -> student_id``.
+
+    A remote database costs a full round trip per statement, so a 540-student
+    school must not be written one row at a time. ``execute_values`` packs a
+    page into one statement and still returns the ids we need.
+    """
+    values: list[tuple[Any, ...]] = []
+    for item in rows:
+        expiry = reference + timedelta(
+            days=int(item["vaccination_expiry_days"]))
+        values.append((
+            school_id, item["source"], item["first_name"], item["last_name"],
+            item["gender"], int(item["grade"]), item["curriculum"],
+            item["parent"], item["parent_email"], item["student_email"],
+            item["phone"], item["vaccination"], expiry, item["is_active"],
+            f"{school_id}:alan-demo-{item['family_suffix']}",
+            item["language"],
+        ))
+    if not values:
+        return {}
+    returned = psycopg2.extras.execute_values(
+        cur, _STUDENT_UPSERT_SQL, values,
+        template=_STUDENT_UPSERT_TEMPLATE, page_size=250, fetch=True)
+    return {str(source): int(student_id)
+            for source, student_id in returned}
 
 
 def _reset(cur, school_id: str) -> dict[str, int]:
@@ -227,6 +330,14 @@ def _reset(cur, school_id: str) -> dict[str, int]:
                 "AND action_id = ANY(%s)", (school_id, action_ids))
     counts["approvals"] = cur.rowcount
 
+    # Alan workspace state belongs to the demo tenant too. Clearing it keeps a
+    # reset from leaving old Pulse cards, test threads or orphaned goals
+    # behind. No school record is touched here.
+    for table in ("agent_goals", "agent_events", "agent_steps", "agent_runs",
+                  "chat_messages", "chat_artifacts", "chat_threads"):
+        cur.execute(f"DELETE FROM {table} WHERE school_id = %s", (school_id,))
+        counts[table] = cur.rowcount
+
     if student_ids:
         for table in (
             "clinic_medications", "clinic_actions", "clinic_observations",
@@ -244,12 +355,13 @@ def _reset(cur, school_id: str) -> dict[str, int]:
     cur.execute(
         "DELETE FROM grading_submissions WHERE school_id = %s "
         "AND external_submission_id LIKE %s",
-        (school_id, f"{PREFIX}GRADE-%"),
+        (school_id, f"{PREFIX}%"),
     )
     counts["grading_submissions"] = cur.rowcount
     cur.execute(
-        "DELETE FROM grading_assessments WHERE school_id = %s AND title = %s",
-        (school_id, ASSESSMENT_TITLE),
+        "DELETE FROM grading_assessments WHERE school_id = %s "
+        "AND title LIKE %s",
+        (school_id, f"{PREFIX}%"),
     )
     counts["grading_assessments"] = cur.rowcount
 
@@ -774,13 +886,264 @@ def _seed_voice(cur, school_id: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Realistic-school expansion (only with --students-per-grade > 1)
+# ---------------------------------------------------------------------------
+
+BULK_SUBJECTS: tuple[str, ...] = (
+    "English", "Mathematics", "Science", "Arabic", "Art",
+    "Physical Education", "Humanities", "ICT", "Business",
+)
+
+
+def _seed_bulk_staff(cur, school_id: str) -> dict[str, Any]:
+    """A realistic teaching roster beyond the six demo case teachers."""
+    rows: list[tuple[Any, ...]] = []
+    for index in range(7, 46):
+        subject = BULK_SUBJECTS[(index - 7) % len(BULK_SUBJECTS)]
+        rows.append((
+            school_id, f"ALAN-T-{index:02d}", f"Demo Teacher {index:02d}",
+            f"alan.t{index:02d}@example.test", subject,
+        ))
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO staff
+            (school_id, source_staff_id, full_name, email, role,
+             subjects, is_available, max_periods, assigned)
+        VALUES %s
+        ON CONFLICT (school_id, source_staff_id) DO UPDATE SET
+            full_name = EXCLUDED.full_name,
+            email = EXCLUDED.email,
+            subjects = EXCLUDED.subjects,
+            is_available = TRUE
+        """,
+        rows,
+        template="(%s, %s, %s, %s, 'teacher', ARRAY[%s], TRUE, 6, 0)",
+        page_size=100,
+    )
+    return {"teachers": len(rows), "first_ref": "ALAN-T-07",
+            "last_ref": "ALAN-T-45"}
+
+
+def _seed_bulk_attendance(cur, school_id: str,
+                          all_rows: list[tuple[dict[str, Any], int]],
+                          case_ids: set[int], reference: date
+                          ) -> dict[str, Any]:
+    """Fifteen recent school days for every non-case, active student.
+
+    The pattern is deterministic, so a reset re-creates the same shape. The
+    three case students keep the hand-written Day 3 ladder instead of being
+    overwritten by this bulk grid.
+    """
+    days = _recent_school_days(reference, BULK_ATTENDANCE_DAYS)
+    rows: list[tuple[Any, ...]] = []
+    for item, student_id in all_rows:
+        if student_id in case_ids or not bool(item["is_active"]):
+            continue
+        grade = int(item["grade"])
+        index = int(item["index"])
+        for day_index, day in enumerate(days):
+            marker = (grade * 31 + index * 7 + day_index * 13) % 100
+            if marker < 4:
+                status, minutes = "absent", 0
+            elif marker < 7:
+                status, minutes = "late", 45
+            elif marker < 9:
+                status, minutes = "excused", 300
+            else:
+                status, minutes = "present", 300
+            rows.append((
+                school_id, student_id, day, status, minutes,
+                "ALAN-DEMO synthetic bulk attendance",
+            ))
+    if rows:
+        psycopg2.extras.execute_values(
+            cur,
+            """
+            INSERT INTO attendance_logs
+                (school_id, student_id, attendance_date, status,
+                 minutes_present, notes)
+            VALUES %s
+            ON CONFLICT (student_id, attendance_date) DO UPDATE SET
+                school_id = EXCLUDED.school_id,
+                status = EXCLUDED.status,
+                minutes_present = EXCLUDED.minutes_present,
+                notes = EXCLUDED.notes
+            """,
+            rows,
+            page_size=1000,
+        )
+    return {"rows": len(rows), "days": len(days),
+            "students": len({row[1] for row in rows})}
+
+
+def _seed_bulk_timetable(cur, school_id: str) -> dict[str, Any]:
+    """A full six-class, five-day, six-period secondary timetable.
+
+    Teacher refs stay on ALAN-T-07..45 so the demo's ALAN-T-01 absence case
+    remains the only leave request.
+    """
+    rows: list[tuple[Any, ...]] = []
+    for grade in range(7, 13):
+        class_name = f"ALAN-{grade}A"
+        for day in range(5):
+            for period in range(1, 7):
+                subject = BULK_SUBJECTS[
+                    (grade + day + period) % len(BULK_SUBJECTS)]
+                teacher_index = 7 + (
+                    (grade - 7) * 6 + day * 6 + period) % 39
+                rows.append((
+                    school_id, class_name, subject,
+                    f"ALAN-T-{teacher_index:02d}",
+                    f"R-{100 + (grade - 7) * 6 + period}", day, period,
+                ))
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO timetable_slots
+            (school_id, class_name, subject, teacher_ref, room,
+             day_of_week, period, term)
+        VALUES %s
+        ON CONFLICT (school_id, class_name, term, day_of_week, period)
+        DO UPDATE SET
+            subject = EXCLUDED.subject,
+            teacher_ref = EXCLUDED.teacher_ref,
+            room = EXCLUDED.room
+        """,
+        rows,
+        template="(%s, %s, %s, %s, %s, %s, %s, 'TERM-1')",
+        page_size=200,
+    )
+    return {"slots": len(rows), "classes": 6, "days": 5, "periods": 6}
+
+
+def _seed_bulk_clinic(conn, school_id: str,
+                      all_rows: list[tuple[dict[str, Any], int]],
+                      reference: date) -> dict[str, Any]:
+    """A handful of ordinary clinic visits beyond the Grade 9 case."""
+    by_grade: dict[int, list[tuple[dict[str, Any], int]]] = {}
+    for item, student_id in all_rows:
+        if not bool(item["is_active"]) or int(item["index"]) == 1:
+            continue
+        by_grade.setdefault(int(item["grade"]), []).append((item, student_id))
+    complaints = (
+        ("headache", "routine", "walk_in"),
+        ("gastro", "routine", "teacher_referral"),
+        ("injury", "routine", "self_referral"),
+        ("fever", "urgent", "teacher_referral"),
+        ("other", "routine", "walk_in"),
+        ("sore_throat", "routine", "self_referral"),
+    )
+    opened = []
+    for grade, (complaint, triage, arrival) in zip(
+            (7, 8, 10, 11, 12, 9), complaints):
+        candidates = by_grade.get(grade) or []
+        if not candidates:
+            continue
+        item, student_id = candidates[min(4, len(candidates) - 1)]
+        clinic_service.upsert_profile(
+            school_id, student_id, actor=ACTOR,
+            allergies=[], chronic_conditions=[],
+            emergency_contact_name=f"Demo Parent {grade}",
+            emergency_contact_phone=f"+9715000{grade:02d}99",
+            notes="ALAN-DEMO synthetic clinic profile. No real person.",
+        )
+        existing = clinic_service.list_episodes(
+            school_id, student_id=student_id, status="OPEN", limit=10)
+        episode = next(
+            (row for row in existing if row.get("opened_by") == ACTOR), None)
+        if episode is None:
+            episode = clinic_service.open_episode(
+                school_id, student_id, opened_by=ACTOR,
+                arrival_source=arrival, presenting_complaint=complaint,
+                triage_level=triage, temperature_c=37.4,
+                complaint_detail=(
+                    "ALAN-DEMO synthetic bulk visit; coded facts only."),
+                observations={"onset": "this morning",
+                              "witnessed": "teacher"},
+            )
+        opened.append({
+            "grade": grade, "student_id": student_id,
+            "episode_id": int(episode["episode_id"]),
+            "complaint": complaint, "triage": triage,
+        })
+    return {"opened": len(opened), "episodes": opened}
+
+
+def _seed_bulk_grading(school_id: str,
+                       all_rows: list[tuple[dict[str, Any], int]]
+                       ) -> dict[str, Any]:
+    """A second assessment with a small, realistic moderation queue."""
+    title = "ALAN-DEMO Grade 10 Mathematics Check"
+    assessment = None
+    for row in grading_engine.list_assessments(school_id, limit=100):
+        if row.get("title") == title:
+            assessment = grading_engine.get_assessment(
+                school_id, int(row["assessment_id"]))
+            break
+    if assessment is None:
+        assessment = grading_engine.create_assessment(
+            school_id, created_by=ACTOR, title=title,
+            subject="Mathematics", grade_level=10,
+            curriculum_track="British", language="en",
+            grade_boundaries={"A": 80, "B": 65, "C": 50},
+            rubric_code="ALAN-DEMO-MATH-10",
+            questions=[
+                {
+                    "question_no": 1, "question_type": "mcq",
+                    "prompt": "What is the value of 7 × 8?",
+                    "max_marks": 2,
+                    "answer_key": {
+                        "correct": "56",
+                        "options": ["48", "54", "56", "64"],
+                    },
+                },
+                {
+                    "question_no": 2, "question_type": "short_answer",
+                    "prompt": "Solve 2x + 3 = 11.",
+                    "max_marks": 3,
+                    "answer_key": {"accepted": ["x = 4", "4"]},
+                },
+            ],
+            status="ACTIVE",
+        )
+    grade10 = [
+        (item, student_id) for item, student_id in all_rows
+        if int(item["grade"]) == 10 and bool(item["is_active"])
+    ]
+    ingested = 0
+    for offset, (item, student_id) in enumerate(grade10[:8], start=11):
+        answers = (
+            [{"question_no": 1, "response_text": "56"},
+             {"question_no": 2, "response_text": "x = 4"}]
+            if offset % 2 else
+            [{"question_no": 1, "response_text": "54"},
+             {"question_no": 2, "response_text": "x = 3"}]
+        )
+        grading_engine.ingest_submission(
+            school_id, int(assessment["assessment_id"]),
+            student_id=student_id,
+            external_submission_id=f"{PREFIX}GRADE-B10-{offset:02d}",
+            source_system="manual", answers=answers,
+        )
+        ingested += 1
+    return {"assessment_id": int(assessment["assessment_id"]),
+            "title": title, "submissions": ingested}
+
+
+# ---------------------------------------------------------------------------
 # Main seed
 # ---------------------------------------------------------------------------
 
 def seed(school_id: str = "default", *, reset: bool = False,
-         reference_date: Optional[date] = None) -> dict[str, Any]:
+         reference_date: Optional[date] = None,
+         students_per_grade: int = DEFAULT_STUDENTS_PER_GRADE
+         ) -> dict[str, Any]:
     sid = str(school_id or "default")[:64]
     reference = reference_date or date.today()
+    per_grade = max(1, min(int(students_per_grade), MAX_STUDENTS_PER_GRADE))
+    rows = _student_rows(per_grade)
+    bulk = per_grade > 1
     ensure_schema()
     clinic_service.ensure_schema()
     grading_engine.ensure_schema()
@@ -800,12 +1163,30 @@ def seed(school_id: str = "default", *, reset: bool = False,
     try:
         with conn.cursor() as cur:
             student_ids: dict[int, int] = {}
-            for item in STUDENTS:
-                student_ids[int(item["grade"])] = _upsert_student(cur, sid, item)
+            all_rows: list[tuple[dict[str, Any], int]] = []
+            id_by_source = _upsert_students(cur, sid, rows, reference)
+            for item in rows:
+                student_id = id_by_source[str(item["source"])]
+                all_rows.append((item, student_id))
+                if int(item["index"]) == 1:
+                    student_ids[int(item["grade"])] = student_id
+            if bulk:
+                _seed_bulk_staff(cur, sid)
             attendance = _seed_attendance(cur, sid, student_ids, reference)
+            if bulk:
+                attendance["bulk"] = _seed_bulk_attendance(
+                    cur, sid, all_rows, set(student_ids.values()), reference)
             sen = _seed_sen(cur, sid, student_ids, reference)
             connectors = _seed_connectors(cur, sid)
-            timetable = _seed_timetable(cur, sid, reference)
+            if bulk:
+                # The full grid goes first; the six hand-written case slots
+                # below then win the (class, day, period) conflict and keep
+                # ALAN-T-01 as the single absence case.
+                grid = _seed_bulk_timetable(cur, sid)
+                timetable = _seed_timetable(cur, sid, reference)
+                timetable["grid"] = grid
+            else:
+                timetable = _seed_timetable(cur, sid, reference)
             # Service helpers open their own connections; commit the plain SQL
             # first so they see the students.
             conn.commit()
@@ -815,7 +1196,11 @@ def seed(school_id: str = "default", *, reset: bool = False,
         raise
 
     clinic = _seed_clinic(conn, sid, student_ids, reference)
+    if bulk:
+        clinic["bulk"] = _seed_bulk_clinic(conn, sid, all_rows, reference)
     grading = _seed_grading(conn, sid, student_ids)
+    if bulk:
+        grading["bulk"] = _seed_bulk_grading(sid, all_rows)
     conn.close()
 
     conn = _connect()
@@ -848,6 +1233,10 @@ def seed(school_id: str = "default", *, reset: bool = False,
         "reference_date": reference.isoformat(),
         "students": {str(grade): student_id
                      for grade, student_id in sorted(student_ids.items())},
+        "students_per_grade": per_grade,
+        "students_total": len(all_rows),
+        "students_active": sum(
+            1 for item, _student_id in all_rows if item["is_active"]),
         "attendance": attendance,
         "sen": sen,
         "clinic": clinic,
@@ -870,6 +1259,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="tenant to seed (default: default)")
     parser.add_argument("--reset", action="store_true",
                         help="remove only ALAN-DEMO-* rows before seeding")
+    parser.add_argument("--students-per-grade", type=int,
+                        default=DEFAULT_STUDENTS_PER_GRADE,
+                        help="students per grade 7-12 (default 1; use 90 for "
+                             "the realistic hosted demo)")
     parser.add_argument("--reference-date", default=None,
                         help="ISO date the demo treats as today "
                              "(default: the current date)")
@@ -877,7 +1270,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     reference = (date.fromisoformat(args.reference_date)
                  if args.reference_date else None)
     result = seed(args.school_id, reset=args.reset,
-                  reference_date=reference)
+                  reference_date=reference,
+                  students_per_grade=args.students_per_grade)
     print(json.dumps(result, indent=2, default=str))
     return 0
 

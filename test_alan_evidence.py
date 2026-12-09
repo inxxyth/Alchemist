@@ -219,3 +219,32 @@ def test_query_hash_is_stable_and_argument_sensitive() -> None:
     assert a == b
     assert a != c
     assert len(a) == 12
+
+
+def test_refusal_pill_is_a_three_part_human_answer() -> None:
+    pill = evidence.refusal_pill(
+        "NO_EVIDENCE",
+        "No admissible evidence source for this goal; refusing before "
+        "running an unrelated tool.",
+        "default",
+        intent="clinic",
+    )
+    assert pill["title"] == "I couldn't confirm that from the school data"
+    assert "clinic records" in pill["reason"]
+    assert pill["try_next"], "a refusal must offer at least one next step"
+    visible = " ".join(
+        [pill["title"], pill["reason"], *pill["try_next"]])
+    assert "NO_EVIDENCE" not in visible
+    assert "admissible evidence source" not in visible
+    # The machine detail stays available for support and the audit, but not
+    # as the answer a principal reads.
+    assert "admissible evidence source" in pill["detail"]
+
+
+def test_send_refusal_explains_the_approval_gate() -> None:
+    from agent.refusal_text import explain_refusal
+
+    explanation = explain_refusal("SEND_REQUIRES_APPROVAL")
+    assert "named human approval" in explanation.reason
+    assert explanation.try_next
+    assert "SEND_REQUIRES_APPROVAL" not in explanation.title

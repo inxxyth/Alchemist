@@ -39,6 +39,12 @@ Read → explain → propose → human approves → replay-safe outbox → audit
     OpenRouter key, not by a code allowlist. `llm_client.validate_model_id`
     rejects only malformed ids, and `LLMConfigError` fires before any network
     call. Never commit a key.
+12. **No bare refusal.** A refusal is still an answer: say in plain English
+    what Alan could not do, what is missing or gated, and what the person can
+    try next (or how to unblock it). The machine code stays in the trace, the
+    audit row and `data-refusal-code`; it is never the user-facing headline.
+    `agent/refusal_text.py` is the single translator. Never render a bare
+    `NO_EVIDENCE` rectangle.
 
 ## Current state
 

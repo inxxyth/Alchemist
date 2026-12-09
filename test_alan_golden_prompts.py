@@ -198,3 +198,26 @@ def test_twenty_golden_prompts_pass_with_zero_ungrounded(school, client):
     assert run["performance"]["turn_count"] >= 1
     assert run["performance"]["p95_turn_ms"] is not None
     assert run["performance"]["p95_turn_ms"] > 0
+
+
+def test_realistic_seed_expands_the_school_and_stays_idempotent(school):
+    """The hosted demo uses a full school; the default fixture stays small."""
+    first = seed(school, reset=True, students_per_grade=90)
+    assert first["students_per_grade"] == 90
+    assert first["students_total"] == 540
+    assert first["students_active"] == 528
+    before = _counts(school)
+    assert before["students"] == 540
+    assert before["sen_profiles"] == 1
+    assert before["clinic_episodes"] == 7
+    assert before["grading_submissions"] == 10
+    assert before["timetable_slots"] == 180
+    assert before["sports_entries"] == 3
+    assert before["approvals"] == 3
+    assert before["outbox"] == 0
+    assert before["attendance_logs"] >= 7000
+
+    second = seed(school, students_per_grade=90)
+    assert second["students_total"] == 540
+    after = _counts(school)
+    assert after == before, f"realistic seed was not idempotent: {before} -> {after}"

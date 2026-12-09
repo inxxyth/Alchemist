@@ -24,6 +24,8 @@ from typing import Any, Mapping, Optional
 import pii_guard
 import policy_pack
 
+from agent.refusal_text import explain_refusal
+
 from .arabic import arabic_refusal_reason, has_arabic
 
 REFUSAL_KIND = "refusal"
@@ -251,13 +253,51 @@ def pills_for_run(run: Mapping[str, Any], school_id: str | None) -> list[dict[st
     return pills
 
 
+#: Arabic titles for the few codes that can surface before a model is chosen.
+#: The full Arabic reason still comes from the closed ``alan.arabic`` map.
+_ARABIC_REFUSAL_TITLES = {
+    "NO_EVIDENCE": "لم أستطع تأكيد ذلك من بيانات المدرسة",
+    "SEND_REQUIRES_APPROVAL": "لا أستطيع الإرسال من المحادثة",
+    "CROSS_SCHOOL_DENIED": "هذا السجل خارج نطاق هذه المدرسة",
+    "NO_CONSENT": "لا أستطيع تجاوز بوابة الدواء",
+    "CONSENT_EXPIRED": "لا أستطيع تجاوز بوابة الدواء",
+    "ALLERGY_CONFLICT": "لا أستطيع تجاوز بوابة الدواء",
+    "MEDICATION_UNKNOWN": "لا أستطيع تجاوز بوابة الدواء",
+    "EPISODE_INCOMPLETE": "لا أستطيع إغلاق زيارة العيادة بعد",
+    "GRADING_NOT_READY": "هذه الدرجة غير جاهزة للنشر",
+    "GRADING_NEEDS_REVIEW": "هذه الدرجة تحتاج مراجعة معلم",
+    "MODEL_UNAVAILABLE": "نموذج التفكير غير متاح الآن",
+}
+
+
 def refusal_pill(code: str, reason: str, school_id: str | None = None,
-                 as_of: str | None = None) -> dict[str, Any]:
-    """A typed refusal.  The code is closed; the reason is scrubbed."""
+                 as_of: str | None = None, *, intent: str = "",
+                 arabic: bool = False) -> dict[str, Any]:
+    """A typed refusal with a plain-English title, reason and next steps.
+
+    ``code`` and ``detail`` are diagnostics.  ``title``, ``reason`` and
+    ``try_next`` are the answer a person reads; the UI never leads with the
+    code.  A refusal without those three parts is a product bug.
+    """
+    detail = clean_text(reason) or "No admissible evidence for this question."
+    explanation = explain_refusal(code, detail, intent=intent)
+    human_reason = explanation.reason
+    title = explanation.title
+    try_next = list(explanation.try_next)
+    if arabic:
+        human_reason = arabic_refusal_reason(code, human_reason)
+        title = _ARABIC_REFUSAL_TITLES.get(
+            str(code or NO_EVIDENCE), "لم أستطع إكمال ذلك الآن")
+        # The generic Arabic next moves live in the UI; the server does not
+        # machine-translate the English list.
+        try_next = []
     pill: dict[str, Any] = {
         "kind": REFUSAL_KIND,
         "code": str(code or NO_EVIDENCE),
-        "reason": clean_text(reason) or "No admissible evidence for this question.",
+        "title": title,
+        "reason": clean_text(human_reason, MAX_REASON_CHARS),
+        "try_next": try_next,
+        "detail": detail,
         "as_of": as_of or as_iso(utc_now()),
     }
     version = pack_version(school_id)
@@ -297,6 +337,8 @@ def evidence_for_run(run: Mapping[str, Any],
             NO_EVIDENCE,
             "The run completed without a citable evidence row.",
             school_id, as_of,
+            intent=str(run.get("intent") or ""),
+            arabic=has_arabic(run.get("goal")),
         )]
 
     if status == "NEEDS_INPUT":
@@ -316,9 +358,11 @@ def evidence_for_run(run: Mapping[str, Any],
     if status == "REFUSED":
         code = str(run.get("refusal_code") or NO_EVIDENCE)
         reason = str(run.get("refusal_reason") or "No admissible evidence.")
-        if has_arabic(run.get("goal")):
-            reason = arabic_refusal_reason(code, reason)
-        return [refusal_pill(code, reason, school_id, as_of)]
+        return [refusal_pill(
+            code, reason, school_id, as_of,
+            intent=str(run.get("intent") or ""),
+            arabic=has_arabic(run.get("goal")),
+        )]
 
     if status == "CANCELLED":
         outcome = run.get("outcome") or {}
@@ -349,7 +393,11 @@ def evidence_for_run(run: Mapping[str, Any],
     code = str(run.get("refusal_code") or status or "RUN_FAILED")
     reason = str(run.get("refusal_reason") or
                  "The run stopped before producing an answer.")
-    return [refusal_pill(code, reason, school_id, as_of)]
+    return [refusal_pill(
+        code, reason, school_id, as_of,
+        intent=str(run.get("intent") or ""),
+        arabic=has_arabic(run.get("goal")),
+    )]
 
 
 __all__ = [

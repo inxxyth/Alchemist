@@ -941,6 +941,15 @@ CREATE INDEX IF NOT EXISTS idx_chat_threads_school
 CREATE INDEX IF NOT EXISTS idx_chat_threads_actor
     ON chat_threads (school_id, created_by, updated_at DESC);
 
+-- A proactive item opens exactly one conversation per person.  The event id
+-- is workspace provenance, not a school record: it lets reopening a caught
+-- card return the same transcript instead of spawning duplicates.
+ALTER TABLE chat_threads
+    ADD COLUMN IF NOT EXISTS source_event_id BIGINT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_threads_source_event
+    ON chat_threads (school_id, created_by, source_event_id)
+    WHERE source_event_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS chat_messages (
     message_id      VARCHAR(24) PRIMARY KEY,
     thread_id       VARCHAR(24) NOT NULL

@@ -44,3 +44,5 @@ my-video/
 !evidence/g7/*.log
 headers_root.txt
 .scratch/
+.neon
+node_modules/

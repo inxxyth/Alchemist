@@ -28,7 +28,7 @@ submission part is missing), **HUMAN-ONLY** (cannot be done from the codebase),
 | R-PROTO-2 | Meaningful decision | PASS | Model chooses each tool after each observation; plan version and revision reason are persisted |
 | R-PROTO-3 | Uses tools and acts | PASS | `data-01` / `long-01` evaluation jobs call governed reads and render a file |
 | R-PROTO-4 | Observable result | PASS | Browser outcome, evidence ids and DOCX/PDF/XLSX/PPTX artifacts in the artifact registry |
-| R-PROTO-5 | Testing, limits, oversight | PASS | 300 targeted Python tests, 93 attendance/security, 35 offline/security, 283 web, 7/7 browser checks (home, artifact viewer, quiet UI); refusal and approval paths |
+| R-PROTO-5 | Testing, limits, oversight | PASS | 309 targeted Python tests, 93 attendance/security, 35 offline/security, 293 web, 7/7 browser checks (home, artifact viewer, quiet UI); refusal and approval paths |
 | R-ACCESS-1 | Judges can get access without installing | PASS | `https://alan-by-alchemist.onrender.com/app/plugin` is live; `/health` healthy, `/app/plugin`, `/api/v1/me` and a governed read return 200 with the judge key; synthetic data seeded |
 | R-ACCESS-2 | Access alive until end of Championship | PARTIAL | Live on Render; the free Postgres expires after 30 days, so keeping it alive to 6 May 2027 needs a paid database or a move to Neon |
 | R-ACCESS-3 | Simulated data and limits disclosed | PASS | `scripts/seed_alan_demo.py`, `clinic-seed`, `grading-seed`; [LIMITATIONS_AND_DISCLOSURES.md](LIMITATIONS_AND_DISCLOSURES.md); UI says synthetic |
@@ -36,7 +36,7 @@ submission part is missing), **HUMAN-ONLY** (cannot be done from the codebase),
 | R-TYPE | Option A/B/C satisfied | PASS | Option B: web trigger, live plan/steps, outcome, execution logs in `agent_runs`/`agent_steps`, docs |
 | R-SAFE-1 | Data accessed and protected | PASS | `docs/security.md`; tenant scope; PII scrub; retention; UAE residency is the production target, and the public synthetic demo declares `eu-central` in `synthetic-demo` mode |
 | R-SAFE-2 | Approval; correct, stop, escalate | PARTIAL | Approve/reject APIs; goal pause/resume/cancel; stop; escalation and `NO_CONSENT`; **no approval-payload edit surface yet** |
-| R-SAFE-3 | Uncertainty, failure, out-of-scope | PASS | `NO_EVIDENCE`, `NEEDS_INPUT`, typed refusals, one grounding repair; `test_alan_adversarial.py`, `test_security.py` |
+| R-SAFE-3 | Uncertainty, failure, out-of-scope | PASS | `NO_EVIDENCE`, `NEEDS_INPUT`, typed refusals rendered as plain-English explanations with what is missing and what to try next (the machine code stays in the trace); one grounding repair; `test_alan_adversarial.py`, `test_security.py` |
 | R-EVID-1 | Tests with failures, fixes, retests | PASS | [TEST_REPORT.md](TEST_REPORT.md): 300 + 93 + 35 + 283 + 7/7; 30-job eval with failure→fix→retest table |
 | R-EVID-2 | Time/cost/human-input measured | PARTIAL | 2,467 s / 30 jobs = 82.2 s average wall-clock; recorded evaluation inference $0 on the free tier; hosted brief measured **$0.028** on qwen4; human-input rate and hosting cost still open |
 | R-HYG-1 | No secrets or personal data | PASS | `.env` is gitignored; `env.example` contains names/placeholders only; repo scan found no real emails, non-synthetic phones or key shapes |

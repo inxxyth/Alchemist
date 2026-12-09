@@ -204,6 +204,27 @@ def emit_event(*, school_id: str, source: str, event_type: str,
     return _event_row(dict(row)) if row else None
 
 
+def get_event(school_id: str, event_id: int) -> Optional[dict[str, Any]]:
+    """One tenant-scoped event row, or ``None``.
+
+    This is an internal read for the plain-English briefing.  The HTTP feed
+    uses :func:`alan.goals.list_pulse`, which never returns the payload.
+    """
+    ensure_schema()
+    conn = _connect()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                "SELECT * FROM agent_events "
+                "WHERE school_id = %s AND event_id = %s",
+                (str(school_id)[:64], int(event_id)),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    return _event_row(dict(row)) if row else None
+
+
 def claim_next_event(worker_id: str, school_id: Optional[str] = None,
                      lease_seconds: int = DEFAULT_EVENT_LEASE_S,
                      respect_quiet_hours: bool = True
@@ -431,6 +452,7 @@ __all__ = [
     "claim_next_event",
     "emit_event",
     "event_goal_text",
+    "get_event",
     "mark_event",
     "recover_expired_events",
 ]

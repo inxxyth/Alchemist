@@ -102,7 +102,7 @@ describe("bilingual clause captions", () => {
 });
 
 describe("localized evidence and helper copy", () => {
-  it("localizes pill labels but keeps the evidence kind and code", () => {
+  it("localizes pill labels without exposing the refusal code", () => {
     expect(pillLabel({ kind: "policy", clause_number: "4" }, "en")).toBe(
       "Clause 4",
     );
@@ -113,8 +113,11 @@ describe("localized evidence and helper copy", () => {
       ARABIC,
     );
     const refusal = pillLabel({ kind: "refusal", code: "NO_EVIDENCE" }, "ar");
-    expect(refusal).toContain("NO_EVIDENCE");
     expect(refusal).toMatch(ARABIC);
+    expect(refusal).not.toContain("NO_EVIDENCE");
+    expect(
+      pillLabel({ kind: "refusal", code: "NO_EVIDENCE" }, "en"),
+    ).toBe("Couldn't confirm");
   });
 
   it("localizes artifact counts and template names without changing the data", () => {

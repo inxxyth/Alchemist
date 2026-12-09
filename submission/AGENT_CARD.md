@@ -22,6 +22,10 @@ and grading over the last month; prepare a written leadership brief.*
   `POST /api/v1/chat/threads/{thread_id}/messages` with `mode=chat|cowork`.
 - A durable goal can also be created from a committed-change event (Pulse) when
   the optional event worker is on.
+- On the home, the **Things I've caught on to** rail shows those events in plain
+  English. Opening one calls
+  `POST /api/v1/agent/pulse/{event_id}/thread` and starts a normal read/propose
+  conversation; it never stages an approval or sends anything.
 - No schedule or CLI is required for the judge path.
 
 ## 3. Workflow

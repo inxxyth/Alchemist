@@ -138,6 +138,12 @@ export interface AgentPulseEvent {
   event_id: number;
   source: string;
   event_type: string;
+  // Derived by `alan.plain_language` so the card and the caught conversation
+  // use the same sentence. Older rows can omit them; the UI has fallbacks.
+  headline?: string;
+  detail?: string;
+  domain?: string;
+  tone?: string;
   occurred_at?: string | null;
   status: string;
   attempts: number;

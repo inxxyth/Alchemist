@@ -47,6 +47,7 @@ import { useHostBridge } from "../plugin/HostBridge";
 import { HostIntegrationCard } from "../plugin/HostIntegrationCard";
 import { ActivityThreadline } from "./ActivityThreadline";
 import { AgentComposer } from "./AgentComposer";
+import { CaughtRail } from "./CaughtRail";
 import { GoalRail } from "./GoalRail";
 import { OutcomeView } from "./OutcomeView";
 import { PulseDrawer } from "./PulseDrawer";
@@ -73,6 +74,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
   const [home, setHome] = useState<AgentHome | null>(null);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [threadTitle, setThreadTitle] = useState<string | null>(null);
   const [goal, setGoal] = useState<AgentGoal | null>(null);
   const [goalState, goalDispatch] = useReducer(
     goalEventReducer,
@@ -205,7 +207,11 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
   );
 
   const openThread = useCallback(
-    async (threadId: string, selectedGoal: AgentGoal | null = null) => {
+    async (
+      threadId: string,
+      selectedGoal: AgentGoal | null = null,
+      title: string | null = null,
+    ) => {
       streamAbort.current?.abort();
       goalAbort.current?.abort();
       goalDispatch({ type: "reset" });
@@ -214,6 +220,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
       setError(null);
       setDrawer(null);
       setActiveThreadId(threadId);
+      setThreadTitle(title);
       setGoal(selectedGoal);
       dispatch({ type: "reset", messages: [], run: null });
       try {
@@ -245,6 +252,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
     streamAbort.current?.abort();
     goalAbort.current?.abort();
     setActiveThreadId(null);
+    setThreadTitle(null);
     setGoal(null);
     goalDispatch({ type: "reset" });
     setLatestRun(null);
@@ -436,8 +444,9 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
       </header>
 
       {!activeThreadId ? (
-        <main className="alan-agent-home" aria-label={t("agentHomeAria")}>
-          <p className="alan-agent-home-eyebrow">Alan · School operations</p>
+        <div className="alan-agent-home-layout">
+          <main className="alan-agent-home" aria-label={t("agentHomeAria")}>
+            <p className="alan-agent-home-eyebrow">Alan · School operations</p>
           <div className="alan-agent-greeting">
             <span className="alan-agent-mark alan-agent-mark-large" aria-hidden="true">⚗</span>
             <h1>{greeting}</h1>
@@ -484,7 +493,15 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
             </ul>
           ) : null}
           <p className="alan-agent-handoff">{t("agentHandoff")}</p>
-        </main>
+          </main>
+          <CaughtRail
+            onOpenThread={(threadId, title) =>
+              void openThread(threadId, null, title)
+            }
+            onOpenPulse={() => setDrawer("pulse")}
+            onChanged={() => void loadHome()}
+          />
+        </div>
       ) : (
         <div className="alan-agent-workspace">
           <GoalRail
@@ -497,9 +514,13 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
             <header className="alan-agent-thread-head">
               <div>
                 <p className="alan-agent-eyebrow">
-                  {liveGoal ? goalStatusLabel(liveGoal.status) : t("agentActivity")}
+                  {liveGoal
+                    ? goalStatusLabel(liveGoal.status)
+                    : threadTitle
+                      ? t("caughtLive")
+                      : t("agentActivity")}
                 </p>
-                <h1>{titleFromGoal(goal)}</h1>
+                <h1>{threadTitle ?? (goal ? titleFromGoal(goal) : "Alan")}</h1>
                 {goal?.waiting_reason ? (
                   <p className="alan-agent-waiting" role="status">
                     {goal.waiting_reason}

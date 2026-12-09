@@ -222,3 +222,208 @@ def test_worker_status_reports_configuration_not_liveness(monkeypatch):
     assert status["configured"] is True
     assert status["status"] == "CONFIGURED"
     assert status["event_worker"]["status"] == "NOT_STARTED"
+
+
+def _caught_event(school: str, *, triage: str = "urgent") -> dict:
+    from alan import events as event_service
+
+    return event_service.emit_event(
+        school_id=school,
+        source="clinic",
+        event_type="clinic.episode.opened",
+        external_id="clinic:test-episode",
+        payload={
+            "episode_id": 1,
+            "triage_level": triage,
+            "arrival_source": "teacher_referral",
+            "status": "OPEN",
+        },
+    )
+
+
+def test_pulse_cards_are_plain_english_and_do_not_expose_payloads(tenants):
+    school, _other = tenants
+    event = _caught_event(school)
+    client = _client()
+    pulse = client.get("/api/v1/agent/pulse", headers=_headers())
+    assert pulse.status_code == 200, pulse.text
+    card = next(
+        row for row in pulse.json()["events"]
+        if row["event_id"] == event["event_id"])
+    assert card["headline"] == "A student is in the clinic"
+    assert "urgent" in card["detail"]
+    assert card["domain"] == "clinic"
+    assert card["tone"] == "attention"
+    assert "payload" not in card
+    assert "clinic.episode" not in card["headline"]
+
+
+def test_caught_thread_is_idempotent_plain_english_and_tenant_scoped(
+        tenants, monkeypatch):
+    # Opening a card is deterministic string assembly: it must work with the
+    # model switched off, before any inference provider is configured.
+    monkeypatch.setenv("MSOE_LLM_EXTERNAL", "off")
+    school, _other = tenants
+    event = _caught_event(school)
+    client = _client()
+
+    first = client.post(
+        f"/api/v1/agent/pulse/{event['event_id']}/thread",
+        headers=_headers())
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["created"] is True
+    assert body["thread"]["title"] == "Things I've caught on to"
+    assert len(body["messages"]) == 1
+    opening = body["messages"][0]
+    assert opening["role"] == "assistant"
+    assert "A student is in the clinic" in opening["content"]
+    assert "I haven't sent anything" in opening["content"]
+    assert "clinic.episode" not in opening["content"]
+    assert "payload" not in opening["content"]
+    assert "{" not in opening["content"]
+
+    again = client.post(
+        f"/api/v1/agent/pulse/{event['event_id']}/thread",
+        headers=_headers())
+    assert again.status_code == 200, again.text
+    assert again.json()["created"] is False
+    assert (again.json()["thread"]["thread_id"]
+            == body["thread"]["thread_id"])
+    assert len(again.json()["messages"]) == 1
+
+    # The event id is global; another tenant must see a 404, not the thread.
+    other = client.post(
+        f"/api/v1/agent/pulse/{event['event_id']}/thread",
+        headers=_headers(OTHER_KEY))
+    assert other.status_code == 404
+    assert "not found" in other.json()["detail"].lower()
+
+
+def test_caught_thread_requires_chat_permission(tenants):
+    school, _other = tenants
+    event = _caught_event(school)
+    response = _client().post(
+        f"/api/v1/agent/pulse/{event['event_id']}/thread")
+    assert response.status_code == 401
+
+
+def test_message_context_reaches_the_run_not_the_transcript(
+        tenants, monkeypatch):
+    monkeypatch.setenv("MSOE_LLM_EXTERNAL", "off")
+    school, _other = tenants
+    client = _client()
+    created = client.post("/api/v1/chat/threads",
+                          headers=_headers(),
+                          json={"title": "Caught follow-up"})
+    thread_id = created.json()["thread"]["thread_id"]
+    posted = client.post(
+        f"/api/v1/chat/threads/{thread_id}/messages",
+        headers=_headers(),
+        json={
+            "content": "What should I do next?",
+            "context": "A student is in the clinic and the visit is open.",
+        },
+    )
+    assert posted.status_code == 202, posted.text
+    run_id = posted.json()["run"]["run_id"]
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT goal FROM agent_runs WHERE run_id=%s",
+                        (run_id,))
+            goal = cur.fetchone()[0]
+    finally:
+        conn.close()
+    assert "A student is in the clinic" in goal
+    assert "What should I do next?" in goal
+    transcript = client.get(f"/api/v1/chat/threads/{thread_id}",
+                            headers=_headers()).json()["messages"]
+    assert transcript[0]["content"] == "What should I do next?"
+    assert "A student is in the clinic" not in transcript[0]["content"]
+
+
+def test_plain_language_keeps_event_codes_and_action_codes_out():
+    from alan import plain_language
+
+    rejected = plain_language.describe(
+        "approvals", "approval.decided",
+        {"decision": "REJECTED", "action": "SEND_PARENT_NOTIFICATION"})
+    assert rejected["headline"] == "You turned down an approval"
+    assert "Nothing was sent" in rejected["detail"]
+    assert "SEND_PARENT" not in rejected["detail"]
+    assert "approval.decided" not in rejected["headline"]
+
+    routine = plain_language.describe(
+        "clinic", "clinic.episode.opened",
+        {"triage_level": "routine", "arrival_source": "walk_in"})
+    assert "urgent" in routine["detail"]
+    assert "routine" not in routine["detail"]
+
+    unknown = plain_language.describe("x", "x.changed")
+    assert unknown["headline"] == "Something changed at school"
+    assert unknown["detail"] == "I saved it here so it does not get lost."
+
+
+def test_caught_context_routes_a_visit_follow_up_to_the_clinic_summary():
+    from alan.concierge import route
+    from alan.router import _EVENT_FOLLOW_UP_RE
+
+    context = (
+        "This is a follow-up to a proactive item about a clinic visit: "
+        "A student is in the clinic. The visit is still open."
+    )
+    follow_up = "Summarise the visit"
+    assert _EVENT_FOLLOW_UP_RE.search(follow_up)
+    routed = route(f"{context}\n\n{follow_up}")
+    assert routed.intent == "clinic_visits"
+    assert routed.refusal_code is None
+
+    # A clearly unrelated question must not inherit the event domain.
+    unrelated = "who won the world cup"
+    assert not _EVENT_FOLLOW_UP_RE.search(unrelated)
+    assert route(unrelated).intent == "unknown"
+
+
+def test_unrelated_caught_follow_up_refuses_in_plain_english(
+        tenants, monkeypatch):
+    monkeypatch.setenv("MSOE_LLM_EXTERNAL", "off")
+    school, _other = tenants
+    client = _client()
+    created = client.post("/api/v1/chat/threads", headers=_headers(),
+                          json={"title": "Caught unrelated follow-up"})
+    thread_id = created.json()["thread"]["thread_id"]
+    posted = client.post(
+        f"/api/v1/chat/threads/{thread_id}/messages",
+        headers=_headers(),
+        json={
+            "content": "who won the world cup",
+            "context": (
+                "This is a follow-up to a proactive item about a clinic "
+                "visit: A student is in the clinic. The visit is still open."
+            ),
+        },
+    )
+    assert posted.status_code == 202, posted.text
+    deadline = time.time() + 10
+    body: dict = {}
+    while time.time() < deadline:
+        body = client.get(f"/api/v1/chat/threads/{thread_id}",
+                          headers=_headers()).json()
+        status = (body.get("run") or {}).get("status")
+        if status in {"REFUSED", "FAILED", "CANCELLED", "SUCCEEDED"}:
+            break
+        time.sleep(0.1)
+    assert (body.get("run") or {}).get("status") == "REFUSED", body
+    answers = [m for m in body.get("messages") or []
+               if m.get("role") == "assistant"]
+    answer = answers[-1]
+    assert "I couldn't confirm that from the school data" in answer["content"]
+    assert "What you can try:" in answer["content"]
+    assert "world cup" not in answer["content"]
+    refusal = [p for p in answer.get("evidence") or []
+               if p.get("kind") == "refusal"][0]
+    assert refusal["title"] == "I couldn't confirm that from the school data"
+    assert refusal["try_next"]
+    assert "NO_EVIDENCE" not in refusal["title"]
+    assert "NO_EVIDENCE" not in refusal["reason"]

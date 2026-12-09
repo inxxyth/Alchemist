@@ -15,6 +15,7 @@ import type { MessageKey } from "../../lib/branding";
 import { speak } from "../../lib/voice";
 import { useLocale } from "../LocaleProvider";
 import { AnswerBlocks } from "./AnswerBlocks";
+import { RefusalNotice } from "./RefusalNotice";
 
 function speakerKey(role: string): MessageKey {
   if (role === "user") return "speakerYou";
@@ -88,10 +89,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       </header>
 
       {refusal ? (
-        <div className="alan-refusal" data-testid="alan-refusal" role="note">
-          <strong>{refusal.code ?? "NO_EVIDENCE"}</strong>
-          <span dir="auto">{refusal.reason ?? t("refusalNoEvidence")}</span>
-        </div>
+        <RefusalNotice pill={refusal} content={message.content} />
       ) : cancelled ? (
         <p className="alan-cancelled" data-testid="alan-cancelled" dir="auto">
           {cancelled.reason ?? t("cancelledByYou")}

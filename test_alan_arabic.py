@@ -435,7 +435,8 @@ def test_arabic_ungrounded_question_is_a_localized_typed_refusal(school) -> None
     assert concierge.has_arabic(refusal[0]["reason"])
     assert refusal[0]["policy_pack_version"].startswith("sha256:")
     assert _blocks(answer, "metric") == []
-    assert answer["content"].startswith("لا أستطيع الإجابة من بيانات المدرسة:")
+    assert answer["content"].startswith("لم أستطع إكمال ذلك الآن.")
+    assert "جرّب" in answer["content"]
     assert concierge.has_arabic(answer["content"])
 
     assert _count("approval_actions", school) == 0

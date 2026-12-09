@@ -393,6 +393,32 @@ const en = {
     "Alan reads, investigates, prepares and proposes. Nothing is sent and no school record changes without a named human approval.",
   agentStop: "Stop",
   agentRedirect: "Redirect",
+  caughtTitle: "Things I've caught on to",
+  caughtLive: "Proactive · live",
+  caughtLede:
+    "I watch attendance, the clinic and grading. When something needs you, it lands here.",
+  caughtOnLookout: "Alan's on the lookout",
+  caughtNothing:
+    "Nothing needs you right now. I'll tap you here when something does.",
+  caughtWatching:
+    "Absence patterns, clinic visits and grading that needs a human.",
+  caughtAsk: "Ask me about this…",
+  caughtAskIt: "Ask me about it",
+  caughtOpenFull: "Open full chat",
+  caughtBack: "Back to caught items",
+  caughtSeeAll: "See all activity",
+  caughtAgain: "Check again",
+  caughtJustNow: "Just caught",
+  caughtRecently: "Caught recently",
+  caughtOpening: "Opening…",
+  caughtDismiss: "Dismiss",
+  caughtUnread: "New",
+  caughtDisclaimer:
+    "Alan shows the evidence and proposes. Nothing is sent without your approval.",
+  caughtLoading: "Looking at what changed…",
+  caughtError: "I lost the thread for a moment. The school data is still safe.",
+  caughtRetry: "Try again",
+  caughtThinking: "Alan is looking into it…",
 
   // Chat and evidence.
   askAlan: "Ask Alan",
@@ -461,10 +487,16 @@ const en = {
   pillAttendance: "Attendance",
   pillAttendanceDays: "{count} effective days",
   pillGraph: "Graph path",
-  pillRefusal: "Refusal · {code}",
+  pillRefusal: "Couldn't confirm",
   pillStopped: "Stopped",
   pillDefault: "Evidence",
   rejectionDefault: "No admissible evidence for this question.",
+  refusalTitle: "I couldn't answer that yet",
+  refusalFallback:
+    "I didn't find a school record I could point to for this question, so I stopped rather than guess.",
+  refusalTry: "What you can try",
+  refusalTryOne: "Add the grade, date range or student",
+  refusalTryTwo: "Ask about attendance, clinic, grading or policy",
 
   // Bilingual clause captions. A missing Arabic title is never translated.
   clauseArabicTitle: "Arabic title",
@@ -1043,6 +1075,32 @@ const ar: Record<MessageKey, string> = {
     "يقرأ آلان ويحقق ويجهّز ويقترح. لا يُرسل شيء ولا يتغير سجل مدرسي دون اعتماد بشري باسمه.",
   agentStop: "إيقاف",
   agentRedirect: "إعادة التوجيه",
+  caughtTitle: "أشياء لاحظتها",
+  caughtLive: "استباقي · مباشر",
+  caughtLede:
+    "أراقب الحضور والعيادة والتصحيح. عندما يحتاج شيء انتباهك، يظهر هنا.",
+  caughtOnLookout: "آلان يراقب",
+  caughtNothing:
+    "لا شيء يحتاجك الآن. سأنبّهك هنا عندما يحدث شيء.",
+  caughtWatching:
+    "أنماط الغياب، زيارات العيادة، والتصحيح الذي يحتاج إلى إنسان.",
+  caughtAsk: "اسألني عن هذا…",
+  caughtAskIt: "اسألني عنها",
+  caughtOpenFull: "فتح المحادثة كاملة",
+  caughtBack: "رجوع إلى ما لاحظته",
+  caughtSeeAll: "عرض كل النشاط",
+  caughtAgain: "تحقق مرة أخرى",
+  caughtJustNow: "لاحظته للتو",
+  caughtRecently: "لاحظته مؤخراً",
+  caughtOpening: "أفتح…",
+  caughtDismiss: "إغلاق",
+  caughtUnread: "جديد",
+  caughtDisclaimer:
+    "يعرض آلان الأدلة ويقترح. لا يُرسل شيء دون اعتمادك.",
+  caughtLoading: "أتحقق مما تغيّر…",
+  caughtError: "فقدت الخيط لحظة. بيانات المدرسة ما زالت سليمة.",
+  caughtRetry: "حاول مرة أخرى",
+  caughtThinking: "آلان يتحقق من الأمر…",
 
   askAlan: "اسأل آلان",
   composerPlaceholder:
@@ -1110,10 +1168,16 @@ const ar: Record<MessageKey, string> = {
   pillAttendance: "الحضور",
   pillAttendanceDays: "{count} من الأيام الفعلية",
   pillGraph: "مسار الأدلة",
-  pillRefusal: "رفض · {code}",
+  pillRefusal: "لم أستطع التأكد",
   pillStopped: "متوقف",
   pillDefault: "دليل",
   rejectionDefault: "لا توجد أدلة مقبولة لهذا السؤال.",
+  refusalTitle: "لم أستطع الإجابة على ذلك بعد",
+  refusalFallback:
+    "لم أجد سجلاً مدرسياً يمكنني الاستناد إليه لهذا السؤال، لذلك توقفت بدلاً من التخمين.",
+  refusalTry: "ما يمكنك تجربته",
+  refusalTryOne: "أضف الصف أو الفترة أو اسم الطالب",
+  refusalTryTwo: "اسأل عن الحضور أو العيادة أو التصحيح أو السياسة",
 
   clauseArabicTitle: "العنوان العربي",
   clauseArabicMissing: "العنوان العربي غير موجود في الحزمة",

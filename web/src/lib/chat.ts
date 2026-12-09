@@ -13,6 +13,10 @@ export type ChatRole = "user" | "assistant" | "system" | "tool";
 
 export interface EvidencePill {
   kind: string;
+  // Refusal pills carry the human explanation, not just the machine code.
+  title?: string;
+  try_next?: string[];
+  detail?: string;
   source?: string;
   as_of?: string;
   query_hash?: string;
@@ -372,9 +376,8 @@ export function pillLabel(pill: EvidencePill, locale: Locale = "en"): string {
     case "graph":
       return arabic ? translate("ar", "pillGraph") : "Graph path";
     case "refusal":
-      return arabic
-        ? translate("ar", "pillRefusal", { code: pill.code ?? "NO_EVIDENCE" })
-        : `Refusal · ${pill.code ?? "NO_EVIDENCE"}`;
+      // The code is a diagnostic key, never the label a person reads.
+      return translate(locale, "pillRefusal");
     case "cancelled":
       return arabic ? translate("ar", "pillStopped") : "Stopped";
     default:

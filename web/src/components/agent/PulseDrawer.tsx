@@ -66,7 +66,10 @@ export function PulseDrawer({
             <li key={event.event_id}>
               <span className={`alan-pulse-dot alan-pulse-${event.status.toLowerCase()}`} />
               <div>
-                <strong>{event.event_type.replaceAll("_", " ")}</strong>
+                <strong>
+                  {event.headline ?? event.event_type.replaceAll("_", " ")}
+                </strong>
+                {event.detail ? <p>{event.detail}</p> : null}
                 <p className="muted">
                   {event.source} · {event.status}
                   {event.occurred_at ? ` · ${event.occurred_at}` : ""}

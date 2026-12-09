@@ -39,7 +39,9 @@ test("a roster question returns a message with evidence or a typed refusal", asy
   const evidenceButton = page.getByRole("button", { name: "Activity" });
   await expect(evidenceButton).toBeVisible();
   if (await refusal.isVisible()) {
-    await expect(refusal).toContainText("NO_EVIDENCE");
+    await expect(refusal).toContainText("I couldn't confirm");
+    await expect(refusal).not.toContainText("NO_EVIDENCE");
+    await expect(refusal).toContainText("What you can try");
   } else {
     await evidenceButton.click();
     await page.getByRole("tab", { name: "Evidence" }).click();
@@ -56,9 +58,10 @@ test("an unanswerable question is a typed refusal, never a bare paragraph", asyn
   await openChat(page);
   await ask(page, "who won the world cup");
   const answer = page.getByTestId("alan-message").last();
-  await expect(answer.getByTestId("alan-refusal")).toBeVisible({
-    timeout: 30_000,
-  });
+  const refusal = answer.getByTestId("alan-refusal");
+  await expect(refusal).toBeVisible({ timeout: 30_000 });
+  await expect(refusal).not.toContainText("NO_EVIDENCE");
+  await expect(refusal).toContainText("What you can try");
 });
 
 test("the agent surface survives 360 px without horizontal scroll", async ({
