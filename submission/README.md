@@ -8,6 +8,7 @@ current code and recorded runs, not from the pitch deck.
 | [READINESS_REPORT.md](READINESS_REPORT.md) | Requirement matrix, status and ranked gaps |
 | [AGENT_CARD.md](AGENT_CARD.md) | The 13 official Agent Card prompts |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | One architecture diagram + privacy and oversight |
+| [TECHNICAL_DOCUMENTATION.pdf](TECHNICAL_DOCUMENTATION.pdf) | 19-page technical documentation with 10 vector diagrams: context, deployment, request lifecycle, loop, query pipeline, grounding, approval/outbox, events, data model, failure ladder |
 | [TEST_REPORT.md](TEST_REPORT.md) | Commands, sample sizes, failures, fixes and retests |
 | [COST_PER_TASK.md](COST_PER_TASK.md) | Measured vs assumed cost, with gaps marked |
 | [LIMITATIONS_AND_DISCLOSURES.md](LIMITATIONS_AND_DISCLOSURES.md) | Simulated data, known limits, built vs planned |
