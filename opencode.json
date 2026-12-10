@@ -1,6 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "aios-lead",
+  "model": "opencode-go/muse-ember-1.1-free",
   "permissions": [
     { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "edit", "resource": ".env", "effect": "deny" },

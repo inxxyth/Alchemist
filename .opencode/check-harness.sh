@@ -17,6 +17,9 @@ fi
 grep -q '"default_agent": "aios-lead"' opencode.json \
   && ok "default_agent is aios-lead" \
   || fail "default_agent is not aios-lead"
+grep -q '"model": "opencode-go/muse-ember-1.1-free"' opencode.json \
+  && ok "default model is opencode-go/muse-ember-1.1-free" \
+  || fail "default model is not opencode-go/muse-ember-1.1-free"
 
 # 2. Required files exist; retired harness paths stay gone.
 for f in AGENTS.md opencode.json .opencode/agents/aios-lead.md; do

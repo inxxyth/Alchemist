@@ -1969,3 +1969,7 @@ port's origin allowlist).
 - Retired the previous custom harness: opencode/ (canonical agents/commands/templates), .opencode/ alan-* agents and commands, AGENTS.md, opencode.json, Makefile opencode-sync/check/verify targets, and the untracked .claude kfc harness (agents/system-prompts/settings; backed up to /tmp/opencode/harness-backup-pre-aios/). Product code (main.py, agent/, alan/, web/) untouched.
 - New lean OpenCode harness: one orchestrator agent (.opencode/agents/aios-lead.md: architect -> plan -> prioritize/cut -> delegate -> review -> verify), four lean commands (aios-plan/review/verify/handoff), auto-allow edits+tests in opencode.json, slim AGENTS.md carrying the product non-negotiables unchanged. .opencode/ is canonical; no sync step.
 - Verify: make harness-check green; git diff --check clean; product smoke tests unaffected (harness-only change). Docs still referencing the old alan-* roster are historical.
+
+## 2026-12-10 — Default harness model
+
+- opencode.json now sets "model": "opencode-go/muse-ember-1.1-free" so OpenCode opens on Muse Ember 1.1 Free in this repo; harness-check asserts it. Project-scoped (not global ~/.config/opencode).
