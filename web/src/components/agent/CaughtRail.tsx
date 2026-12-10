@@ -26,6 +26,7 @@ import {
   caughtSuggestions,
   detailOf,
   domainOf,
+  groupCaughtEvents,
   headlineOf,
   isVisible,
   markEventsSeen,
@@ -418,7 +419,7 @@ export function CaughtRail({
     );
   }
 
-  const cards = events.slice(0, MAX_CARDS);
+  const cards = groupCaughtEvents(events).slice(0, MAX_CARDS);
 
   return (
     <aside className="alan-caught-rail" aria-label={t("caughtTitle")}>
@@ -529,10 +530,13 @@ export function CaughtRail({
 
       {cards.length > 0 ? (
         <ul className="alan-caught-list">
-          {cards.map((event) => {
+          {cards.map((group) => {
+            const { event, count, events: grouped } = group;
             const status = caughtStatus(event);
             const domain = domainOf(event);
-            const isUnseen = unseenIds.has(event.event_id);
+            const isUnseen = grouped.some((item) =>
+              unseenIds.has(item.event_id),
+            );
             const opening = openingId === event.event_id;
             return (
               <li key={event.event_id}>
@@ -561,6 +565,11 @@ export function CaughtRail({
                       >
                         {opening ? t("caughtOpening") : status.label}
                       </span>
+                      {count > 1 ? (
+                        <span className="alan-caught-chip is-neutral">
+                          +{count - 1}
+                        </span>
+                      ) : null}
                     </span>
                     {isUnseen ? (
                       <span

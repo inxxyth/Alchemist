@@ -317,3 +317,36 @@ export function unseenEvents<T extends Pick<AgentPulseEvent, "event_id">>(
 ): T[] {
   return events.filter((event) => !seen.has(event.event_id));
 }
+
+export interface CaughtGroup<T> {
+  event: T;
+  count: number;
+  events: T[];
+}
+
+/**
+ * Collapse a newest-first list into one card per event type.
+ *
+ * A real school produces several of the same event at once (ten submissions
+ * arriving for grading). Showing ten identical cards would push every other
+ * domain off the rail, so the newest event represents the type and the card
+ * carries the count.
+ */
+export function groupCaughtEvents<
+  T extends Pick<AgentPulseEvent, "event_id" | "event_type" | "headline">,
+>(events: T[]): CaughtGroup<T>[] {
+  const order: string[] = [];
+  const groups = new Map<string, CaughtGroup<T>>();
+  for (const event of events) {
+    const key = String(event.event_type ?? "").trim() || headlineOf(event);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.events.push(event);
+      continue;
+    }
+    groups.set(key, { event, count: 1, events: [event] });
+    order.push(key);
+  }
+  return order.map((key) => groups.get(key) as CaughtGroup<T>);
+}

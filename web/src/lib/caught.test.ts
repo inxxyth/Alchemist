@@ -9,6 +9,7 @@ import {
   caughtSuggestions,
   detailOf,
   domainOf,
+  groupCaughtEvents,
   headlineOf,
   isVisible,
   relativeTime,
@@ -131,6 +132,20 @@ describe("caught follow-up context", () => {
     expect(context).toContain("A student is in the clinic");
     expect(context).toContain("urgent");
     expect(context.length).toBeLessThanOrEqual(580);
+  });
+
+  it("keeps one card per event type so no domain is pushed off the rail", () => {
+    const events = [
+      { event_id: 10, event_type: "grading.submission.received", headline: "New work" },
+      { event_id: 9, event_type: "grading.submission.received", headline: "New work" },
+      { event_id: 8, event_type: "clinic.episode.opened", headline: "Clinic visit" },
+      { event_id: 7, event_type: "grading.submission.received", headline: "New work" },
+    ];
+    const groups = groupCaughtEvents(events);
+    expect(groups.map((group) => group.event.event_id)).toEqual([10, 8]);
+    expect(groups[0].count).toBe(3);
+    expect(groups[0].events.map((event) => event.event_id)).toEqual([10, 9, 7]);
+    expect(groups[1].count).toBe(1);
   });
 
   it("counts only events the browser has not seen", () => {
