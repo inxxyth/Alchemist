@@ -1,4 +1,4 @@
-.PHONY: build build-api up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast judge-demo demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-alan e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed alan-seed alan-golden alan-jobs alan-benchmark alan-benchmark-run evidence first-run opencode-sync opencode-check opencode-verify
+.PHONY: build build-api up up-gibbon down bootstrap restore-db writeback-grants bridge probe sync demo demo-fast judge-demo demo-gibbon offline coldstart test test-gibbon test-full test-attendance web e2e e2e-agent e2e-alan e2e-sinker e2e-clinic e2e-grading clinic-seed grading-seed alan-seed alan-golden alan-jobs alan-benchmark alan-benchmark-run evidence first-run harness-check
 
 COMPOSE ?= podman compose
 SCHOOL_ID ?= default
@@ -230,12 +230,7 @@ web:
 first-run: web build up-gibbon restore-db writeback-grants bootstrap bridge probe test-full
 
 # ---------------------------------------------------------------------------
-# OpenCode project setup
+# OpenCode harness (lean: .opencode/ is canonical, no sync step)
 # ---------------------------------------------------------------------------
-opencode-sync:
-	bash opencode/sync-opencode.sh
-
-opencode-check:
-	bash opencode/check-opencode.sh
-
-opencode-verify: opencode-sync opencode-check
+harness-check:
+	bash .opencode/check-harness.sh
