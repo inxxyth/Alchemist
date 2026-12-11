@@ -44,7 +44,8 @@ import psycopg2.extras
 # Configuration — same env contract as sis_adapter
 # ---------------------------------------------------------------------------
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = int(os.environ.get("PG_CONNECT_TIMEOUT", "5"))
 
@@ -150,12 +151,20 @@ CREATE INDEX IF NOT EXISTS idx_roi_events_created ON roi_events (created_at);
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C5): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect_owner():
+    """Owner connection for DDL only (Phase C5): schema bootstrap must not
+    run as the DML-only runtime role."""
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def ensure_roi_schema() -> None:
     """Create the roi_events table if missing. Additive only — never drops."""
-    conn = _connect()
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(DDL)
@@ -168,6 +177,7 @@ def ensure_roi_schema() -> None:
 # Recording
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def record_units(units: dict[str, float],
                  service: str,
                  engagement_id: str = "default",
@@ -221,6 +231,7 @@ def record_units(units: dict[str, float],
 # Reporting
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def fetch_events(engagement_id: str = "default",
                  since: Optional[datetime] = None,
                  service: Optional[str] = None,
@@ -333,6 +344,7 @@ def build_report(events: Iterable[dict[str, Any]],
     }
 
 
+@school_scoped
 def report_for(engagement_id: str = "default",
                since: Optional[datetime] = None,
                service: Optional[str] = None,

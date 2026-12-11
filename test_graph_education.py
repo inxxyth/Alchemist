@@ -28,6 +28,8 @@ import sys
 import urllib.error
 import urllib.request
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from connectors import create, get_connector_class, registered_dialects  # noqa: E402
@@ -379,6 +381,110 @@ def part2() -> None:
     ok("auth scope is the read-only app scope",
        GRAPH_SCOPE == "https://graph.microsoft.com/.default",
        GRAPH_SCOPE)
+
+
+# ===========================================================================
+# Part 2b — list_assignments() read-only method (pytest, fake transport)
+# ===========================================================================
+
+def _assignments_connector(transport, monkeypatch, school_id="assign_school", **config):
+    monkeypatch.setenv("MS_GRAPH_TENANT_ID", "synthetic-tenant")
+    monkeypatch.setenv("MS_GRAPH_CLIENT_ID", "synthetic-client-id")
+    monkeypatch.setenv("MS_GRAPH_CLIENT_SECRET", "synthetic-client-secret")
+    return GraphEducationConnector(
+        school_id=school_id, state_store=MemoryStateStore(),
+        transport=transport, **config)
+
+
+def _script_token(transport: FakeTransport) -> None:
+    transport.script("https://login.microsoftonline.com/",
+                     (200, {}, _json({"access_token": "synthetic-token",
+                                       "expires_in": 3600})))
+
+
+def test_list_assignments_happy_path_and_pagination(monkeypatch) -> None:
+    transport = FakeTransport()
+    _script_token(transport)
+    next_link = (f"{GRAPH_BASE}/education/classes/class-1/assignments"
+                 "?$skiptoken=PAGE2")
+    prefix = f"{GRAPH_BASE}/education/classes/class-1/assignments"
+    transport.script(
+        prefix,
+        (200, {}, _json({
+            "value": [{"id": "assign-1", "displayName": "Synthetic Essay",
+                       "dueDateTime": "2026-12-20T23:59:00Z",
+                       "state": "assigned"}],
+            "@odata.nextLink": next_link,
+        })),
+        (200, {}, _json({
+            "value": [{"id": "assign-2", "title": "Synthetic Quiz",
+                       "status": "published"}],
+        })),
+    )
+    conn = _assignments_connector(transport, monkeypatch)
+    rows = conn.list_assignments("class-1")
+
+    assert [r["id"] for r in rows] == ["assign-1", "assign-2"]
+    assert all(r["school_id"] == "assign_school" for r in rows)
+    assert all(r["class_id"] == "class-1" for r in rows)
+    assert rows[0]["displayName"] == "Synthetic Essay"
+    assert rows[0]["display_name"] == "Synthetic Essay"
+    assert rows[0]["title"] == "Synthetic Essay"
+    assert rows[0]["dueDateTime"] == "2026-12-20T23:59:00Z"
+    assert rows[0]["state"] == "assigned"
+    # title-only row: displayName/title fall back to the title as returned
+    assert rows[1]["title"] == "Synthetic Quiz"
+    assert rows[1]["displayName"] == "Synthetic Quiz"
+    assert rows[1]["status"] == "published"
+    graph_calls = [(m, u) for m, u in transport.calls if u.startswith(GRAPH_BASE)]
+    assert graph_calls and all(m == "GET" for m, _ in graph_calls)
+    assert any("$top=" in u for _, u in graph_calls)
+    assert any("$skiptoken=PAGE2" in u for _, u in graph_calls)
+
+
+def test_list_assignments_401_is_typed_error(monkeypatch) -> None:
+    transport = FakeTransport()
+    _script_token(transport)
+    transport.script(
+        f"{GRAPH_BASE}/education/classes/class-1/assignments",
+        (401, {}, b'{"error": {"code": "InvalidAuthenticationToken"}}'))
+    conn = _assignments_connector(transport, monkeypatch)
+    with pytest.raises(GraphEducationError, match="401"):
+        conn.list_assignments("class-1")
+    assert any(u.startswith(GRAPH_BASE) for _, u in transport.calls)
+
+
+def test_list_assignments_refuses_empty_or_unsafe_class_id_pre_request(monkeypatch) -> None:
+    transport = FakeTransport()
+    conn = _assignments_connector(transport, monkeypatch)
+    for bad in ("", "   ", "a/b", "../escape", "a?top=1", "a b", "a#b", None, 42):
+        with pytest.raises(GraphEducationError):
+            conn.list_assignments(bad)  # type: ignore[arg-type]
+    # Refused before ANY request — not even the token endpoint.
+    assert transport.calls == []
+
+
+def test_list_assignments_is_bounded_and_adds_no_write_verbs(monkeypatch) -> None:
+    transport = FakeTransport()
+    _script_token(transport)
+    transport.script(
+        f"{GRAPH_BASE}/education/classes/class-9/assignments",
+        (200, {}, _json({"value": [
+            {"id": f"assign-{n}", "displayName": f"Synthetic {n}"}
+            for n in range(3)]})))
+    conn = _assignments_connector(transport, monkeypatch)
+    rows = conn.list_assignments("class-9", limit=2)
+    assert [r["id"] for r in rows] == ["assign-0", "assign-1"]
+
+    graph_methods = {m for m, u in transport.calls if u.startswith(GRAPH_BASE)}
+    assert graph_methods == {"GET"}
+    assert all("login.microsoftonline.com" in u
+               for m, u in transport.calls if m == "POST")
+    public = {n for n in dir(GraphEducationConnector) if not n.startswith("_")}
+    assert "list_assignments" in public
+    assert not any(n.startswith(prefix) for n in public
+                   for prefix in ("create", "update", "delete", "post", "put",
+                                  "patch", "send", "write"))
 
 
 # ===========================================================================

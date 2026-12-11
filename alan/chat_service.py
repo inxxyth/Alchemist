@@ -46,7 +46,8 @@ from . import goals as goal_service
 from .concierge import ReadOnlyPlanner, Route, has_arabic, route as route_message
 from .arabic import arabic_refusal_reason
 from .constants import EVENT_CHAT, THREAD_TITLE_MAX
-from .ddl import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -176,7 +177,7 @@ class ThreadNotFound(LookupError):
 # ---------------------------------------------------------------------------
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect()
 
 
 def _rows(sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
@@ -273,6 +274,7 @@ def _run_row(row: dict[str, Any]) -> dict[str, Any]:
 # Threads and messages
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def create_thread(school_id: str, actor: str,
                   title: Optional[str] = None,
                   source_event_id: Optional[int] = None) -> dict[str, Any]:
@@ -291,6 +293,7 @@ def create_thread(school_id: str, actor: str,
     return _thread_row(row or {})
 
 
+@school_scoped
 def get_thread_by_source_event(school_id: str, actor: str,
                                source_event_id: int
                                ) -> Optional[dict[str, Any]]:
@@ -305,6 +308,7 @@ def get_thread_by_source_event(school_id: str, actor: str,
     return _thread_row(row) if row else None
 
 
+@school_scoped
 def list_threads(school_id: str, actor: str,
                  limit: int = 50) -> list[dict[str, Any]]:
     rows = _rows(
@@ -319,6 +323,7 @@ def list_threads(school_id: str, actor: str,
     return [_thread_row(row) for row in rows]
 
 
+@school_scoped
 def get_thread(school_id: str, actor: str,
                thread_id: str) -> Optional[dict[str, Any]]:
     row = _one(
@@ -331,6 +336,7 @@ def get_thread(school_id: str, actor: str,
     return _thread_row(row) if row else None
 
 
+@school_scoped
 def require_thread(school_id: str, actor: str,
                    thread_id: str) -> dict[str, Any]:
     thread = get_thread(school_id, actor, thread_id)
@@ -341,6 +347,7 @@ def require_thread(school_id: str, actor: str,
     return thread
 
 
+@school_scoped
 def list_messages(thread_id: str, school_id: str) -> list[dict[str, Any]]:
     rows = _rows(
         """
@@ -353,6 +360,7 @@ def list_messages(thread_id: str, school_id: str) -> list[dict[str, Any]]:
     return [_message_row(row) for row in rows]
 
 
+@school_scoped
 def append_message(thread_id: str, school_id: str, role: str, content: str,
                    run_id: Optional[str] = None,
                    pills: Optional[list[dict[str, Any]]] = None,
@@ -375,6 +383,7 @@ def append_message(thread_id: str, school_id: str, role: str, content: str,
     return _message_row(row or {})
 
 
+@school_scoped
 def touch_thread(thread_id: str, school_id: str,
                  title: Optional[str] = None) -> None:
     _execute(
@@ -389,6 +398,7 @@ def touch_thread(thread_id: str, school_id: str,
     )
 
 
+@school_scoped
 def attach_message_run(message_id: str, thread_id: str, school_id: str,
                        run_id: str) -> None:
     """Link the user's message to the run it started (trace correlation)."""
@@ -412,6 +422,7 @@ def _title_for(message: str) -> Optional[str]:
 # Runs
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def active_run(thread_id: str, school_id: str) -> Optional[dict[str, Any]]:
     row = _one(
         """
@@ -426,6 +437,7 @@ def active_run(thread_id: str, school_id: str) -> Optional[dict[str, Any]]:
     return dict(row) if row else None
 
 
+@school_scoped
 def latest_run(thread_id: str, school_id: str) -> Optional[dict[str, Any]]:
     row = _one(
         """
@@ -445,6 +457,7 @@ def latest_run(thread_id: str, school_id: str) -> Optional[dict[str, Any]]:
     return run
 
 
+@school_scoped
 def _cancel_stale(thread_id: str, school_id: str) -> None:
     active = active_run(thread_id, school_id)
     if active is None:
@@ -460,6 +473,7 @@ def _cancel_stale(thread_id: str, school_id: str) -> None:
     trace.cancel(active["run_id"], "Orphaned run cancelled before a new message")
 
 
+@school_scoped
 def start_run_for_thread(*, thread_id: str, school_id: str, actor: str,
                          role: str, permissions: frozenset[str], goal: str,
                          routed: Route, services: AgentServices,
@@ -542,6 +556,7 @@ def start_run_for_thread(*, thread_id: str, school_id: str, actor: str,
     return run_id, trace.get_run(run_id) or {}, attached
 
 
+@school_scoped
 def _execute_run(*, run_id: str, thread_id: str, school_id: str, actor: str,
                  role: str, permissions: frozenset[str], goal: str,
                  routed: Route, cancel_event: threading.Event,
@@ -719,6 +734,7 @@ def _answer_text(run: dict[str, Any]) -> str:
         "The run stopped before producing an answer.", arabic)
 
 
+@school_scoped
 def _persist_answer(run: dict[str, Any], thread_id: str,
                     school_id: str) -> None:
     run_id = str(run.get("run_id") or "")
@@ -756,6 +772,7 @@ def _persist_answer(run: dict[str, Any], thread_id: str,
         )
 
 
+@school_scoped
 def cancel_thread(school_id: str, actor: str,
                   thread_id: str) -> dict[str, Any]:
     active = active_run(thread_id, school_id)
@@ -815,6 +832,7 @@ def run_steps(run_id: str) -> list[dict[str, Any]]:
     ]
 
 
+@school_scoped
 def events_snapshot(thread_id: str, school_id: str,
                     after: Optional[str] = None) -> dict[str, Any]:
     """Everything the stream needs, read from persisted rows.

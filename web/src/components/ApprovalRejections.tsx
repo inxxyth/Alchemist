@@ -1,16 +1,17 @@
 // What a human rejected, and why. The approval inbox only lists pending work,
 // so this panel is where a rejection is still visible: the note the reviewer
-// typed, the workflow memory chip that carries it, and — for a user with the
-// approvals permission — a button that stages the action again.
+// typed, the workflow memory chip that carries it, and — for a user with a
+// domain propose/approve scope — a button that stages the action again.
 //
 // Re-staging creates a pending row and nothing else. It never sends, approves
-// or executes; the API refuses the call for anyone without the permission, and
-// the button is hidden from them here.
+// or executes; the API refuses the call for anyone without the scope, and the
+// button is hidden from them here.
 
 import { useState } from "react";
 import { api } from "../api/client";
 import type { RejectedAction } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { canRestage } from "../lib/branding";
 import { formatTimestamp, humanize, truncate } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, ErrorState, Loading, StatusBadge } from "./Ui";
@@ -42,7 +43,10 @@ export function ApprovalRejections({
   onChanged?: () => void;
 }) {
   const { user } = useAuth();
-  const canRestage = Boolean(user?.permissions.includes("approvals"));
+  // Re-staging is a propose action, never an approve: anyone with a domain
+  // propose/approve key can stage a fresh pending row; the backend decides
+  // whether the domain matches the rejected action.
+  const canRestageAction = canRestage(user);
   const [nonce, setNonce] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -114,7 +118,7 @@ export function ApprovalRejections({
                 <span className="muted">
                   Already re-staged as {action.rejection.restaged_as.join(", ")}
                 </span>
-              ) : canRestage ? (
+              ) : canRestageAction ? (
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -132,7 +136,7 @@ export function ApprovalRejections({
                 </button>
               ) : (
                 <span className="muted">
-                  Re-staging needs the approvals permission.
+                  Re-staging needs a domain propose or approve key.
                 </span>
               )}
             </div>

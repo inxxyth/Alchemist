@@ -25,7 +25,8 @@ try:
 except Exception:  # pragma: no cover
     psycopg2 = None
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 3
 
@@ -327,13 +328,18 @@ def _fallback_evaluation(student_response: str,
 def evaluate_against_rubric(student_response: str,
                             normalized_rubric: dict[str, Any],
                             *, language: str = "en",
-                            allow_model: bool = True) -> dict[str, Any]:
+                            allow_model: bool = True,
+                            school_id: Optional[str] = None) -> dict[str, Any]:
     """Evaluate one response against a normalized rubric.
 
     Returns per-criterion marks, a four-dimension cognitive breakdown, total
     score and a mandatory human-review flag. Deterministic when external
     inference is disabled or when the caller's grading budget is exhausted
     (``allow_model=False``).
+
+    ``school_id`` is the authenticated tenant, used only to make the LLM
+    client's egress scrub roster-aware. It is optional: when absent the choke
+    falls back to hard-identifier scrubbing.
     """
     rubric = normalized_rubric if isinstance(normalized_rubric, dict) else {}
     if not rubric.get("criteria"):
@@ -375,6 +381,7 @@ def evaluate_against_rubric(student_response: str,
         required_keys=("criteria_results", "total_score", "max_score", "confidence"),
         fallback_fn=lambda: fallback,
         task_tier=TASK_FAST_JSON,
+        **({"school_id": school_id} if school_id else {}),
     )
     if raw is fallback or not isinstance(raw.get("criteria_results"), list):
         result = fallback
@@ -476,13 +483,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS assessment_rubrics_school_code_uidx ON assessm
 _rubric_schema_ready = False
 
 
+def _connect():
+    """Query connection (Phase C5): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not available")
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect_owner():
+    """Owner connection for DDL only (Phase C5): the runtime role holds
+    DML grants only, so schema bootstrap must stay on the migrator."""
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not available")
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
+
+
 def ensure_rubric_schema(force: bool = False) -> None:
     global _rubric_schema_ready
     if _rubric_schema_ready and not force:
         return
-    if psycopg2 is None:
-        raise RuntimeError("psycopg2 is not available")
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(_RUBRIC_DDL)
@@ -492,6 +513,7 @@ def ensure_rubric_schema(force: bool = False) -> None:
     _rubric_schema_ready = True
 
 
+@school_scoped
 def store_rubric(school_id: str, rubric_code: str, curriculum_track: str,
                  subject: str, grade_level: int,
                  raw_scheme: dict[str, Any],
@@ -500,7 +522,7 @@ def store_rubric(school_id: str, rubric_code: str, curriculum_track: str,
     if max_marks is not None:
         normalized["max_marks"] = float(max_marks)
     ensure_rubric_schema()
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = _connect()
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -539,9 +561,10 @@ def store_rubric(school_id: str, rubric_code: str, curriculum_track: str,
     return row
 
 
+@school_scoped
 def load_rubric(school_id: str, rubric_code: str) -> Optional[dict[str, Any]]:
     ensure_rubric_schema()
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = _connect()
     try:
         with conn.cursor() as cur:
             cur.execute(

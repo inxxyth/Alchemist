@@ -253,8 +253,10 @@ def test_role_map_covers_three_host_families_and_unmapped_is_guest():
         "principal", "host")
     assert auth_gibbon.resolve_host_role("Head Teacher", GIBBON_ROLE_MAP) == (
         "principal", "host")
+    # docs/RBAC-PLAN.md §2/§3: a Head of Department is a teacher plus the
+    # department scope marker, not a plain teacher.
     assert auth_gibbon.resolve_host_role("Head of Department",
-                                         ISAMS_ROLE_MAP) == ("teacher", "host")
+                                         ISAMS_ROLE_MAP) == ("dept_head", "host")
     assert auth_gibbon.resolve_host_role("Assistant Principal",
                                          POWERSCHOOL_ROLE_MAP) == (
         "vice_principal", "host")
@@ -264,7 +266,8 @@ def test_role_map_covers_three_host_families_and_unmapped_is_guest():
         "guest", "default")
     assert auth_gibbon.resolve_host_role("Wizard", {}) == ("guest", "default")
     # The live manifest is the merge of the shipped baseline and the YAML.
-    assert main.HOST_CONFIG.role_map["Head of Department"] == "teacher"
+    # docs/RBAC-PLAN.md §2/§3: Head of Department -> dept_head in the live map.
+    assert main.HOST_CONFIG.role_map["Head of Department"] == "dept_head"
     assert main.HOST_CONFIG.role_map["Assistant Principal"] == "vice_principal"
     assert main.HOST_CONFIG.role_map["Head Teacher"] == "principal"
 

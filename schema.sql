@@ -4,6 +4,23 @@
 -- ALTER TABLE ... ADD COLUMN IF NOT EXISTS.  Never DROPs data.
 
 -- ---------------------------------------------------------------------------
+-- schools (Wave O tenant registry — fresh installs)
+-- ---------------------------------------------------------------------------
+-- The always-run boot step in main.py applies the same additive DDL
+-- (_SCHOOLS_DDL / _ensure_schools_schema) to existing databases, so this is
+-- the greenfield copy, never the only migration path.  `sandbox` is the
+-- per-tenant outbound hard-disable flag (docs/PROD-READINESS-PLAN.md §4).
+CREATE TABLE IF NOT EXISTS schools (
+    school_id    VARCHAR(64)  PRIMARY KEY,
+    name         VARCHAR(256) NOT NULL DEFAULT '',
+    timezone     VARCHAR(64)  NOT NULL DEFAULT 'Asia/Dubai',
+    policy_pack  VARCHAR(128),
+    sandbox      BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
 -- students
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS students (
@@ -202,13 +219,23 @@ CREATE TABLE IF NOT EXISTS approval_actions (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     resolved_at     TIMESTAMPTZ,
     resolution      VARCHAR(32),
-    executed_result JSONB
+    executed_result JSONB,
+    release_at      TIMESTAMPTZ,
+    deferred_reason VARCHAR(32),
+    release_claimed_at TIMESTAMPTZ,
+    execution_claimed_at TIMESTAMPTZ
 );
 
 ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS school_id VARCHAR(64) NOT NULL DEFAULT 'default';
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS release_at TIMESTAMPTZ;
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS deferred_reason VARCHAR(32);
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS release_claimed_at TIMESTAMPTZ;
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS execution_claimed_at TIMESTAMPTZ;
 CREATE SEQUENCE IF NOT EXISTS approval_actions_seq START 1;
 CREATE INDEX IF NOT EXISTS idx_approval_actions_status ON approval_actions (status);
 CREATE INDEX IF NOT EXISTS idx_approval_actions_school  ON approval_actions (school_id);
+CREATE INDEX IF NOT EXISTS idx_approval_actions_release
+    ON approval_actions (release_at) WHERE status = 'PENDING_RELEASE';
 
 -- ---------------------------------------------------------------------------
 -- action_outbox  (Phase G4: idempotent approved side effects)
@@ -217,6 +244,7 @@ CREATE TABLE IF NOT EXISTS action_outbox (
     id              BIGSERIAL    PRIMARY KEY,
     idempotency_key TEXT         NOT NULL UNIQUE,
     action_id       VARCHAR(16)  NOT NULL,
+    school_id       VARCHAR(64),
     target          VARCHAR(64)  NOT NULL,
     payload         JSONB        NOT NULL DEFAULT '{}',
     status          VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
@@ -228,6 +256,11 @@ CREATE TABLE IF NOT EXISTS action_outbox (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
+-- RBAC Phase C: tenant column for RLS.  Nullable on purpose: legacy rows
+-- backfill from approval_actions at boot (db_config.backfill_action_outbox_school);
+-- orphan rows stay NULL and are fail-closed under strict RLS.
+ALTER TABLE action_outbox ADD COLUMN IF NOT EXISTS school_id VARCHAR(64);
+CREATE INDEX IF NOT EXISTS idx_action_outbox_school ON action_outbox (school_id);
 CREATE INDEX IF NOT EXISTS idx_action_outbox_status ON action_outbox (status);
 CREATE INDEX IF NOT EXISTS idx_action_outbox_action ON action_outbox (action_id);
 CREATE INDEX IF NOT EXISTS idx_action_outbox_due

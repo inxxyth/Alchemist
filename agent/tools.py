@@ -281,7 +281,8 @@ def _guardrails(target: str, payload: dict[str, Any], **extra: Any) -> dict[str,
 def _stage(ctx: ToolContext, action: str, reason: str,
            payload: dict[str, Any]) -> str:
     payload = {**payload, "school_id": ctx.school_id}
-    return ctx.services.approval_store.stage(action, "WRITE", reason, payload)
+    return ctx.services.approval_store.stage(
+        action, "WRITE", reason, payload, created_by=ctx.actor)
 
 
 def _fail(code: str, reason: str) -> ToolResult:
@@ -1014,6 +1015,9 @@ def portal_sink(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     payload = {k: v for k, v in payload.items() if k in allowed_keys}
     if not payload:
         return _fail("ARGS_INVALID", "No canonical portal fields supplied")
+    # Tenant context for the egress choke and the sinker. This is a control
+    # key (_CONTROL_PAYLOAD_KEYS), never a portal form field.
+    payload["school_id"] = str(ctx.school_id or "")[:64]
 
     html = default_portal_html(target)
     if not html.strip():

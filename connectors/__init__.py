@@ -12,6 +12,8 @@ Registry contract (C.1 / C.6)
 * ``get_connector_class()``  — resolve + import one connector
 * ``create()``               — construct with a school_id / credentials
 * ``load_manifest()``        — per-client YAML config (re-exported)
+* ``INTEGRATION_REGISTRY``   — read-only per-tenant integrations (not SIS
+  dialects; they expose read methods, not ``pull()``/``webhook()``)
 """
 
 from __future__ import annotations
@@ -42,6 +44,9 @@ __all__ = [
     "create",
     "detect_dialect",
     "connector_health",
+    "INTEGRATION_REGISTRY",
+    "integration_dialects",
+    "get_integration_connector_class",
 ]
 
 # dialect -> dotted path of the SourceConnector subclass
@@ -59,6 +64,23 @@ REGISTRY: dict[str, str] = {
     "graph_education": "connectors.graph_education.connector.GraphEducationConnector",
     # Tier 3 universal fallback — "our IT won't do an API"
     "csv_drop": "connectors.csv_drop.connector.CsvDropConnector",
+}
+
+# Read-only, per-tenant integration connectors (Classroom now; mail/Teams read
+# surfaces later).  These are **not** SIS dialects: they do not implement
+# ``pull()``/``webhook()``, their constructor requires an injected per-tenant
+# token provider, and they never write.  Kept out of ``REGISTRY`` so
+# ``connector_health`` and ``detect_dialect`` never construct one without a
+# token provider.  ``class_path`` stays a dotted string, imported lazily.
+INTEGRATION_REGISTRY: dict[str, dict[str, Any]] = {
+    "google_classroom": {
+        "class_path": "connectors.classroom.connector.GoogleClassroomConnector",
+        "dialect": "google_classroom",
+        "capabilities": ("courses.read", "roster.read", "coursework.read"),
+        "mutation_capabilities": (),
+        "read_only": True,
+        "auth": "per_tenant_token_provider",
+    },
 }
 
 
@@ -99,6 +121,29 @@ def create(dialect: str, school_id: str = "default",
     return cls(school_id=school_id,
                credential_env_names=credential_env_names or [],
                **config)
+
+
+def integration_dialects() -> list[str]:
+    """Names of registered read-only integration connectors (no imports)."""
+    return sorted(INTEGRATION_REGISTRY)
+
+
+def get_integration_connector_class(name: str) -> type:
+    """Import + return one read-only integration connector class.
+
+    The caller supplies ``school_id`` and ``token_provider``; this registry
+    never constructs the connector and never touches a credential.
+    """
+    entry = INTEGRATION_REGISTRY.get(name)
+    if entry is None:
+        raise KeyError(
+            f"no read-only integration connector registered as '{name}' "
+            f"(known: {integration_dialects()})"
+        )
+    class_path = str(entry["class_path"])
+    module_name, _, class_name = class_path.rpartition(".")
+    module = import_module(module_name)
+    return getattr(module, class_name)
 
 
 def detect_dialect(payload: dict[str, Any]) -> Optional[str]:

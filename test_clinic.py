@@ -21,6 +21,7 @@ import clinic_service
 import main
 import policy_pack
 from agent import AgentServices, run_agent
+from rbac_test_support import session_headers
 
 PG = {
     "host": os.environ.get("PGHOST", "localhost"),
@@ -115,7 +116,7 @@ def client():
 
 
 def _headers():
-    return {"X-API-Key": KEY}
+    return session_headers("nurse", SCHOOL, person_id="pytest-clinic-nurse")
 
 
 def _open_episode(client, student_id, *, triage="routine", complaint="headache"):

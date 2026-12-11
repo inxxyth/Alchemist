@@ -10,7 +10,8 @@ Endpoints consumed (Microsoft Graph v1.0, read-only):
     /education/users                       (primaryRole: student | teacher)
     /education/classes
     /education/classes/{id}/members
-    /education/classes/{id}/assignments    (optional — NOT stored, see G.4)
+    /education/classes/{id}/assignments    (read via list_assignments();
+                                            never stored/synced by pull(), G.4)
 
 Auth: OAuth2 client-credentials (app-only) against
 ``https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`` with scope
@@ -65,6 +66,11 @@ DEFAULT_PAGE_SIZE = 100
 DEFAULT_TIMEOUT_S = 15.0
 DEFAULT_RETRIES = 3
 
+#: Bounds for the assignments read (plan §2, Phase I1).  Assignments are
+#: returned to the caller only; there is deliberately no storage/sync (G.4).
+DEFAULT_ASSIGNMENTS_LIMIT = 100
+MAX_ASSIGNMENTS = 1000
+
 # (path, key) pairs walked by pull(); assignments intentionally absent (G.4).
 RESOURCES = (
     ("education/schools", "schools"),
@@ -89,6 +95,33 @@ def _urllib_transport(method: str, url: str, headers: dict[str, str],
 
 class GraphEducationError(RuntimeError):
     """Graph transport failed after retries, or the envelope broke the contract."""
+
+
+def _validate_class_id(class_id: Any) -> str:
+    """Return a path-safe class id, or refuse it *before* any request.
+
+    The id is interpolated into one URL path segment, so anything that could
+    change the path (separators, query/fragment markers, traversal, encoded
+    separators, whitespace/control characters) is refused outright rather than
+    encoded and sent.
+    """
+    if not isinstance(class_id, str):
+        raise GraphEducationError("class_id must be a non-empty string")
+    clean = class_id.strip()
+    if not clean:
+        raise GraphEducationError("class_id must not be empty")
+    if clean in {".", ".."} or ".." in clean:
+        raise GraphEducationError(f"class_id is unsafe: {clean[:40]!r}")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace()
+           or ch in "/\\?#%" for ch in clean):
+        raise GraphEducationError(f"class_id is unsafe: {clean[:40]!r}")
+    return clean
+
+
+def _positive_capped_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise GraphEducationError(f"{name} must be a positive integer")
+    return min(value, MAX_ASSIGNMENTS)
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +280,8 @@ class GraphEducationConnector(SourceConnector):
       ``state_store``    — delta-token store (default: Postgres, else memory)
       ``school_id_map``  — {"graph-school-id": "our-school-id"}
       ``page_size``      — $top page size (default 100)
-      ``include_assignments`` — default False; assignments are never stored
+      ``assignments_limit`` — cap for list_assignments (default 100, max 1000)
+      ``include_assignments`` — default False; pull() never stores assignments
     """
 
     dialect = "graph_education"
@@ -374,19 +408,26 @@ class GraphEducationConnector(SourceConnector):
                 f"{url}: envelope must be an object, got {type(payload).__name__}")
         return payload
 
-    def _fetch_collection(self, url: str) -> tuple[list[dict[str, Any]], Optional[str]]:
+    def _fetch_collection(self, url: str, *, max_rows: Optional[int] = None,
+                            max_pages: Optional[int] = None,
+                            ) -> tuple[list[dict[str, Any]], Optional[str]]:
         """Walk one collection following ``@odata.nextLink``.
 
         Returns (rows, delta_link).  ``@odata.deltaLink`` is captured from the
-        final page when the provider offers delta (G.3).
+        final page when the provider offers delta (G.3).  ``max_rows`` /
+        ``max_pages`` bound the walk when a caller needs a capped read.
         """
         rows: list[dict[str, Any]] = []
         delta_link: Optional[str] = None
         seen: set[str] = set()
+        pages = 0
         while url:
             if url in seen:
                 break  # a broken Link loop must not spin forever
+            if max_pages is not None and pages >= max_pages:
+                break
             seen.add(url)
+            pages += 1
             payload = self._get_json(url)
             chunk = payload.get("value")
             if not isinstance(chunk, list):
@@ -395,8 +436,63 @@ class GraphEducationConnector(SourceConnector):
                     f"(keys: {sorted(payload.keys())[:8]})")
             rows.extend(r for r in chunk if isinstance(r, dict))
             delta_link = payload.get("@odata.deltaLink") or delta_link
+            if max_rows is not None and len(rows) >= max_rows:
+                rows = rows[:max_rows]
+                break
             url = payload.get("@odata.nextLink")
         return rows, delta_link
+
+    # -- assignments (read-only; never stored, G.4) --------------------------
+
+    def list_assignments(self, class_id: Any, *, limit: Optional[int] = None,
+                         page_size: Optional[int] = None) -> list[dict[str, Any]]:
+        """List one class's assignments: bounded, paginated, GET-only.
+
+        Uses the same app-only client-credentials token and injected transport
+        as :meth:`pull`, following ``@odata.nextLink`` up to ``limit`` records
+        (default/config ``assignments_limit``, capped at ``MAX_ASSIGNMENTS``).
+        Every record is stamped with this connector's ``school_id`` and carries
+        ``id``, ``displayName``/``title`` (either source name, ``""`` when the
+        provider sent neither), ``dueDateTime``, and ``state``/``status`` as
+        returned (``None`` when absent).  Snake-case aliases are included
+        alongside the Graph names.  Rows with no ``id`` are skipped.
+
+        Assignments are **not** stored or synced — ``pull()`` still excludes
+        them (G.4); persistence needs its own schema decision.  Raises
+        :class:`GraphEducationError` (401/403 included) and refuses an
+        empty/unsafe ``class_id`` before any request is made.
+        """
+        clean_id = _validate_class_id(class_id)
+        chosen_limit = limit if limit is not None else self.config.get(
+            "assignments_limit", DEFAULT_ASSIGNMENTS_LIMIT)
+        effective_limit = _positive_capped_int(chosen_limit, "limit")
+        chosen_page = page_size if page_size is not None else self.config.get(
+            "page_size", DEFAULT_PAGE_SIZE)
+        page = min(_positive_capped_int(chosen_page, "page_size"), effective_limit)
+        url = (f"{GRAPH_BASE}/education/classes/"
+               f"{urllib.parse.quote(clean_id, safe='')}/assignments?$top={page}")
+        raw_rows, _delta = self._fetch_collection(url, max_rows=effective_limit)
+
+        records: list[dict[str, Any]] = []
+        for raw in raw_rows:
+            assignment_id = str(raw.get("id") or "").strip()
+            if not assignment_id:
+                continue
+            display = str(raw.get("displayName") or raw.get("title") or "")
+            due = raw.get("dueDateTime")
+            records.append({
+                "school_id": self.school_id,
+                "class_id": clean_id,
+                "id": assignment_id,
+                "displayName": display,
+                "display_name": display,
+                "title": display,
+                "dueDateTime": due,
+                "due_date_time": due,
+                "state": raw.get("state"),
+                "status": raw.get("status"),
+            })
+        return records
 
     # -- SourceConnector ----------------------------------------------------
 

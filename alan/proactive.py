@@ -35,8 +35,10 @@ import psycopg2.extras
 import attendance_comms
 import clinic_service
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import evidence as evidence_contract
-from .ddl import PG_CONFIG
 
 GST = ZoneInfo("Asia/Dubai")
 PG_CONNECT_TIMEOUT = 5
@@ -77,7 +79,9 @@ WORKFLOWS: dict[str, dict[str, Any]] = {
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    # Query connection (Phase C2): runtime role + tenant GUC from
+    # tenant_context (set by @school_scoped on the scan entry points).
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
@@ -239,6 +243,7 @@ def _finish(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+@school_scoped
 def attendance_scan(school_id: str) -> dict[str, Any]:
     payload = _base("attendance_scan", school_id)
     today = gst_now().date()
@@ -282,6 +287,7 @@ def attendance_scan(school_id: str) -> dict[str, Any]:
     return _finish(payload)
 
 
+@school_scoped
 def clinic_scan(school_id: str) -> dict[str, Any]:
     payload = _base("clinic_scan", school_id)
     try:
@@ -321,6 +327,7 @@ def clinic_scan(school_id: str) -> dict[str, Any]:
     return _finish(payload)
 
 
+@school_scoped
 def _grading_snapshot(school_id: str) -> dict[str, Any]:
     """One read of the grading backlog, shared by the scan and the wrap."""
     try:
@@ -342,6 +349,7 @@ def _grading_snapshot(school_id: str) -> dict[str, Any]:
     return {"status": "OK", "by_status": by_status, "awaiting": awaiting}
 
 
+@school_scoped
 def grading_scan(school_id: str) -> dict[str, Any]:
     payload = _base("grading_scan", school_id)
     snapshot = _grading_snapshot(school_id)
@@ -378,6 +386,7 @@ def grading_scan(school_id: str) -> dict[str, Any]:
     return _finish(payload)
 
 
+@school_scoped
 def end_of_day(school_id: str) -> dict[str, Any]:
     payload = _base("end_of_day", school_id)
     day = payload["local_date"]
@@ -509,6 +518,7 @@ BUILDERS: dict[str, Callable[[str], dict[str, Any]]] = {
 }
 
 
+@school_scoped
 def build(school_id: str, workflow: str) -> dict[str, Any]:
     builder = BUILDERS.get(str(workflow))
     if builder is None:

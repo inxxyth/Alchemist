@@ -27,7 +27,8 @@ try:
 except Exception:  # pragma: no cover
     psycopg2 = None
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 3
 
@@ -82,7 +83,9 @@ def ensure_family_schema(force: bool = False) -> None:
         return
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    # Owner connection (Phase C4): _FAMILY_DDL is boot DDL plus a cross-school
+    # family_id backfill; the DML-only runtime role must not run it.
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(_FAMILY_DDL)
@@ -92,10 +95,24 @@ def ensure_family_schema(force: bool = False) -> None:
     _family_schema_ready = True
 
 
-def _connect():
+def _connect_owner():
+    """Owner connection for DDL only (Phase C4): schema bootstrap (see
+    :func:`ensure_family_schema`) must not run as the runtime role."""
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect(school_id: Optional[str] = None):
+    """Query connection (Phase C4): runtime role + tenant GUC from
+    ``tenant_context`` (``@school_scoped`` on school entry points, else the
+    ambient scope). ``school_id`` is passed only where the tenant is resolved
+    in-body rather than from a same-named parameter — ``ingest_family_event``
+    derives ``sid`` from the event payload — and stamps that tenant via
+    ``pg_connect(tenant=...)`` instead of the ambient scope."""
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not available")
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT, tenant=school_id)
 
 
 def _norm_priority(priority: Optional[str]) -> str:
@@ -141,6 +158,7 @@ def _dedup_hash(event: dict[str, Any], family_id: str, school_id: str) -> str:
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
 
 
+@school_scoped
 def _family_names(family_id: str, school_id: str) -> tuple[list[str], list[str]]:
     """Return (all sibling names, sibling student ids) for PII allow-listing."""
     try:
@@ -163,6 +181,7 @@ def _family_names(family_id: str, school_id: str) -> tuple[list[str], list[str]]
     return [n for n in names if n], ids
 
 
+@school_scoped
 def family_preferred_language(family_id: str, school_id: str,
                               default: str = "en") -> str:
     """Return the family's preferred digest language, or the default."""
@@ -185,6 +204,7 @@ def family_preferred_language(family_id: str, school_id: str,
     return lang if lang in SUPPORTED_LANGUAGES else default
 
 
+@school_scoped
 def _resolve_family_id(school_id: str, student_id: Any,
                        family_id: Optional[str]) -> Optional[str]:
     if family_id:
@@ -245,7 +265,7 @@ def ingest_family_event(event: dict[str, Any],
     )
     dedup_hash = _dedup_hash(event, family_id, sid)
 
-    conn = _connect()
+    conn = _connect(sid)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -330,6 +350,7 @@ def ingest_family_event(event: dict[str, Any],
     return record
 
 
+@school_scoped
 def list_family_events(family_id: str, school_id: str = "default",
                        *, include_dispatched: bool = False,
                        limit: int = 200) -> list[dict[str, Any]]:
@@ -365,6 +386,7 @@ def list_family_events(family_id: str, school_id: str = "default",
     return sort_family_events(rows)
 
 
+@school_scoped
 def schedule_release(family_id: str, school_id: str,
                      notification_ids: list[int],
                      release_at_utc: str) -> int:
@@ -392,6 +414,7 @@ def schedule_release(family_id: str, school_id: str,
     return int(updated)
 
 
+@school_scoped
 def mark_dispatched(family_id: str, school_id: str,
                     notification_ids: list[int]) -> int:
     ids = [int(i) for i in notification_ids if i is not None]
@@ -487,6 +510,7 @@ def _event_names(events: list[dict[str, Any]]) -> list[str]:
     return names
 
 
+@school_scoped
 def render_family_digest(family_id: str, events: list[dict[str, Any]], *,
                          language: str = "en",
                          school_id: str = "default",
@@ -602,6 +626,7 @@ def digest_key(school_id: str, family_id: str, ids: list[int], *,
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
 
 
+@school_scoped
 def _family_recipient(family_id: str, school_id: str,
                       channel: str = "email") -> Optional[str]:
     """Resolve the family's real parent contact for the chosen channel.
@@ -639,6 +664,7 @@ def _family_recipient(family_id: str, school_id: str,
     return value or None
 
 
+@school_scoped
 def _pending_digest(school_id: str, key: str) -> Optional[dict[str, Any]]:
     """Return an existing PENDING_HUMAN_APPROVAL digest for this event set."""
     try:
@@ -663,6 +689,7 @@ def _pending_digest(school_id: str, key: str) -> Optional[dict[str, Any]]:
     return {"action_id": row[0], "payload": row[1] or {}}
 
 
+@school_scoped
 def stage_family_digest(family_id: str, school_id: str = "default", *,
                         approval_store: Any,
                         channel: str = "email",
@@ -765,7 +792,7 @@ def stage_family_digest(family_id: str, school_id: str = "default", *,
         (f"Family digest for {fid} covering {digest['event_count']} "
          f"deduplicated event(s) in {lang}; rendered and staged. "
          "Awaiting human approval — nothing sent."),
-        payload,
+        payload, created_by=actor,
     )
     queued_until = None
     if not digest["allowed_now"]:

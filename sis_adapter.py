@@ -47,7 +47,8 @@ from neo4j import GraphDatabase
 import policy_pack
 
 # Connection settings mirror main.py / docker-compose (no import cycle).
-from db_config import PG_CONFIG
+from db_config import apply_tenant_guc, pg_connect
+from tenant_context import school_scoped
 NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
 NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "msoe_graph_2026")
@@ -65,11 +66,17 @@ DEFAULT_CURRICULUM = os.environ.get("MSOE_CURRICULUM", "British")
 
 @contextmanager
 def get_pg_cursor():
-    """Per-call PG cursor (same non-pooled pattern as main.py)."""
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Per-call PG cursor (same non-pooled pattern as main.py).
+
+    Phase C: runtime-role connection with the tenant GUC transaction-local
+    first — ambient ``tenant_context`` or, for decorated entry points, the
+    function's own ``school_id`` argument.
+    """
+    conn = pg_connect()
     try:
         cur = conn.cursor()
         try:
+            apply_tenant_guc(cur, local=True)
             yield cur, conn
             conn.commit()
         except Exception:
@@ -596,6 +603,7 @@ def _resolve_student_pk(cur, school_id: str,
     return None
 
 
+@school_scoped
 def sync_students(rows: Iterable[dict[str, Any]],
                   dialect: Optional[str] = None,
                   school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
@@ -663,6 +671,7 @@ def sync_students(rows: Iterable[dict[str, Any]],
     return {"upserted": len(mapped), "skipped": 0, "table": "students", "id_map": id_map}
 
 
+@school_scoped
 def deactivate_students(school_id: str, source_ids: Iterable[Any]) -> dict[str, Any]:
     """Tombstones: flip ``is_active`` off for the given source-native ids.
 
@@ -683,6 +692,7 @@ def deactivate_students(school_id: str, source_ids: Iterable[Any]) -> dict[str, 
         return {"deactivated": cur.rowcount, "table": "students"}
 
 
+@school_scoped
 def deactivate_staff_members(school_id: str, source_ids: Iterable[Any]) -> dict[str, Any]:
     """Staff tombstones: flip ``is_available`` off for vanished source ids."""
     ids = [str(i)[:64] for i in source_ids if i is not None and str(i) != ""]
@@ -699,6 +709,7 @@ def deactivate_staff_members(school_id: str, source_ids: Iterable[Any]) -> dict[
         return {"deactivated": cur.rowcount, "table": "staff"}
 
 
+@school_scoped
 def sync_attendance(rows: Iterable[dict[str, Any]],
                     dialect: Optional[str] = None,
                     school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
@@ -742,6 +753,7 @@ def sync_attendance(rows: Iterable[dict[str, Any]],
     return {"upserted": inserted, "table": "attendance_logs"}
 
 
+@school_scoped
 def sync_fees(rows: Iterable[dict[str, Any]],
               dialect: Optional[str] = None,
               school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
@@ -780,6 +792,7 @@ def sync_fees(rows: Iterable[dict[str, Any]],
     return {"upserted": inserted, "table": "fee_ledgers"}
 
 
+@school_scoped
 def sync_staff(rows: Iterable[dict[str, Any]],
                dialect: Optional[str] = None,
                school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
@@ -836,6 +849,7 @@ def sync_staff(rows: Iterable[dict[str, Any]],
     return {"upserted": inserted, "table": "staff"}
 
 
+@school_scoped
 def sync_leave_requests(rows: Iterable[dict[str, Any]],
                         dialect: Optional[str] = None,
                         school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
@@ -930,6 +944,7 @@ def _resolve_student_pk_any(cur, school_id: str, row: dict[str, Any]) -> Optiona
     return None
 
 
+@school_scoped
 def upsert_sen_profile(profile: dict[str, Any],
                        school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
     """Idempotently upsert one Students of Determination profile.
@@ -998,6 +1013,7 @@ def upsert_sen_profile(profile: dict[str, Any],
     return record
 
 
+@school_scoped
 def record_sen_intervention(intervention: dict[str, Any],
                             school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:
     """Append one dated SEN intervention log row."""
@@ -1044,6 +1060,7 @@ def record_sen_intervention(intervention: dict[str, Any],
     return row
 
 
+@school_scoped
 def get_sen_compliance_gaps(school_id: str = DEFAULT_SCHOOL_ID,
                             reference_date: Optional[date] = None,
                             *, intervention_lookback_days: int = 90) -> dict[str, Any]:
@@ -1124,6 +1141,7 @@ def get_sen_compliance_gaps(school_id: str = DEFAULT_SCHOOL_ID,
     }
 
 
+@school_scoped
 def sync_sen_risk_flags(gaps: list[dict[str, Any]],
                         students: Optional[list[dict[str, Any]]] = None,
                         school_id: str = DEFAULT_SCHOOL_ID) -> dict[str, Any]:

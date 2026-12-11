@@ -673,6 +673,42 @@ def test_there_is_no_join_record_or_live_transcription_endpoint() -> None:
     assert not any("webhook" in path or "events" in path for path in paths)
 
 
+# ---------------------------------------------------------------------------
+# Scope split: read surface carries no send scope (plan §2, Phase I1)
+# ---------------------------------------------------------------------------
+
+def test_read_scopes_exclude_send_and_send_scope_lives_only_on_the_send_helper() -> None:
+    assert "ChannelMessage.Send" not in teams.TEAMS_READ_SCOPES
+    assert set(teams.TEAMS_READ_SCOPES) == {
+        "ChannelMessage.Read.All", "Team.ReadBasic.All"}
+    # Both connector surfaces present read scopes only.
+    assert teams.FixtureTeamsConnector.scopes == teams.TEAMS_READ_SCOPES
+    assert teams.ComposioTeamsConnector.scopes == teams.TEAMS_READ_SCOPES
+    assert "ChannelMessage.Send" not in teams.FixtureTeamsConnector.scopes
+    assert "ChannelMessage.Send" not in teams.ComposioTeamsConnector.scopes
+    # The send permission is declared once, for the approved-dispatch helper.
+    assert teams.TEAMS_SEND_SCOPES == ("ChannelMessage.Send",)
+    assert teams.ComposioTeamsConnector.send_scopes == teams.TEAMS_SEND_SCOPES
+    source = Path(teams.__file__).read_text(encoding="utf-8")
+    assert source.count("ChannelMessage.Send") == 1
+
+
+def test_teams_health_reports_read_scopes_only(school) -> None:
+    _connect_teams(school, "T-A")
+    payload = teams.health(school, "T-A")
+    assert payload["scopes"] == list(teams.TEAMS_READ_SCOPES)
+    assert "ChannelMessage.Send" not in payload["scopes"]
+
+
+def test_account_store_fallback_records_read_scopes_only() -> None:
+    """constants fallback (teams not in connector_registry) mirrors the read surface."""
+    from alan import constants
+
+    assert constants.CONNECTOR_SCOPES["teams"] == teams.TEAMS_READ_SCOPES
+    assert "ChannelMessage.Send" not in constants.CONNECTOR_SCOPES["teams"]
+    assert connector_accounts._scopes_for("teams") == list(teams.TEAMS_READ_SCOPES)
+
+
 def test_a_second_school_cannot_read_or_parse(school) -> None:
     _connect_teams(school, "T-A")
     other = _new_school("day17_other")

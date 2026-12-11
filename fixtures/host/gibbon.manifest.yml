@@ -52,7 +52,7 @@ host:
     fallback: "extension"
   role_map:
     "gibbon_admin": "admin"
-    "System Administrator": "admin"
+    "System Administrator": "system_admin"
     "Head Teacher": "principal"
     "Headmaster": "headmaster"
     "Deputy Head": "vice_principal"

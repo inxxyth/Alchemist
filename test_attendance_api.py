@@ -23,6 +23,10 @@ from unittest.mock import patch
 
 import attendance_comms
 import main
+from alan import whatsapp as alan_whatsapp
+from rbac_test_support import session_headers
+
+_CURRENT_SCHOOL = ""
 
 
 def _new_school() -> str:
@@ -74,6 +78,22 @@ def _seed_absences(school_id: str, student_id: int,
             )
 
 
+def _grant_whatsapp_consent(school_id: str, student_id: int) -> None:
+    """Minimal signed, unexpired WhatsApp consent for the delivery test."""
+    with main.get_pg_cursor() as (cur, _conn):
+        cur.execute(
+            """
+            INSERT INTO consent_tokens
+                (token_hash, school_id, student_id, policy_slug, expires_at,
+                 consumed_at, consent_given)
+            VALUES (%s,%s,%s,%s,NOW() + INTERVAL '30 days',NOW(),TRUE)
+            ON CONFLICT (token_hash) DO NOTHING
+            """,
+            (uuid.uuid4().hex, school_id, student_id,
+             alan_whatsapp.CONSENT_POLICY_SLUG),
+        )
+
+
 def _cleanup(school_id: str) -> None:
     with main.get_pg_cursor() as (cur, _conn):
         cur.execute("DELETE FROM school_calendar WHERE school_id=%s",
@@ -82,6 +102,8 @@ def _cleanup(school_id: str) -> None:
                     (school_id,))
         cur.execute("DELETE FROM approval_actions WHERE school_id=%s",
                     (school_id,))
+        cur.execute("DELETE FROM consent_tokens WHERE school_id=%s",
+                    (school_id,))
         cur.execute("DELETE FROM attendance_logs WHERE school_id=%s",
                     (school_id,))
         cur.execute("DELETE FROM students WHERE school_id=%s", (school_id,))
@@ -89,15 +111,23 @@ def _cleanup(school_id: str) -> None:
 
 @pytest.fixture()
 def school(monkeypatch):
+    global _CURRENT_SCHOOL
     sid = _new_school()
     monkeypatch.setenv("MSOE_PUBLIC_HOLIDAYS", "2026-09-08")
     monkeypatch.setenv("MSOE_ATTENDANCE_OUTREACH_ENABLED", "1")
     main.API_KEYS = {sid: "attendance-test-key"}
-    yield sid
-    _cleanup(sid)
+    _CURRENT_SCHOOL = sid
+    try:
+        yield sid
+    finally:
+        _CURRENT_SCHOOL = ""
+        _cleanup(sid)
 
 
 def _headers() -> dict[str, str]:
+    if _CURRENT_SCHOOL:
+        return session_headers("front_office", _CURRENT_SCHOOL,
+                               person_id="pytest-attendance-front-office")
     return {"X-API-Key": "attendance-test-key"}
 
 
@@ -319,7 +349,8 @@ def test_batch_scope_and_cross_school_isolation(school):
             "/api/v1/approvals/execute-batch",
             json={"batch_id": batch_id, "decision": "approve",
                   "reviewer": "principal"},
-            headers={"X-API-Key": "attendance-other-key"},
+            headers=session_headers("front_office", other,
+                                    person_id="pytest-attendance-other"),
         )
         assert wrong_batch.status_code == 404
     finally:
@@ -395,6 +426,7 @@ def test_school_calendar_changes_effective_days(school, monkeypatch):
 def test_whatsapp_template_delivery_and_receipts(school, monkeypatch, daytime_curfew):
     student_id = _seed_student(school, phone="+971 50 987 6543")
     _seed_absences(school, student_id, [date(2026, 9, 14)])
+    _grant_whatsapp_consent(school, student_id)
     monkeypatch.setenv("MSOE_WHATSAPP_TOKEN", "test-token")
     monkeypatch.setenv("MSOE_WHATSAPP_PHONE_NUMBER_ID", "123456")
     monkeypatch.setenv("MSOE_WHATSAPP_WEBHOOK_SECRET", "wa-receipt-secret")
@@ -418,7 +450,9 @@ def test_whatsapp_template_delivery_and_receipts(school, monkeypatch, daytime_cu
 
     staged = client.post(
         "/api/v1/attendance/stage-outreach",
-        json=_stage_body(channel="whatsapp"), headers=_headers(),
+        json=_stage_body(channel="whatsapp",
+                         consent_policy_slug=alan_whatsapp.CONSENT_POLICY_SLUG),
+        headers=_headers(),
     )
     assert staged.status_code == 202, staged.text
     batch_id = staged.json()["batch_id"]

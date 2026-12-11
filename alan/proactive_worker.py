@@ -38,6 +38,9 @@ import psycopg2.extras
 import audit_log
 from agent import trace
 
+from db_config import system_connect
+from tenant_context import school_scoped, tenant_scope
+
 from . import chat_service, evidence, proactive
 from .constants import EVENT_CHAT
 
@@ -95,6 +98,7 @@ def _next_run_at(school_id: str, workflow: str) -> datetime:
     return scheduled.replace(tzinfo=proactive.GST)
 
 
+@school_scoped
 def ensure_schedule(school_id: str, workflow: str,
                     actor: str = SCHEDULER_ACTOR) -> dict[str, Any]:
     """Seed one workflow schedule per school.  Idempotent."""
@@ -152,16 +156,27 @@ def _defer_schedule(school_id: str, workflow: str) -> None:
 
 
 def due_workflows(limit: int = 20) -> list[tuple[str, str]]:
-    rows = chat_service._rows(
-        """
-        SELECT school_id, workflow FROM agent_schedules
-         WHERE workflow = ANY(%s) AND enabled
-           AND (next_run_at IS NULL OR next_run_at <= NOW())
-         ORDER BY next_run_at NULLS FIRST, schedule_id ASC
-         LIMIT %s
-        """,
-        (list(proactive.WORKFLOWS), max(1, int(limit))),
-    )
+    """Due (school, workflow) pairs across tenants (system/discovery only).
+
+    Runs on the trusted system connection and returns pairs only; tick()
+    below runs each pair under ``tenant_scope(school_id)``.
+    """
+    conn = system_connect()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT school_id, workflow FROM agent_schedules
+                 WHERE workflow = ANY(%s) AND enabled
+                   AND (next_run_at IS NULL OR next_run_at <= NOW())
+                 ORDER BY next_run_at NULLS FIRST, schedule_id ASC
+                 LIMIT %s
+                """,
+                (list(proactive.WORKFLOWS), max(1, int(limit))),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+    finally:
+        conn.close()
     return [(str(row["school_id"]), str(row["workflow"])) for row in rows]
 
 
@@ -246,6 +261,7 @@ def _persist_message(school_id: str, thread_id: str, run_id: str,
     return str(message.get("message_id") or "")
 
 
+@school_scoped
 def run_workflow(school_id: str, workflow: str,
                  actor: str = SCHEDULER_ACTOR, *, force: bool = False
                  ) -> dict[str, Any]:
@@ -362,6 +378,7 @@ def run_workflow(school_id: str, workflow: str,
         }
 
 
+@school_scoped
 def run_all(school_id: str, actor: str = SCHEDULER_ACTOR, *,
             force: bool = False) -> list[dict[str, Any]]:
     return [run_workflow(school_id, workflow, actor, force=force)
@@ -382,6 +399,7 @@ def _with_run(payload: dict[str, Any], run: Optional[dict[str, Any]],
     return item
 
 
+@school_scoped
 def latest_proactive(school_id: str,
                      workflow: Optional[str] = None) -> dict[str, Any]:
     """The newest persisted scan(s) for one school, or an honest empty state."""
@@ -445,6 +463,8 @@ def worker_enabled() -> bool:
 def tick(budget_s: float = TICK_BUDGET_S) -> dict[str, Any]:
     """One bounded pass over the due scans."""
     started = time.monotonic()
+    # Cross-school discovery scan on the system connection (pairs only);
+    # each pair's work below is tenant_scope-wrapped.
     due = due_workflows()
     ran: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
@@ -454,7 +474,9 @@ def tick(budget_s: float = TICK_BUDGET_S) -> dict[str, Any]:
                              "reason": "TICK_BUDGET"})
             continue
         try:
-            outcome = run_workflow(school_id, workflow, actor=SCHEDULER_ACTOR)
+            # Per-school unit of work under that tenant's scope, defer included.
+            with tenant_scope(school_id):
+                outcome = run_workflow(school_id, workflow, actor=SCHEDULER_ACTOR)
             ran.append({
                 "school_id": school_id,
                 "workflow": workflow,
@@ -463,7 +485,8 @@ def tick(budget_s: float = TICK_BUDGET_S) -> dict[str, Any]:
                 "status": (outcome.get("payload") or {}).get("status"),
             })
         except Exception as exc:
-            _defer_schedule(school_id, workflow)
+            with tenant_scope(school_id):
+                _defer_schedule(school_id, workflow)
             ran.append({"school_id": school_id, "workflow": workflow,
                         "error": type(exc).__name__})
     return {"checked": len(due), "ran": ran, "deferred": deferred,

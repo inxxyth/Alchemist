@@ -28,6 +28,9 @@ from pydantic import BaseModel, Field
 
 import audit_log
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import constants
 from . import voice as voice_service
 
@@ -91,12 +94,12 @@ def _require_chat(request: Request, action: str) -> tuple[str, str]:
 
 
 def _db():
-    # Imported lazily so unit tests can import the pure helpers without a DB.
-    import psycopg2
-
-    from .ddl import PG_CONFIG
-
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=3)
+    # Query connection (Phase C3): runtime role + tenant GUC from
+    # tenant_context. Route handlers carry no school_id param (identity is
+    # session-derived), so they rely on the ambient middleware scope; the
+    # session helpers below are @school_scoped on their explicit school_id.
+    # The body-supplied school_id field is never used for the GUC.
+    return pg_connect(connect_timeout=3)
 
 
 def _refuse(request: Request, status: int, code: str, detail: str, *,
@@ -117,6 +120,7 @@ def _refuse(request: Request, status: int, code: str, detail: str, *,
     )
 
 
+@school_scoped
 def _session_row(voice_id: str, school_id: str) -> Optional[dict[str, Any]]:
     conn = _db()
     try:
@@ -145,6 +149,7 @@ def _session_row(voice_id: str, school_id: str) -> Optional[dict[str, Any]]:
     }
 
 
+@school_scoped
 def _thread_owned(thread_id: str, school_id: str, person_id: str) -> bool:
     conn = _db()
     try:

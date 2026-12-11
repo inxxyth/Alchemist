@@ -143,11 +143,13 @@ def _propose(name: str, service: str, summary: str, permission: str,
              stage_action: Optional[str] = None,
              pending_day: Optional[str] = None,
              evidence: tuple[str, ...] = PROPOSE_EVIDENCE,
-             idempotent: bool = True) -> ToolContract:
+             idempotent: bool = True,
+             notes: str = "") -> ToolContract:
     return ToolContract(
         name=name, service=service, summary=summary, permission=permission,
         effect="propose", evidence=evidence, implemented=implemented,
         stage_action=stage_action, pending_day=pending_day, idempotent=idempotent,
+        notes=notes,
     )
 
 
@@ -299,10 +301,28 @@ TOOLS: tuple[ToolContract, ...] = (
     # --- connectors --------------------------------------------------------
     _read("connector.gmail.search", "connectors", "Search the mailbox, PII-safe summaries.", "compliance", evidence=CONNECTOR_EVIDENCE),
     _read("connector.gmail.thread", "connectors", "Read one thread.", "compliance", evidence=CONNECTOR_EVIDENCE),
-    _propose("connector.gmail.draft", "connectors", "Create a Gmail draft.", "approvals",
-             pending_day="Day 2", stage_action="SEND_PARENT_NOTIFICATION", evidence=CONNECTOR_EVIDENCE),
+    _propose("connector.gmail.draft", "connectors",
+             "Create a Gmail draft only; never sends.", "approvals",
+             pending_day="Day 2", stage_action="SEND_PARENT_NOTIFICATION",
+             evidence=CONNECTOR_EVIDENCE,
+             notes="Draft-only, human-initiated behind the family:approve scope "
+                   "(POST /api/v1/plugin/connectors/gmail/draft); never sends. "
+                   "A human sends from Gmail, or an approved action sends via "
+                   "mail_transport — the only sender."),
     _propose("connector.gmail.stage_send", "connectors", "Stage the approved send of a draft.", "approvals",
              pending_day="Day 2", stage_action="SEND_PARENT_NOTIFICATION", evidence=CONNECTOR_EVIDENCE),
+    _propose("connector.outlook.draft", "connectors",
+             "Reserve an Outlook draft; not connected yet, never sends.", "approvals",
+             pending_day="Day 2",
+             evidence=CONNECTOR_EVIDENCE,
+             notes="Fail-closed seam, draft-only neighbours: no Outlook "
+                   "toolkit/connector exists yet, so POST "
+                   "/api/v1/plugin/connectors/outlook/draft returns a typed "
+                   "503 OUTLOOK_NOT_CONNECTED behind family:approve and "
+                   "never sends. Draft creation lands only when a real "
+                   "draft-capable Outlook connector is registered; until "
+                   "then Gmail draft + approved mail_transport are the "
+                   "only email paths."),
     _read("connector.whatsapp.inbox", "connectors", "Normalised inbound WhatsApp events.", "compliance", evidence=CONNECTOR_EVIDENCE),
     _propose("connector.whatsapp.draft", "connectors", "Draft a WhatsApp template message.", "approvals",
              pending_day="Day 2", stage_action="SEND_PARENT_NOTIFICATION", evidence=CONNECTOR_EVIDENCE),

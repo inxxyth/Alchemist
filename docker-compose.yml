@@ -14,6 +14,10 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - msoe_pgdata:/var/lib/postgresql/data
+      # RBAC Phase C: create the non-superuser runtime role on a FRESH
+      # volume only (entrypoint init scripts do not rerun on existing data;
+      # see scripts/init_app_role.sql for the live-db rollout).
+      - ./scripts/init_app_role.sql:/docker-entrypoint-initdb.d/init_app_role.sql:ro,z
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U msoe_admin -d msoe_db"]
       interval: 5s
@@ -150,6 +154,15 @@ services:
       MSOE_SESSION_TTL_S: ${MSOE_SESSION_TTL_S:-28800}
       MSOE_ALLOWED_ORIGINS: ${MSOE_ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
       MSOE_COOKIE_SECURE: ${MSOE_COOKIE_SECURE:-0}
+      # RBAC Phase C (PostgreSQL RLS): mode is baked into policies at boot
+      # (off|permissive|strict; permissive = unset tenant GUC still allowed).
+      # The runtime-role split is opt-in: with MSOE_PG_APP_USER empty the API
+      # keeps using the migrator PGUSER above (local demo unchanged); set
+      # USER+PASSWORD (role from scripts/init_app_role.sql) to run queries
+      # as the non-superuser app role that RLS actually binds.
+      MSOE_RLS_MODE: ${MSOE_RLS_MODE:-permissive}
+      MSOE_PG_APP_USER: ${MSOE_PG_APP_USER:-}
+      MSOE_PG_APP_PASSWORD: ${MSOE_PG_APP_PASSWORD:-msoe_app_2026}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -196,6 +209,9 @@ services:
       GIBBON_MYSQL_PASSWORD: msoe_gibbon_2026
       MSOE_POLICY_PACK: ${MSOE_POLICY_PACK:-policy_vault}
       MSOE_POLICY_PACK_MAP: ${MSOE_POLICY_PACK_MAP:-}
+      MSOE_RLS_MODE: ${MSOE_RLS_MODE:-permissive}
+      MSOE_PG_APP_USER: ${MSOE_PG_APP_USER:-}
+      MSOE_PG_APP_PASSWORD: ${MSOE_PG_APP_PASSWORD:-msoe_app_2026}
       MSOE_SYNC_INTERVAL_S: ${MSOE_SYNC_INTERVAL_S:-300}
       MSOE_SYNC_MAX_FAILURES: ${MSOE_SYNC_MAX_FAILURES:-6}
       MSOE_SYNC_BASE_DELAY_S: ${MSOE_SYNC_BASE_DELAY_S:-15}

@@ -28,7 +28,8 @@ from typing import Any, Optional
 
 import psycopg2
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import tenant_scope
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -92,7 +93,8 @@ def ensure_schema() -> None:
     global _schema_ready
     if _schema_ready:
         return
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    # DDL stays on the owner/migrator connection (Phase C role split).
+    conn = pg_connect(owner=True)
     try:
         with conn.cursor() as cur:
             cur.execute(AUDIT_DDL)
@@ -115,25 +117,29 @@ def record(event_type: str, action: str, outcome: str,
         if event_type not in EVENT_TYPES:
             raise ValueError(f"unknown audit event_type: {event_type!r}")
         ensure_schema()
-        conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO audit_log (school_id, actor, event_type, action, outcome, detail) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (
-                        school_id or UNAUTHENTICATED,
-                        actor or "unknown",
-                        event_type,
-                        action,
-                        outcome,
-                        json.dumps(detail or {}, default=str),
-                    ),
-                )
-            conn.commit()
-            return True
-        finally:
-            conn.close()
+        # Phase C: stamp the tenant GUC from the row's own school so the
+        # strict audit policy admits this insert — including the pre-auth
+        # 'unauthenticated' rows, whose scope is that literal tenant.
+        with tenant_scope(school_id or UNAUTHENTICATED):
+            conn = pg_connect()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO audit_log (school_id, actor, event_type, action, outcome, detail) "
+                        "VALUES (%s, %s, %s, %s, %s, %s)",
+                        (
+                            school_id or UNAUTHENTICATED,
+                            actor or "unknown",
+                            event_type,
+                            action,
+                            outcome,
+                            json.dumps(detail or {}, default=str),
+                        ),
+                    )
+                conn.commit()
+                return True
+            finally:
+                conn.close()
     except Exception as exc:
         print(f"[audit] WRITE FAILED event={event_type} action={action}: {exc!r}",
               file=sys.stderr, flush=True)
@@ -160,21 +166,22 @@ def query(school_id: str, since: Optional[str] = None,
         f"FROM audit_log WHERE {' AND '.join(clauses)} "
         "ORDER BY occurred_at DESC, id DESC LIMIT %s"
     )
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            cols = [d[0] for d in cur.description]
-            rows = []
-            for raw in cur.fetchall():
-                row = dict(zip(cols, raw))
-                occurred = row.get("occurred_at")
-                if isinstance(occurred, datetime):
-                    row["occurred_at"] = occurred.astimezone(timezone.utc).isoformat()
-                rows.append(row)
-            return rows
-    finally:
-        conn.close()
+    with tenant_scope(school_id):
+        conn = pg_connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                cols = [d[0] for d in cur.description]
+                rows = []
+                for raw in cur.fetchall():
+                    row = dict(zip(cols, raw))
+                    occurred = row.get("occurred_at")
+                    if isinstance(occurred, datetime):
+                        row["occurred_at"] = occurred.astimezone(timezone.utc).isoformat()
+                    rows.append(row)
+                return rows
+        finally:
+            conn.close()
 
 
 def _parse_since(value: str) -> datetime:

@@ -25,8 +25,11 @@ import pii_guard
 
 import auth_gibbon
 
+from db_config import pg_connect, system_connect
+from tenant_context import school_scoped
+
 from . import plain_language
-from .ddl import PG_CONFIG, ensure_schema
+from .ddl import ensure_schema
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -75,7 +78,10 @@ class GoalNotFound(LookupError):
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    # Query connection (Phase C2): runtime role via db_config.pg_connect,
+    # tenant GUC stamped from tenant_context. Schema DDL stays on the owner
+    # connection inside alan.ddl.ensure_schema (see _ensure below).
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _iso(value: Any) -> Optional[str]:
@@ -152,6 +158,7 @@ def _goal_status(value: str) -> str:
     return status
 
 
+@school_scoped
 def get_goal(school_id: str, goal_id: str,
              actor: Optional[str] = None) -> Optional[dict[str, Any]]:
     """Return one tenant-scoped goal, optionally restricted to its owner."""
@@ -171,6 +178,7 @@ def get_goal(school_id: str, goal_id: str,
     return _goal_row(dict(row)) if row else None
 
 
+@school_scoped
 def require_goal(school_id: str, goal_id: str,
                  actor: Optional[str] = None) -> dict[str, Any]:
     goal = get_goal(school_id, goal_id, actor=actor)
@@ -179,6 +187,7 @@ def require_goal(school_id: str, goal_id: str,
     return goal
 
 
+@school_scoped
 def list_goals(school_id: str, actor: Optional[str] = None, *,
                statuses: Optional[Iterable[str]] = None,
                limit: int = 50) -> list[dict[str, Any]]:
@@ -206,6 +215,7 @@ def list_goals(school_id: str, actor: Optional[str] = None, *,
     return [_goal_row(dict(row)) for row in rows]
 
 
+@school_scoped
 def create_goal(*, school_id: str, actor: str, goal_text: str,
                 thread_id: Optional[str] = None, mode: str = "chat",
                 session_role: str = "service",
@@ -298,6 +308,7 @@ def create_goal(*, school_id: str, actor: str, goal_text: str,
     return _goal_row(dict(row))
 
 
+@school_scoped
 def get_goal_by_idempotency(school_id: str,
                             idempotency_key: str) -> Optional[dict[str, Any]]:
     conn = _connect()
@@ -341,6 +352,7 @@ def _insert_event(cur: Any, *, goal_id: str, school_id: str,
     )
 
 
+@school_scoped
 def record_event(*, school_id: str, goal_id: str, event_type: str,
                  event_key: str, run_id: Optional[str] = None,
                  status: Optional[str] = None,
@@ -374,6 +386,7 @@ def record_event(*, school_id: str, goal_id: str, event_type: str,
     return _event_row(dict(row))
 
 
+@school_scoped
 def list_events(school_id: str, goal_id: str, *,
                 after_seq: int = 0, limit: int = 200,
                 tail: bool = False) -> list[dict[str, Any]]:
@@ -415,6 +428,7 @@ def list_events(school_id: str, goal_id: str, *,
     return [_event_row(dict(row)) for row in rows]
 
 
+@school_scoped
 def latest_seq(school_id: str, goal_id: str) -> int:
     require_goal(school_id, goal_id)
     conn = _connect()
@@ -431,6 +445,7 @@ def latest_seq(school_id: str, goal_id: str) -> int:
     return int(row[0]) if row else 0
 
 
+@school_scoped
 def _set_status(*, school_id: str, goal_id: str, status: str,
                 actor: Optional[str] = None,
                 waiting_reason: Optional[str] = None,
@@ -505,6 +520,7 @@ def _set_status(*, school_id: str, goal_id: str, status: str,
     return _goal_row(dict(row))
 
 
+@school_scoped
 def attach_run(*, school_id: str, goal_id: str, run_id: str,
                actor: Optional[str] = None,
                lease_owner: Optional[str] = None,
@@ -595,6 +611,7 @@ def _wake_retry_delay(wakes_used: int) -> int:
     return max(2, min(60, 2 ** min(max(0, wakes_used), 5)))
 
 
+@school_scoped
 def sync_from_run(*, school_id: str, goal_id: str, run_id: str,
                   run_status: str, answer: str = "",
                   refusal_reason: str = "",
@@ -739,18 +756,21 @@ def sync_from_run(*, school_id: str, goal_id: str, run_id: str,
     return require_goal(school_id, goal_id)
 
 
+@school_scoped
 def pause(school_id: str, goal_id: str, actor: str) -> dict[str, Any]:
     return _set_status(
         school_id=school_id, goal_id=goal_id, status="PAUSED", actor=actor,
         waiting_reason="Paused by the user.", summary="Goal paused.")
 
 
+@school_scoped
 def resume(school_id: str, goal_id: str, actor: str) -> dict[str, Any]:
     return _set_status(
         school_id=school_id, goal_id=goal_id, status="ACTIVE", actor=actor,
         summary="Goal resumed.")
 
 
+@school_scoped
 def answer_goal(school_id: str, goal_id: str, actor: str,
                 answer: str) -> dict[str, Any]:
     """Persist a clarification and make the goal claimable again.
@@ -799,12 +819,14 @@ def answer_goal(school_id: str, goal_id: str, actor: str,
     return _goal_row(dict(row))
 
 
+@school_scoped
 def cancel(school_id: str, goal_id: str, actor: str) -> dict[str, Any]:
     return _set_status(
         school_id=school_id, goal_id=goal_id, status="CANCELLED", actor=actor,
         waiting_reason="Cancelled by the user.", summary="Goal cancelled.")
 
 
+@school_scoped
 def home(school_id: str, actor: str) -> dict[str, Any]:
     """Lightweight command-center payload; no card-heavy aggregate."""
     goals = list_goals(school_id, actor=actor, limit=50)
@@ -840,6 +862,7 @@ def home(school_id: str, actor: str) -> dict[str, Any]:
     }
 
 
+@school_scoped
 def attach_thread(school_id: str, goal_id: str, thread_id: str) -> dict[str, Any]:
     """Attach a workspace thread to a goal created outside the chat path."""
     current = require_goal(school_id, goal_id)
@@ -865,6 +888,7 @@ def attach_thread(school_id: str, goal_id: str, thread_id: str) -> dict[str, Any
     return _goal_row(dict(row))
 
 
+@school_scoped
 def load_execution_identity(school_id: str, goal_id: str) -> dict[str, Any]:
     """Return the stored identity, intersected with the role's current grants.
 
@@ -900,9 +924,16 @@ def load_execution_identity(school_id: str, goal_id: str) -> dict[str, Any]:
     }
 
 
+@school_scoped
 def claim_next_goal(worker_id: str, lease_seconds: int = 90,
                     school_id: Optional[str] = None) -> Optional[dict[str, Any]]:
-    """Atomically claim one due ACTIVE goal with no active run."""
+    """Atomically claim one due ACTIVE goal with no active run.
+
+    ``school_id=None`` claims across schools on the system connection
+    (claim only; the lease-event insert stays in the claim transaction).
+    With a school_id the decorator scopes the claim connection to that
+    tenant. DurableWorker scopes execution to the claimed goal's school.
+    """
     _ensure()
     scope = " AND g.school_id = %s" if school_id else ""
     try:
@@ -915,7 +946,7 @@ def claim_next_goal(worker_id: str, lease_seconds: int = 90,
     ]
     if school_id:
         params.append(school_id)
-    conn = _connect()
+    conn = system_connect() if not school_id else _connect()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -970,6 +1001,7 @@ def claim_next_goal(worker_id: str, lease_seconds: int = 90,
     return _goal_row(dict(row)) if row else None
 
 
+@school_scoped
 def heartbeat_goal(school_id: str, goal_id: str, worker_id: str,
                    lease_seconds: int = 90) -> bool:
     conn = _connect()
@@ -995,6 +1027,7 @@ def heartbeat_goal(school_id: str, goal_id: str, worker_id: str,
         conn.close()
 
 
+@school_scoped
 def release_goal(school_id: str, goal_id: str, worker_id: str) -> bool:
     conn = _connect()
     try:
@@ -1018,6 +1051,7 @@ def release_goal(school_id: str, goal_id: str, worker_id: str) -> bool:
         conn.close()
 
 
+@school_scoped
 def recover_expired_goals(worker_id: str,
                           limit: int = 10,
                           school_id: Optional[str] = None
@@ -1025,7 +1059,9 @@ def recover_expired_goals(worker_id: str,
     """Clear an expired lease and make the goal claimable again.
 
     The caller receives the old active run ids so it can cancel a stranded run
-    before starting another one on the same thread.
+    before starting another one on the same thread. ``school_id=None``
+    recovers across schools on the system connection (recovery/claim
+    only; the lease-event inserts stay in the recovery transaction).
     """
     _ensure()
     scope = " AND school_id = %s" if school_id else ""
@@ -1033,7 +1069,7 @@ def recover_expired_goals(worker_id: str,
     if school_id:
         params.append(str(school_id)[:64])
     params.append(max(1, min(int(limit), 50)))
-    conn = _connect()
+    conn = system_connect() if not school_id else _connect()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -1086,6 +1122,7 @@ def recover_expired_goals(worker_id: str,
     return [_goal_row(row) for row in rows]
 
 
+@school_scoped
 def find_related_active_goal(
     school_id: str, *, source: str,
     window_seconds: Optional[int] = None,
@@ -1128,6 +1165,7 @@ def find_related_active_goal(
     return _goal_row(dict(row)) if row else None
 
 
+@school_scoped
 def link_event_to_goal(*, school_id: str, goal_id: str, event_id: int,
                        source: str, event_type: str) -> bool:
     """Attach an event to a live goal exactly once.
@@ -1196,6 +1234,7 @@ def link_event_to_goal(*, school_id: str, goal_id: str, event_id: int,
         conn.close()
 
 
+@school_scoped
 def _pulse_rows(school_id: str, limit: int,
                 event_id: Optional[int] = None) -> list[dict[str, Any]]:
     """Read the safe event feed; the payload never leaves this module.
@@ -1306,11 +1345,13 @@ def _pulse_result(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@school_scoped
 def list_pulse(school_id: str, limit: int = 50) -> list[dict[str, Any]]:
     """Safe proactive-event feed. Raw payloads are never returned."""
     return [_pulse_result(row) for row in _pulse_rows(school_id, limit)]
 
 
+@school_scoped
 def get_pulse_event(school_id: str,
                     event_id: int) -> Optional[dict[str, Any]]:
     """One safe feed row, scoped to the tenant, or ``None``."""

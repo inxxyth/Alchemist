@@ -22,7 +22,9 @@ can swap implementations without rewriting service logic.
 
 from __future__ import annotations
 
+import inspect
 import json
+import logging
 import os
 import re
 import threading
@@ -31,6 +33,10 @@ import urllib.request
 import uuid
 from datetime import date, timedelta
 from typing import Any, Callable, Optional
+
+import pii_guard
+
+_LOGGER = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Configuration (env-only secrets)
@@ -692,6 +698,49 @@ class DeterministicLLM:
 # OpenRouter chat helper (OpenAI-compatible)
 # ---------------------------------------------------------------------------
 
+def _scrub_for_egress(text: Any, school_id: Optional[str]
+                      ) -> tuple[str, dict[str, Any]]:
+    """Scrub one prompt string at the model-egress boundary.
+
+    Roster-aware when a school context is supplied, hard-ID-only otherwise.
+    The scrub is pure and idempotent, so a payload a caller already scrubbed
+    (grading) is unchanged. It never raises into the request path except when
+    even the regex fallback fails: then the call is refused, because sending a
+    raw prompt is worse than degrading to the deterministic engine.
+
+    Only the redaction count and category leave this function — never the
+    matched value.
+    """
+    raw = str(text or "")
+    try:
+        payload = pii_guard.scrub_for_model_egress(raw, school_id)
+        return str(payload.get("sanitized_text") or ""), {
+            "count": int(payload.get("redaction_count") or 0),
+            "types": list(payload.get("redacted_types") or []),
+            "school_scoped": bool(payload.get("school_scoped")),
+        }
+    except Exception:  # noqa: BLE001 - fail closed, never egress raw
+        try:
+            safe, count = pii_guard.redact_free_text(raw)
+        except Exception as exc:  # pragma: no cover - regex on str cannot fail
+            raise LLMTransportError(
+                "PII scrub failed; external model call refused") from exc
+        return safe, {"count": count, "types": [], "school_scoped": False}
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    """True when ``fn`` can be called with keyword ``name``."""
+    try:
+        signature = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    return (
+        name in signature.parameters
+        or any(param.kind == inspect.Parameter.VAR_KEYWORD
+               for param in signature.parameters.values())
+    )
+
+
 def _coerce_message_content(value: Any) -> str:
     """Return visible text only.
 
@@ -744,6 +793,11 @@ class LLMClient:
         self.last_provider: str = "deterministic"
         self.last_model: str = self._fallback.model
         self.last_error: Optional[str] = None
+        # Last prompt-scrub summary (count/category only, never a matched
+        # value). Exposed at /health so an operator can see the choke working.
+        self.last_pii_redaction: dict[str, Any] = {
+            "count": 0, "types": [], "school_scoped": False,
+        }
         # Provider request id for the most recent call (OpenRouter returns it
         # in the X-Request-Id header and as `id` in the body). Surfaced at
         # /health so a failed judge run can be traced with the provider, not
@@ -804,6 +858,7 @@ class LLMClient:
             "last_model": self.last_model,
             "last_request_id": self.last_request_id,
             "last_error": self.last_error,
+            "last_pii_redaction": dict(self.last_pii_redaction),
             "model_routing": routing,
             "task_models": dict(self._task_models),
         }
@@ -812,8 +867,15 @@ class LLMClient:
 
     def chat(self, system: str, user: str,
              model: Optional[str] = None,
-             timeout: Optional[float] = None) -> dict[str, Any]:
+             timeout: Optional[float] = None,
+             *,
+             school_id: Optional[str] = None) -> dict[str, Any]:
         """Call the provider's chat/completions endpoint.
+
+        This is the module's only external-model egress, so the PII scrub below
+        is the central choke every caller goes through — there is no bypass
+        flag. With ``school_id`` the scrub is roster-aware for that tenant;
+        without it only e-mail, Emirates ID and phone are removed.
 
         Raises :class:`LLMTransportError` when no usable response exists and
         :class:`LLMProtocolError` when the response envelope cannot be read.
@@ -841,12 +903,45 @@ class LLMClient:
             raise LLMTransportError(
                 f"{self.api_key_env} is not set — cannot call {self.provider_label}"
             )
+        # Sandbox tenants never egress to an external model (PROD-READINESS
+        # §4 / O3): same typed transport refusal as MSOE_LLM_EXTERNAL=off,
+        # raised before the scrub and before any socket is opened, so
+        # chat_json degrades to its caller fallback exactly like offline
+        # mode. No behaviour change when school_id is absent or not sandbox
+        # (the helper is fail-safe False on any registry error).
+        if school_id and pii_guard.school_is_sandbox(school_id):
+            raise LLMTransportError(
+                "sandbox tenant: external model calls are disabled — this "
+                "school is in sandbox mode, so no prompt leaves the platform "
+                "for an external model. Use the deterministic/offline path, "
+                "or ask a principal to turn sandbox mode off."
+            )
+        # --- central PII choke (do not move below the payload construction) ---
+        # Every external model call in the process funnels through this method,
+        # including chat_json and the agent planner/gateway, so a caller cannot
+        # skip it. Nothing is logged but the count and category.
+        system_safe, system_meta = _scrub_for_egress(system, school_id)
+        user_safe, user_meta = _scrub_for_egress(user, school_id)
+        redaction = {
+            "count": system_meta["count"] + user_meta["count"],
+            "types": sorted(set(system_meta["types"]) | set(user_meta["types"])),
+            "school_scoped": bool(school_id),
+        }
+        with self._status_lock:
+            self.last_pii_redaction = redaction
+        if redaction["count"]:
+            _LOGGER.info(
+                "llm_egress_pii_redaction count=%d types=%s school_scoped=%s",
+                redaction["count"],
+                ",".join(redaction["types"]) or "unknown",
+                redaction["school_scoped"],
+            )
         url = f"{self.base_url}/chat/completions"
         payload = {
             "model": model or self.model,
             "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
+                {"role": "system", "content": system_safe},
+                {"role": "user", "content": user_safe},
             ],
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
@@ -930,13 +1025,15 @@ class LLMClient:
             "reasoning_length": reasoning_length,
         }
 
-    def _chat_or_none(self, system: str, user: str) -> Optional[str]:
+    def _chat_or_none(self, system: str, user: str,
+                      *, school_id: Optional[str] = None) -> Optional[str]:
         """Chat with model + fallback model; None if every attempt fails."""
         if not self.has_api_key:
             return None
         for candidate in (self.model, self.fallback_model):
             try:
-                result = self.chat(system, user, model=candidate)
+                result = self.chat(system, user, model=candidate,
+                                   school_id=school_id)
                 text = (result.get("content") or "").strip()
                 if text:
                     return text
@@ -1014,7 +1111,8 @@ class LLMClient:
 
     # -- service call sites (same signatures as DeterministicLLM) -----------
 
-    def summarize_violations(self, violations: list[dict[str, Any]]) -> str:
+    def summarize_violations(self, violations: list[dict[str, Any]],
+                             *, school_id: Optional[str] = None) -> str:
         det = self._fallback.summarize_violations(violations)
         if not self.has_api_key or not violations:
             return det
@@ -1037,7 +1135,7 @@ class LLMClient:
             "notifications require human approval.\n\n"
             f"VIOLATIONS_JSON:\n{json.dumps(minimal, default=str)[:6000]}"
         )
-        text = self._chat_or_none(system, user)
+        text = self._chat_or_none(system, user, school_id=school_id)
         if not text or "REFUSED_INSUFFICIENT_DATA" in text:
             return det
         # Keep summary short and grounded: require mention of a risk type
@@ -1048,7 +1146,8 @@ class LLMClient:
         return det
 
     def draft_parent_notification(self, student: dict[str, Any], risk_type: str,
-                                  clause: dict[str, Any]) -> str:
+                                  clause: dict[str, Any],
+                                  *, school_id: Optional[str] = None) -> str:
         det = self._fallback.draft_parent_notification(student, risk_type, clause)
         if not self.has_api_key:
             return det
@@ -1060,7 +1159,7 @@ class LLMClient:
             f"RISK_TYPE: {risk_type}\n"
             f"CLAUSE_JSON:\n{json.dumps(clause, default=str)}"
         )
-        text = self._chat_or_none(system, user)
+        text = self._chat_or_none(system, user, school_id=school_id)
         if not text or "REFUSED_INSUFFICIENT_DATA" in text:
             return det
         # Grounding check: must reference the student name or the clause.
@@ -1073,7 +1172,8 @@ class LLMClient:
         return text.strip() if grounded else det
 
     def rewrite_lesson(self, lesson_plan: str, gaps: list[dict[str, Any]],
-                       subject: str, grade_level: int) -> str:
+                       subject: str, grade_level: int,
+                       *, school_id: Optional[str] = None) -> str:
         det = self._fallback.rewrite_lesson(lesson_plan, gaps, subject, grade_level)
         if not self.has_api_key or not gaps:
             return det
@@ -1086,7 +1186,7 @@ class LLMClient:
             "addressed with a concrete classroom activity. Preserve the original "
             "lesson body. Cite competency codes exactly as given."
         )
-        text = self._chat_or_none(system, user)
+        text = self._chat_or_none(system, user, school_id=school_id)
         if not text or "REFUSED_INSUFFICIENT_DATA" in text:
             return det
         # Must include at least one gap code and a slice of the original plan.
@@ -1095,7 +1195,9 @@ class LLMClient:
         plan_ok = lesson_plan[:40].lower() in text.lower() or subject.lower() in text.lower()
         return text.strip() if (code_ok and plan_ok) else det
 
-    def classify_executive_query(self, query: str) -> dict[str, Any]:
+    def classify_executive_query(self, query: str,
+                                 *, school_id: Optional[str] = None
+                                 ) -> dict[str, Any]:
         det = self._fallback.classify_executive_query(query)
         if not self.has_api_key:
             return det
@@ -1107,7 +1209,7 @@ class LLMClient:
             '"grades": [int, ...]}\n\n'
             f"QUERY: {query}"
         )
-        text = self._chat_or_none(system, user)
+        text = self._chat_or_none(system, user, school_id=school_id)
         if not text:
             return det
         parsed = self._extract_json(text)
@@ -1136,7 +1238,8 @@ class LLMClient:
 
     def answer_grounded(self, query: str, evidence: list[dict[str, Any]],
                         correlation_note: str = "",
-                        intents: Optional[list[str]] = None) -> str:
+                        intents: Optional[list[str]] = None,
+                        *, school_id: Optional[str] = None) -> str:
         """Graph-Grounded RAG answer. Refuses when evidence is empty."""
         det = self._fallback.answer_grounded(
             query, evidence, correlation_note=correlation_note, intents=intents
@@ -1172,7 +1275,7 @@ class LLMClient:
             "numbers that appear above. If the paths do not answer the query, "
             "reply REFUSED_INSUFFICIENT_DATA."
         )
-        text = self._chat_or_none(system, user)
+        text = self._chat_or_none(system, user, school_id=school_id)
         if not text or "REFUSED_INSUFFICIENT_DATA" in text:
             return det
         if not self._validate_grounded_answer(text, pack):
@@ -1187,12 +1290,18 @@ class LLMClient:
                   task_tier: str = TASK_FAST_JSON,
                   timeout: Optional[float] = None,
                   raise_on_error: bool = False,
-                  allow_fallback_model: bool = True) -> dict[str, Any]:
+                  allow_fallback_model: bool = True,
+                  school_id: Optional[str] = None) -> dict[str, Any]:
         """Call the tier model and enforce a dict with every required key.
 
         Any transport error, fence/JSON failure, non-dict payload or missing
         key returns ``fallback_fn()``. With ``MSOE_LLM_EXTERNAL=off`` no socket
         is ever opened.
+
+        ``school_id`` is forwarded to :meth:`chat` only, which is this module's
+        single network egress and therefore the PII choke for this method too:
+        the prompts are scrubbed there immediately before the request, so no
+        caller can send PII by skipping a local scrub.
 
         With ``raise_on_error`` the failure is typed: an unusable provider
         answer raises :class:`LLMProtocolError` (carrying ``finish_reason`` and
@@ -1231,11 +1340,12 @@ class LLMClient:
         last_error: Optional[Exception] = None
         for candidate in candidates:
             try:
-                if timeout_s is None:
-                    result = self.chat(system_prompt, user_prompt, model=candidate)
-                else:
-                    result = self.chat(system_prompt, user_prompt, model=candidate,
-                                       timeout=timeout_s)
+                chat_kwargs: dict[str, Any] = {"model": candidate}
+                if timeout_s is not None:
+                    chat_kwargs["timeout"] = timeout_s
+                if school_id and _accepts_kwarg(self.chat, "school_id"):
+                    chat_kwargs["school_id"] = school_id
+                result = self.chat(system_prompt, user_prompt, **chat_kwargs)
             except Exception as exc:
                 last_error = exc
                 with self._status_lock:
@@ -1280,7 +1390,9 @@ class LLMClient:
             raise LLMTransportError("model call failed without a usable response")
         return fallback
 
-    def classify_parent_message(self, text: str) -> dict[str, Any]:
+    def classify_parent_message(self, text: str,
+                                *, school_id: Optional[str] = None
+                                ) -> dict[str, Any]:
         """Strict-JSON EN/AR intent classification with rule fallback."""
         det = _classify_parent_message_rules(text)
         system = (
@@ -1301,6 +1413,7 @@ class LLMClient:
             required_keys=("intent", "date", "reason", "language", "confidence"),
             fallback_fn=lambda: det,
             task_tier=TASK_FAST_JSON,
+            school_id=school_id,
         )
         # Normalise model output onto the same enum/type contract.
         intents = {"ABSENCE_NOTICE", "FEE_QUERY", "CONSENT_REPLY", "GENERAL_INQUIRY"}
@@ -1346,9 +1459,10 @@ def reset_llm() -> None:
     _llm = None
 
 
-def classify_parent_message(text: str) -> dict[str, Any]:
+def classify_parent_message(text: str, *,
+                            school_id: Optional[str] = None) -> dict[str, Any]:
     """Classify an inbound parent message through the process LLM.
 
     Deterministic when ``MSOE_LLM_EXTERNAL=off`` — identical schema either way.
     """
-    return get_llm().classify_parent_message(text)
+    return get_llm().classify_parent_message(text, school_id=school_id)

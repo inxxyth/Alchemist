@@ -130,9 +130,13 @@ PERSONAL_CONNECTORS: tuple[str, ...] = ("gmail", "calendar", "teams")
 #: Scopes for connectors that are not in ``connectors.connector_registry()``.
 #: Teams lives in ``alan.teams`` to keep its Composio toolkit separate; keeping
 #: the scope list here lets the account store read it without an import cycle.
+#: This is the local account record only (Composio session grants are
+#: external), so it mirrors the Teams READ surface exactly — the same scopes
+#: as ``alan.teams.TEAMS_READ_SCOPES``.  The send scope lives only in
+#: ``alan.teams.TEAMS_SEND_SCOPES``, exercised solely by the approved-dispatch
+#: send helper, and is never recorded here.
 CONNECTOR_SCOPES: dict[str, tuple[str, ...]] = {
-    "teams": ("ChannelMessage.Read.All", "ChannelMessage.Send",
-              "Team.ReadBasic.All"),
+    "teams": ("ChannelMessage.Read.All", "Team.ReadBasic.All"),
 }
 CONNECTOR_ACCOUNT_STATUSES: tuple[str, ...] = ("ACTIVE", "EXPIRED", "REVOKED", "ERROR")
 CONNECTOR_DIRECTIONS: tuple[str, ...] = ("inbound", "outbound")

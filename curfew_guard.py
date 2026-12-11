@@ -18,6 +18,8 @@ GST = timezone(timedelta(hours=4))
 CURFEW_REASON = "UAE_SCHOOL_CURFEW_2000_0700_GST"
 OPEN_REASON = "OPEN_WINDOW_OR_URGENT"
 URGENT_PRIORITY = "URGENT_COMPLIANCE"
+#: Why an approved row is held in ``PENDING_RELEASE`` until 07:00 GST.
+DEFERRED_REASON = "CURFEW_ACTIVE"
 
 
 def _as_aware_utc(now_utc: Optional[datetime]) -> datetime:
@@ -83,3 +85,20 @@ def evaluate_curfew_window(now_utc: Optional[datetime] = None, *,
         "priority": str(priority or "ROUTINE").upper(),
         "bypassed_curfew": False,
     }
+
+
+def next_release_at(now_utc: Optional[datetime] = None, *,
+                    priority: str = "ROUTINE") -> Optional[datetime]:
+    """The UTC instant a held message may be released, or ``None`` if open.
+
+    A thin typed wrapper over :func:`evaluate_curfew_window` so the approval
+    store never re-implements the 07:00 GST arithmetic.
+    """
+    window = evaluate_curfew_window(now_utc, priority=priority)
+    raw = window.get("release_at_utc")
+    if not raw:
+        return None
+    parsed = datetime.fromisoformat(str(raw))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)

@@ -23,8 +23,10 @@ from typing import Any, Optional
 import psycopg2
 import psycopg2.extras
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import evidence
-from .ddl import PG_CONFIG
 
 PG_CONNECT_TIMEOUT = 5
 CLINIC_HOLD_DAYS = 14
@@ -42,7 +44,9 @@ _CLINIC_OPEN_STATUSES = ("OPEN", "AWAITING_ATTENDANCE",
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
@@ -67,6 +71,7 @@ def _int(value: Any, default: int = 0) -> int:
         return default
 
 
+@school_scoped
 def _valid_consent(school_id: str, student_id: int) -> bool:
     row = _one(
         """
@@ -83,6 +88,7 @@ def _valid_consent(school_id: str, student_id: int) -> bool:
     return bool(row)
 
 
+@school_scoped
 def _clinic_hold(school_id: str, student_id: int) -> Optional[dict[str, Any]]:
     """The most recent episode that keeps a student out of sport, if any."""
     row = _one(
@@ -123,6 +129,7 @@ def _gender_mismatch(student_gender: Any, category_gender: Any) -> bool:
     return student != expected
 
 
+@school_scoped
 def team_sheet(school_id: str = "default", *, event_id: int,
                now_utc: Optional[datetime] = None) -> dict[str, Any]:
     """Read one event's entries and block the ones that fail a gate."""

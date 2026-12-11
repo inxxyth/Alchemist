@@ -178,11 +178,14 @@ class SessionTests(unittest.TestCase):
             set(auth_gibbon.ALL_PERMISSIONS),
         )
 
-    def test_unknown_role_falls_back_to_teacher(self) -> None:
+    def test_unknown_role_falls_back_to_guest(self) -> None:
+        # docs/RBAC-PLAN.md §2/§3: an unmapped role is least privilege, never
+        # the teacher default and never admin.
         self.assertEqual(
             auth_gibbon.permissions_for_role("superuser"),
-            auth_gibbon.permissions_for_role("teacher"),
+            ("chat",),
         )
+        self.assertEqual(auth_gibbon.normalize_role("superuser"), "guest")
 
 
 class MiddlewareTests(unittest.TestCase):

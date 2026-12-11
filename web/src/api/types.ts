@@ -29,6 +29,16 @@ export interface MeResponse {
   host_role?: string;
   host?: { adapter: string; display_name: string };
   permissions: string[];
+  /**
+   * `domain:action` permission strings from the RBAC contract. This is the
+   * frontend source of truth when present. While the backend rolls out it can
+   * be absent, so every reader must fall back to `permissions`.
+   */
+  scopes?: string[];
+  /** Bumps when a role/scope assignment changes; checked on sensitive actions. */
+  perm_version?: number;
+  /** Resolved role names from the host mapping. */
+  roles?: string[];
   expires_at: number | null;
   csrf_token?: string | null;
 }

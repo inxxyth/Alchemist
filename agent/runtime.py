@@ -373,6 +373,10 @@ class AgentRuntime:
                 self.services.llm,
                 permissions=self.permissions,
                 catalogue=self._catalogue(),
+                # ``self.school_id`` is the authenticated tenant this run is
+                # scoped to (traces, tools and the cross-school guard all use
+                # it), so the egress choke can load that school's roster.
+                school_id=self.school_id,
             )
             if not gateway.available():
                 if not bool(getattr(self.services.llm, "has_api_key", False)):

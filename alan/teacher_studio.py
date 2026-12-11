@@ -36,9 +36,11 @@ from typing import Any, Iterable, Optional
 import audit_log
 import rubric_engine
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import artifact_service, constants
 from .artifact_service import NO_EVIDENCE
-from .ddl import PG_CONFIG
 from .templates import TemplateStore
 
 #: The four files one render produces, in the order the response lists them.
@@ -250,10 +252,10 @@ def _evidence_hash(dataset: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+@school_scoped
 def _latest_audit_id(school_id: str, run_id: str) -> Optional[int]:
-    import psycopg2
-
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=5)
+    # Query connection (Phase C3): runtime role + tenant GUC from @school_scoped.
+    conn = pg_connect(connect_timeout=5)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -452,6 +454,7 @@ def _worksheet_request(dataset: dict[str, Any], *, run_id: str,
 # Render
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def render_teacher_studio(
     school_id: str = "default",
     body: Optional[dict[str, Any]] = None,

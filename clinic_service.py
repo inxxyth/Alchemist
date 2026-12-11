@@ -28,7 +28,8 @@ import family_inbox
 import pii_guard
 import policy_pack
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -370,14 +371,14 @@ class ClinicError(ValueError):
 # ---------------------------------------------------------------------------
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect()
 
 
 def ensure_schema(force: bool = False) -> None:
     global _SCHEMA_READY
     if _SCHEMA_READY and not force:
         return
-    conn = _connect()
+    conn = pg_connect(owner=True)  # DDL stays on the owner connection
     try:
         with conn.cursor() as cur:
             cur.execute(CLINIC_DDL)
@@ -414,6 +415,7 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
+@school_scoped
 def _audit(action: str, outcome: str, actor: str, school_id: str,
            detail: Optional[dict[str, Any]] = None) -> None:
     audit_log.record(
@@ -493,6 +495,7 @@ def catalog() -> dict[str, Any]:
     }
 
 
+@school_scoped
 def _clause(risk_type: str, school_id: str = "default") -> Optional[dict[str, Any]]:
     try:
         return policy_pack.clause_for_risk(school_id, risk_type)
@@ -500,6 +503,7 @@ def _clause(risk_type: str, school_id: str = "default") -> Optional[dict[str, An
         return None
 
 
+@school_scoped
 def _citation(risk_type: str, school_id: str) -> dict[str, Any]:
     clause = _clause(risk_type, school_id)
     if not clause:
@@ -527,6 +531,7 @@ _STUDENT_COLUMNS = """
 """
 
 
+@school_scoped
 def get_student(school_id: str, student_id: int) -> Optional[dict[str, Any]]:
     row = _fetch_one(
         f"SELECT {_STUDENT_COLUMNS} FROM students "
@@ -536,6 +541,7 @@ def get_student(school_id: str, student_id: int) -> Optional[dict[str, Any]]:
     return _jsonable(row) if row else None
 
 
+@school_scoped
 def search_students(school_id: str, query: Optional[str] = None,
                     grade_level: Optional[int] = None,
                     limit: int = 50) -> list[dict[str, Any]]:
@@ -559,6 +565,7 @@ def search_students(school_id: str, query: Optional[str] = None,
     return [_jsonable(r) for r in rows]
 
 
+@school_scoped
 def get_profile(school_id: str, student_id: int) -> dict[str, Any]:
     row = _fetch_one(
         "SELECT * FROM clinic_student_profiles "
@@ -630,6 +637,7 @@ def _validate_condition_list(value: Any) -> list[dict[str, Any]]:
     return cleaned
 
 
+@school_scoped
 def upsert_profile(school_id: str, student_id: int, *, actor: str,
                    allergies: Any = None, chronic_conditions: Any = None,
                    emergency_contact_name: Optional[str] = None,
@@ -679,6 +687,7 @@ def upsert_profile(school_id: str, student_id: int, *, actor: str,
     return _jsonable(row)
 
 
+@school_scoped
 def student_health_summary(school_id: str, student_id: int) -> dict[str, Any]:
     student = get_student(school_id, student_id)
     if student is None:
@@ -715,6 +724,7 @@ def student_health_summary(school_id: str, student_id: int) -> dict[str, Any]:
 # Episode core
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _episode_row(school_id: str, episode_id: int) -> Optional[dict[str, Any]]:
     return _fetch_one(
         "SELECT * FROM clinic_episodes WHERE school_id=%s AND episode_id=%s",
@@ -722,6 +732,7 @@ def _episode_row(school_id: str, episode_id: int) -> Optional[dict[str, Any]]:
     )
 
 
+@school_scoped
 def _require_episode(school_id: str, episode_id: int) -> dict[str, Any]:
     row = _episode_row(school_id, episode_id)
     if row is None:
@@ -827,6 +838,7 @@ def recommend_disposition(student: dict[str, Any],
     }
 
 
+@school_scoped
 def open_episode(school_id: str, student_id: int, *, opened_by: str,
                  arrival_source: str, presenting_complaint: str,
                  triage_level: str = "routine", temperature_c: Any = None,
@@ -931,6 +943,7 @@ def open_episode(school_id: str, student_id: int, *, opened_by: str,
     return get_episode(school_id, int(episode["episode_id"])) or {}
 
 
+@school_scoped
 def list_episodes(school_id: str, *, student_id: Optional[int] = None,
                   status: Optional[str] = None, since: Any = None,
                   until: Any = None, complaint: Optional[str] = None,
@@ -972,6 +985,7 @@ def list_episodes(school_id: str, *, student_id: Optional[int] = None,
     return [_jsonable(r) for r in rows]
 
 
+@school_scoped
 def get_episode(school_id: str, episode_id: int) -> Optional[dict[str, Any]]:
     row = _fetch_one(
         """
@@ -1050,6 +1064,7 @@ def get_episode(school_id: str, episode_id: int) -> Optional[dict[str, Any]]:
     return _jsonable(result)
 
 
+@school_scoped
 def add_observation(school_id: str, episode_id: int, *, recorded_by: str,
                     kind: str, code: str, value_text: Optional[str] = None,
                     value_num: Any = None, unit: Optional[str] = None) -> dict[str, Any]:
@@ -1092,6 +1107,7 @@ def add_observation(school_id: str, episode_id: int, *, recorded_by: str,
     return _jsonable(row)
 
 
+@school_scoped
 def add_action(school_id: str, episode_id: int, *, acted_by: str,
                action_code: str, detail: Any = None) -> dict[str, Any]:
     episode = _require_episode(school_id, episode_id)
@@ -1138,6 +1154,7 @@ def add_action(school_id: str, episode_id: int, *, acted_by: str,
     return _jsonable(row)
 
 
+@school_scoped
 def _approval_status(school_id: str, action_id: Optional[str]) -> Optional[str]:
     if not action_id:
         return None
@@ -1148,6 +1165,7 @@ def _approval_status(school_id: str, action_id: Optional[str]) -> Optional[str]:
     return str(row["status"]) if row else None
 
 
+@school_scoped
 def completeness(school_id: str, episode_id: int) -> dict[str, Any]:
     episode = _require_episode(school_id, episode_id)
     attendance_status = _approval_status(school_id,
@@ -1215,6 +1233,7 @@ def completeness(school_id: str, episode_id: int) -> dict[str, Any]:
     }
 
 
+@school_scoped
 def recompute_status(school_id: str, episode_id: int) -> str:
     episode = _episode_row(school_id, episode_id)
     if episode is None:
@@ -1247,6 +1266,7 @@ def recompute_status(school_id: str, episode_id: int) -> str:
     return status
 
 
+@school_scoped
 def _episode_hash(conn, school_id: str, episode_id: int,
                   episode: dict[str, Any]) -> str:
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -1277,6 +1297,7 @@ def _episode_hash(conn, school_id: str, episode_id: int,
     ).hexdigest()
 
 
+@school_scoped
 def close_episode(school_id: str, episode_id: int, *, closed_by: str,
                   outcome: str, disposition_reason: Optional[str] = None,
                   follow_up_due: Any = None,
@@ -1428,6 +1449,7 @@ def close_episode(school_id: str, episode_id: int, *, closed_by: str,
     return get_episode(school_id, episode_id) or _jsonable(row)
 
 
+@school_scoped
 def mark_incomplete(school_id: str, episode_id: int, *, actor: str,
                     reason: str) -> dict[str, Any]:
     episode = _require_episode(school_id, episode_id)
@@ -1460,6 +1482,7 @@ def mark_incomplete(school_id: str, episode_id: int, *, actor: str,
     return get_episode(school_id, episode_id) or _jsonable(row)
 
 
+@school_scoped
 def reopen_episode(school_id: str, episode_id: int, *, actor: str) -> dict[str, Any]:
     episode = _require_episode(school_id, episode_id)
     if episode.get("status") not in {"CLOSED", "INCOMPLETE"}:
@@ -1490,6 +1513,7 @@ def reopen_episode(school_id: str, episode_id: int, *, actor: str) -> dict[str, 
 # Follow-ups
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def create_followup(school_id: str, *, student_id: Optional[int] = None,
                     episode_id: Optional[int] = None, source: str,
                     reason_code: str, reason: str, detail: Any = None,
@@ -1548,6 +1572,7 @@ def create_followup(school_id: str, *, student_id: Optional[int] = None,
     return _jsonable(row)
 
 
+@school_scoped
 def list_followups(school_id: str, *, status: str = "OPEN",
                    limit: int = 100) -> list[dict[str, Any]]:
     rows = _fetch(
@@ -1558,6 +1583,7 @@ def list_followups(school_id: str, *, status: str = "OPEN",
     return [_jsonable(r) for r in rows]
 
 
+@school_scoped
 def complete_followup(school_id: str, followup_id: int, *, actor: str) -> dict[str, Any]:
     row = _fetch_one(
         "SELECT * FROM clinic_followups WHERE school_id=%s AND followup_id=%s",
@@ -1608,6 +1634,7 @@ def _allergy_conflict(profile: dict[str, Any], medication_code: str,
     return None
 
 
+@school_scoped
 def _valid_consent(school_id: str, student_id: int,
                    medication_code: str) -> tuple[Optional[dict[str, Any]], bool]:
     rows = _fetch(
@@ -1630,6 +1657,7 @@ def _valid_consent(school_id: str, student_id: int,
     return None, expired
 
 
+@school_scoped
 def check_medication_safety(school_id: str, student_id: int,
                             medication_code: str,
                             medication_name: Optional[str] = None) -> dict[str, Any]:
@@ -1712,6 +1740,7 @@ def check_medication_safety(school_id: str, student_id: int,
     }
 
 
+@school_scoped
 def stage_medication(school_id: str, episode_id: int, *, actor: str,
                      medication_code: str, medication_name: Optional[str] = None,
                      dose: str, route: str = "oral",
@@ -1831,7 +1860,7 @@ def stage_medication(school_id: str, episode_id: int, *, actor: str,
             "CLINIC_ADMINISTER_MEDICATION", "WRITE",
             (f"Medication administration for episode {episode_id}; consent and "
              "allergy checks passed. Awaiting human approval."),
-            payload,
+            payload, created_by=actor,
         )
     except Exception:
         conn = _connect()
@@ -1926,6 +1955,7 @@ def apply_medication_administration(payload: dict[str, Any],
 # Attendance reconciliation
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def stage_attendance_effect(school_id: str, episode_id: int, *, actor: str,
                             effect: str, minutes_present: Any = None,
                             attendance_date: Any = None,
@@ -1976,7 +2006,7 @@ def stage_attendance_effect(school_id: str, episode_id: int, *, actor: str,
         "APPLY_CLINIC_ATTENDANCE_EFFECT", "WRITE",
         (f"Attendance reconciliation for clinic episode {episode_id}: "
          f"{effect}. Awaiting human approval."),
-        payload,
+        payload, created_by=actor,
     )
     conn = _connect()
     try:
@@ -2070,6 +2100,7 @@ def _gst_time(value: Any) -> str:
     return "the recorded time"
 
 
+@school_scoped
 def draft_parent_notification(school_id: str, episode_id: int, *,
                               language: Optional[str] = None,
                               priority: Optional[str] = None) -> dict[str, Any]:
@@ -2179,6 +2210,7 @@ def draft_parent_notification(school_id: str, episode_id: int, *,
     }
 
 
+@school_scoped
 def stage_parent_notification(school_id: str, episode_id: int, *, actor: str,
                               channel: str = "email",
                               language: Optional[str] = None,
@@ -2227,7 +2259,7 @@ def stage_parent_notification(school_id: str, episode_id: int, *, actor: str,
         (f"Clinic parent notification for episode {episode_id} "
          f"({draft['facts']['complaint']}); staged from coded episode facts. "
          "Awaiting human approval."),
-        payload,
+        payload, created_by=actor,
     )
     conn = _connect()
     try:
@@ -2366,6 +2398,7 @@ def on_approval_resolved(action_id: str, resolution: str,
 # Pattern detection
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _pattern_item(kind: str, severity: str, title: str, detail: str,
                   school_id: str, *, student_id: Optional[int] = None,
                   episode_ids: Optional[list[int]] = None,
@@ -2406,6 +2439,7 @@ def _pattern_item(kind: str, severity: str, title: str, detail: str,
     }
 
 
+@school_scoped
 def scan_patterns(school_id: str, *, days: int = 30,
                   now: Optional[datetime] = None,
                   thresholds_override: Optional[dict[str, Any]] = None,
@@ -2628,6 +2662,7 @@ def _canonical_hash(payload: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+@school_scoped
 def evidence_pack(school_id: str, *, since: Any = None, until: Any = None,
                   student_id: Optional[int] = None) -> dict[str, Any]:
     end = _as_date(until) or date.today()
@@ -2720,6 +2755,7 @@ def evidence_pack(school_id: str, *, since: Any = None, until: Any = None,
     return pack
 
 
+@school_scoped
 def incident_report(school_id: str, episode_id: int) -> dict[str, Any]:
     episode = get_episode(school_id, episode_id)
     if episode is None:
@@ -2758,6 +2794,7 @@ def incident_report(school_id: str, episode_id: int) -> dict[str, Any]:
             "human_review_required": True}
 
 
+@school_scoped
 def medication_administration_record(school_id: str, *, since: Any = None,
                                      until: Any = None,
                                      student_id: Optional[int] = None,
@@ -2784,6 +2821,7 @@ def medication_administration_record(school_id: str, *, since: Any = None,
 # Medication consent
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def issue_medication_consent(school_id: str, student_id: int, *,
                              medication_code: str, ttl_hours: int = 8760,
                              actor: str) -> dict[str, Any]:
@@ -2832,6 +2870,7 @@ def issue_medication_consent(school_id: str, student_id: int, *,
     }
 
 
+@school_scoped
 def list_medication_consents(school_id: str, student_id: int, *,
                              include_invalid: bool = True) -> list[dict[str, Any]]:
     rows = _fetch(

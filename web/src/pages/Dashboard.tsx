@@ -17,6 +17,7 @@ import {
   Token,
 } from "../components/Ui";
 import { formatMoney, formatTimestamp, humanize } from "../lib/format";
+import { canApproveAny } from "../lib/branding";
 import { useAsync } from "../lib/useAsync";
 
 interface DashboardData {
@@ -28,7 +29,10 @@ interface DashboardData {
 export function Dashboard() {
   const { user } = useAuth();
   const { expert } = useUiMode();
-  const canApprove = Boolean(user?.permissions.includes("approvals"));
+  // Approval is keyed to `domain:approve` scopes. The queue itself is
+  // filtered to the caller's proposal domains server-side; the API re-checks
+  // the domain again at execution, so this flag only decides the section.
+  const canApprove = canApproveAny(user);
   const [nonce, setNonce] = useState(0);
   const { data, error, loading } = useAsync<DashboardData>(async () => {
     const [health, sis, roi] = await Promise.all([api.health(), api.sisStatus(), api.roi()]);
@@ -103,12 +107,14 @@ export function Dashboard() {
               <h2>Needs you</h2>
               <p className="muted">
                 Every write waits here for a named human. Nothing is sent by opening this page.
+                Only proposals in the domains your role can approve are listed.
               </p>
               <ApprovalList compact />
             </section>
           ) : (
             <p className="muted">
-              The human approval queue is available to principals, administrators, and approvers.
+              The human approval queue is for roles with a domain approve key
+              (for example clinic:approve). Ask a school administrator if you need one.
             </p>
           )}
 

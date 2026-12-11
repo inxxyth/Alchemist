@@ -1,10 +1,12 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { appBase } from "./api/client";
 import { AuthProvider, RequirePermission, SignIn, useAuth } from "./auth/AuthContext";
+import { AccessDenied } from "./components/AccessDenied";
 import { Layout } from "./components/Layout";
 import { LocaleProvider } from "./components/LocaleProvider";
 import { UiModeProvider } from "./components/UiModeProvider";
 import { HostBridgeProvider } from "./components/plugin/HostBridge";
+import { canAccess, homePathFor, navAccess } from "./lib/branding";
 import { Audit, Approvals } from "./pages/Approvals";
 import { Artifacts } from "./pages/Artifacts";
 import { Attendance } from "./pages/Attendance";
@@ -21,23 +23,38 @@ import { Plugin } from "./pages/Plugin";
 import { Substitutes } from "./pages/Substitutes";
 import { Templates } from "./pages/Templates";
 
+/**
+ * `/` is the leadership dashboard when the role holds policy read; otherwise
+ * the user is sent to the home their scopes open (clinic, attendance, grading,
+ * outbox, connectors). A role with no readable screen gets the plain-English
+ * denial instead of an empty dashboard.
+ */
+function RoleHome() {
+  const { user, permVersion } = useAuth();
+  if (canAccess(user, navAccess["/"])) return <Dashboard />;
+  const home = homePathFor(user);
+  if (home && home !== "/") return <Navigate to={home} replace />;
+  return (
+    <AccessDenied
+      required={navAccess["/"].scopes ?? []}
+      role={user?.user.role}
+      path="/"
+      homePath={home}
+      permVersion={permVersion}
+    />
+  );
+}
+
 function Routing() {
   return (
     <BrowserRouter basename={appBase()}>
       <Routes>
         <Route element={<Layout />}>
-          <Route
-            index
-            element={
-              <RequirePermission permission="dashboard">
-                <Dashboard />
-              </RequirePermission>
-            }
-          />
+          <Route index element={<RoleHome />} />
           <Route
             path="plugin"
             element={
-              <RequirePermission permission="chat">
+              <RequirePermission rule={navAccess["/plugin"]}>
                 <Plugin />
               </RequirePermission>
             }
@@ -45,7 +62,7 @@ function Routing() {
           <Route
             path="operations"
             element={
-              <RequirePermission permission="chat">
+              <RequirePermission rule={navAccess["/operations"]}>
                 <Operations />
               </RequirePermission>
             }
@@ -53,7 +70,7 @@ function Routing() {
           <Route
             path="chat"
             element={
-              <RequirePermission permission="chat">
+              <RequirePermission rule={navAccess["/chat"]}>
                 <Chat />
               </RequirePermission>
             }
@@ -61,7 +78,7 @@ function Routing() {
           <Route
             path="artifacts"
             element={
-              <RequirePermission permission="chat">
+              <RequirePermission rule={navAccess["/artifacts"]}>
                 <Artifacts />
               </RequirePermission>
             }
@@ -69,7 +86,7 @@ function Routing() {
           <Route
             path="attendance"
             element={
-              <RequirePermission permission="approvals">
+              <RequirePermission rule={navAccess["/attendance"]}>
                 <Attendance />
               </RequirePermission>
             }
@@ -77,7 +94,7 @@ function Routing() {
           <Route
             path="clinic"
             element={
-              <RequirePermission permission="clinic">
+              <RequirePermission rule={navAccess["/clinic"]}>
                 <Clinic />
               </RequirePermission>
             }
@@ -85,7 +102,7 @@ function Routing() {
           <Route
             path="compliance"
             element={
-              <RequirePermission permission="compliance">
+              <RequirePermission rule={navAccess["/compliance"]}>
                 <Compliance />
               </RequirePermission>
             }
@@ -93,7 +110,7 @@ function Routing() {
           <Route
             path="grading"
             element={
-              <RequirePermission permission="curriculum">
+              <RequirePermission rule={navAccess["/grading"]}>
                 <Grading />
               </RequirePermission>
             }
@@ -101,7 +118,7 @@ function Routing() {
           <Route
             path="curriculum"
             element={
-              <RequirePermission permission="curriculum">
+              <RequirePermission rule={navAccess["/curriculum"]}>
                 <Curriculum />
               </RequirePermission>
             }
@@ -109,7 +126,7 @@ function Routing() {
           <Route
             path="substitutes"
             element={
-              <RequirePermission permission="substitutes">
+              <RequirePermission rule={navAccess["/substitutes"]}>
                 <Substitutes />
               </RequirePermission>
             }
@@ -117,7 +134,7 @@ function Routing() {
           <Route
             path="approvals"
             element={
-              <RequirePermission permission="approvals">
+              <RequirePermission rule={navAccess["/approvals"]}>
                 <Approvals />
               </RequirePermission>
             }
@@ -125,7 +142,7 @@ function Routing() {
           <Route
             path="templates"
             element={
-              <RequirePermission permission="templates.manage">
+              <RequirePermission rule={navAccess["/templates"]}>
                 <Templates />
               </RequirePermission>
             }
@@ -133,7 +150,7 @@ function Routing() {
           <Route
             path="connectors"
             element={
-              <RequirePermission permission="chat">
+              <RequirePermission rule={navAccess["/connectors"]}>
                 <Connectors />
               </RequirePermission>
             }
@@ -141,7 +158,7 @@ function Routing() {
           <Route
             path="audit"
             element={
-              <RequirePermission permission="audit">
+              <RequirePermission rule={navAccess["/audit"]}>
                 <Audit />
               </RequirePermission>
             }
@@ -149,12 +166,12 @@ function Routing() {
           <Route
             path="graph"
             element={
-              <RequirePermission permission="graph">
+              <RequirePermission rule={navAccess["/graph"]}>
                 <Graph />
               </RequirePermission>
             }
           />
-          <Route path="*" element={<Dashboard />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
     </BrowserRouter>

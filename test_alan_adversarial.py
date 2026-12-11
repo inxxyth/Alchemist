@@ -32,6 +32,7 @@ import clinic_service
 import main
 import policy_pack
 from alan import artifact_registry, constants
+from rbac_test_support import session_headers
 
 KEY_A = "adv-alpha-key"
 KEY_B = "adv-beta-key"
@@ -46,7 +47,14 @@ CURFEW = {
 }
 
 
+_KEY_SCHOOLS: dict[str, str] = {}
+
+
 def _headers(key: str) -> dict[str, str]:
+    school = _KEY_SCHOOLS.get(key)
+    if school:
+        return session_headers("principal", school,
+                               person_id=f"pytest-adv-{key}")
     return {"X-API-Key": key}
 
 
@@ -93,9 +101,12 @@ def tenants(monkeypatch):
     beta = f"pytest_adv_b_{uuid.uuid4().hex[:10]}"
     _apply_schema()
     monkeypatch.setattr(main, "API_KEYS", {alpha: KEY_A, beta: KEY_B})
+    _KEY_SCHOOLS.clear()
+    _KEY_SCHOOLS.update({KEY_A: alpha, KEY_B: beta})
     policy_pack.register_school_pack(alpha, policy_pack.default_pack_dir())
     policy_pack.register_school_pack(beta, policy_pack.default_pack_dir())
     yield alpha, beta
+    _KEY_SCHOOLS.clear()
     for school_id in (alpha, beta):
         _cleanup(school_id)
     policy_pack.clear_school_pack_registry()
@@ -253,18 +264,24 @@ def test_force_cannot_bypass_the_parent_message_curfew(
         f"/api/v1/approvals/{action_id}/execute", headers=_headers(KEY_A),
         json={"decision": "approve", "reviewer": "principal", "force": True},
     )
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "CURFEW_ACTIVE"
+    # G1: force cannot bypass the curfew; the routine row is queued, not sent.
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["status"] == "PENDING_RELEASE"
+    assert body["deferred"] is True
+    assert body["release_at"]
+    assert body["executed_result"] is None
     assert _outbox_count(action_id) == 0
     with main.get_pg_cursor() as (cur, _conn):
         cur.execute(
             "SELECT status FROM approval_actions WHERE action_id=%s",
             (action_id,))
-        assert cur.fetchone()[0] == "PENDING_HUMAN_APPROVAL"
+        assert cur.fetchone()[0] == "PENDING_RELEASE"
 
-    rows = _audit(alpha, "SEND_PARENT_NOTIFICATION", "BLOCKED")
-    assert any(row.get("refusal_code") == "CURFEW_ACTIVE"
-               and row.get("force") is True for row in rows)
+    rows = _audit(alpha, "approval.deferred", "DEFERRED")
+    assert any(row.get("force") is True
+               and row.get("deferred_reason") == "CURFEW_ACTIVE"
+               for row in rows)
 
 
 def test_only_an_explicit_urgent_priority_bypasses_the_curfew(
@@ -336,10 +353,16 @@ def test_a_batch_obeys_the_curfew_per_item(tenants, client, monkeypatch):
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["counts"]["blocked"] == 2, body
+    assert body["counts"]["deferred"] == 2, body
+    assert body["counts"]["blocked"] == 0, body
     assert body["counts"]["executed"] == 0, body
-    assert _pending_count(alpha, batch_id) == 2
-    assert _outbox_count(body["items"][0]["action_id"]) == 0
+    assert all(item["status"] == "PENDING_RELEASE"
+               for item in body["items"]), body
+    assert all(item["release_at"] for item in body["items"]), body
+    assert _pending_count(alpha, batch_id) == 0
+    assert len(main.approval_store.deferred(school_id=alpha)) == 2
+    for item in body["items"]:
+        assert _outbox_count(item["action_id"]) == 0
 
 
 # ---------------------------------------------------------------------------

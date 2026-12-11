@@ -53,7 +53,8 @@ NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
 NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "msoe_graph_2026")
 
-from db_config import PG_CONFIG
+from db_config import PG_CONFIG, pg_connect
+from tenant_context import school_scoped, tenant_scope
 
 POLICY_VAULT = Path(__file__).resolve().parent / "policy_vault"
 
@@ -517,10 +518,16 @@ def ingest_policies(driver: Any, policies: list[ParsedPolicy], config: PackConfi
 # SIS bridge
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def fetch_flagged_students(school_id: str = "default") -> list[StudentRisk]:
-    """Fetch one StudentRisk per (student, risk_type) pair from PostgreSQL."""
+    """Fetch one StudentRisk per (student, risk_type) pair from PostgreSQL.
+
+    Phase C5: query connection via ``db_config.pg_connect()`` (runtime role;
+    ``@school_scoped`` stamps the tenant GUC from ``school_id``). No PG DDL
+    runs in this module, so there is no owner connection here.
+    """
     try:
-        conn = psycopg2.connect(**PG_CONFIG)
+        conn = pg_connect()
     except psycopg2.OperationalError as exc:
         raise RuntimeError(f"PostgreSQL connection failed: {exc}") from exc
 
@@ -765,29 +772,8 @@ def run_secondary_test(driver: Any) -> list[dict[str, Any]]:
 # Main
 # ---------------------------------------------------------------------------
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Build MSOE Knowledge Graph")
-    parser.add_argument(
-        "--pack",
-        default=str(POLICY_VAULT),
-        help="policy pack directory to load (default: policy_vault)",
-    )
-    parser.add_argument(
-        "--wipe",
-        action="store_true",
-        help="DETACH DELETE all nodes before rebuilding (destructive)",
-    )
-    parser.add_argument(
-        "--wipe-only",
-        action="store_true",
-        help="Only wipe existing graph data and exit",
-    )
-    parser.add_argument(
-        "--school-id",
-        default="default",
-        help="School identifier for scoped MERGEs (default: 'default')",
-    )
-    args = parser.parse_args()
+def _run_build(args: argparse.Namespace) -> int:
+    """The graph build itself; :func:`main` wraps it in the tenant scope."""
     school_id = args.school_id
     pack_dir = Path(args.pack)
 
@@ -933,6 +919,36 @@ def main() -> int:
     print("GRAPH SEED COMPLETE — no errors.")
     print("=" * 72)
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build MSOE Knowledge Graph")
+    parser.add_argument(
+        "--pack",
+        default=str(POLICY_VAULT),
+        help="policy pack directory to load (default: policy_vault)",
+    )
+    parser.add_argument(
+        "--wipe",
+        action="store_true",
+        help="DETACH DELETE all nodes before rebuilding (destructive)",
+    )
+    parser.add_argument(
+        "--wipe-only",
+        action="store_true",
+        help="Only wipe existing graph data and exit",
+    )
+    parser.add_argument(
+        "--school-id",
+        default="default",
+        help="School identifier for scoped MERGEs (default: 'default')",
+    )
+    args = parser.parse_args()
+    # Phase C5: this script is per-school by design (one --school-id per run),
+    # so the whole build runs inside that tenant scope and the runtime PG
+    # connection stamps the matching app.current_tenant_id GUC.
+    with tenant_scope(args.school_id):
+        return _run_build(args)
 
 
 if __name__ == "__main__":

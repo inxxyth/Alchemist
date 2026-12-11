@@ -79,7 +79,10 @@ def _session(client: TestClient, school: str, person: str,
     return {"Authorization": f"Bearer {response.json()['token']}"}
 
 
-def test_front_office_cannot_see_clinic_fees_or_approvals(school, client):
+def test_front_office_cannot_see_clinic_fees_or_admin_surfaces(school, client):
+    # docs/RBAC-PLAN.md §2 decision 3 + §3: front office keeps routine
+    # attendance/family work (attendance:approve) but never clinic, leadership
+    # dashboards, audit or connector administration.
     headers = _session(client, school, "FO-1", "front office")
     me = client.get("/api/v1/me", headers=headers)
     assert me.status_code == 200, me.text
@@ -88,28 +91,34 @@ def test_front_office_cannot_see_clinic_fees_or_approvals(school, client):
     for forbidden in ("clinic", "compliance", "executive", "approvals",
                       "audit", "timetable.generate"):
         assert forbidden not in permissions
+    scopes = set(me.json()["scopes"])
+    assert "attendance:approve" in scopes
+    assert "family:approve" in scopes
+    assert not any(scope.startswith("clinic:") for scope in scopes)
 
-    # Clinic detail, fee-risk analysis, audit and approvals are refused by the
-    # API, not merely hidden in the SPA.
+    # Clinic detail and leadership data stay refused by the API, not merely
+    # hidden in the SPA.
     assert client.get("/api/v1/clinic/students", headers=headers).status_code == 403
-    assert client.post(
-        "/api/v1/audit/compliance", headers=headers,
-        json={"school_id": school}).status_code == 403
     assert client.post(
         "/api/v1/executive/query", headers=headers,
         json={"query": "Show fee overdue students", "school_id": school},
     ).status_code == 403
-    assert client.get("/api/v1/approvals/pending", headers=headers).status_code == 403
-    assert client.get(
-        "/api/v1/attendance/outreach", headers=headers).status_code == 403
+    assert client.get("/api/v1/audit/log", headers=headers).status_code == 403
 
-    # The desk still has chat and the read-only ROI/worklog surface.
+    # The attendance desk and its approval queue are now explicitly allowed:
+    # attendance:approve is the front office's routine authority.
+    assert client.get("/api/v1/approvals/pending",
+                      headers=headers).status_code == 200
+    assert client.get(
+        "/api/v1/attendance/outreach", headers=headers).status_code == 200
+
+    # Chat remains a content surface; ROI does not. The connectors prefix is
+    # per-person staff surfaces (health/connect/revoke, _require_chat), not
+    # connector admin: docs/RBAC-PLAN.md decision 4 keeps the IT admin to
+    # zero student content, and front_office legitimately connects their own
+    # Gmail for family drafts (decision table §3: family:approve routine).
     assert client.get("/api/v1/chat/threads", headers=headers).status_code == 200
-    roi = client.get("/api/v1/roi/report", headers=headers)
-    assert roi.status_code == 200, roi.text
-    body = roi.text.lower()
-    assert "fee_ledgers" not in body
-    assert "fee_overdue" not in body
+    assert client.get("/api/v1/roi/report", headers=headers).status_code == 403
     assert client.get(
         "/api/v1/plugin/connectors", headers=headers).status_code == 200
 

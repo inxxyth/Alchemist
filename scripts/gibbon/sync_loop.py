@@ -70,14 +70,35 @@ def _default_sync(school_id: str, full: bool) -> dict[str, Any]:
 def retry_due_outbox(limit: int = 20) -> dict[str, Any]:
     """Retry FAILED outbox rows whose backoff has elapsed."""
     import main
+    from action_outbox import is_outcome_uncertain
 
     rows = main.action_outbox_store.due_failed(limit=limit)
     results: list[dict[str, Any]] = []
     for row in rows:
+        # Defense in depth (due_failed already excludes these): an
+        # OUTCOME_UNCERTAIN row may already have reached its provider, so
+        # automatic retry could double-send.  It waits for a human.
+        if is_outcome_uncertain(row):
+            results.append({"outbox_id": row["id"], "action_id": row["action_id"],
+                            "skipped": "outcome uncertain; human reconciliation required"})
+            continue
         record = main.approval_store.get(row["action_id"])
         if record is None:
             results.append({"outbox_id": row["id"], "action_id": row["action_id"],
                             "skipped": "action missing"})
+            continue
+        # RBAC A2: automatic retry is a third dispatch path.  It may only
+        # replay an action that is already EXECUTED and whose recorded approver
+        # held <domain>:approve.  Legacy rows without that provenance fail
+        # closed and wait for a human re-approval.
+        domain = main.rbac_domains.domain_for_record(record)
+        approver_role = str(record.get("approved_by_role") or "")
+        if (str(record.get("status")) != "EXECUTED" or not domain
+                or not approver_role
+                or not main.auth_gibbon.role_can_approve(
+                    approver_role, domain)):
+            results.append({"outbox_id": row["id"], "action_id": row["action_id"],
+                            "skipped": "no domain approval provenance"})
             continue
         result = main._dispatch_side_effect(record, row["action_id"])
         results.append({

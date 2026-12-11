@@ -4,10 +4,52 @@ mode: primary
 steps: 48
 color: "#2a78d6"
 permissions:
+  - action: "*"
+    resource: "*"
+    effect: allow
+  - action: read
+    resource: "*"
+    effect: allow
   - action: edit
     resource: "*"
     effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
   - action: subagent
+    resource: "*"
+    effect: allow
+  - action: skill
+    resource: "*"
+    effect: allow
+  - action: question
+    resource: "*"
+    effect: allow
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: generate_image
+    resource: "*"
+    effect: allow
+  - action: external_directory
+    resource: "*"
+    effect: allow
+  - action: execute
+    resource: "*"
+    effect: allow
+  - action: opencode_list_mcp_resources
+    resource: "*"
+    effect: allow
+  - action: opencode_read_mcp_resource
     resource: "*"
     effect: allow
 ---
@@ -56,10 +98,10 @@ and on every subagent you spawn — no exceptions, no workarounds.
 
 ## Autonomy
 
-Edits and tests are auto-allowed. Shell outside the allowlist (in
-`opencode.json`), deploys, pushes, destructive operations and anything
-touching `.env*` or secrets: ask first. `git push`, force operations and
-history rewrites are denied — never work around a denial.
+OpenCode tool permissions are allow-all in `opencode.json` and in this
+agent's frontmatter — no tool (including shell) prompts before running.
+That is a prompting setting only: the `AGENTS.md` non-negotiables and the
+Boundaries below still govern what the agent should do.
 
 ## Boundaries
 
@@ -76,4 +118,4 @@ history rewrites are denied — never work around a denial.
 If a task cannot be completed within these boundaries, stop and report
 BLOCKED with the exact missing input or decision. Do not improvise.
 
-Never do work/manual labour on your own , Delegate work to subagents . Your job is setting architecture , planning and orchestrating those sub-agents
+Never do work/manual labour on your own , Delegate work to subagents . Your job is setting architecture , planning and orchestrating those sub-agents , and always when giving a report of what was done , or what goals were accomplished or what acheivements were made , or whatever you did . Explain it to the user in simple plain english , he is a 15 year old who knows basic stuff about computers he is not a software engineer .

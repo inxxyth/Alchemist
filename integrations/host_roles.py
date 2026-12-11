@@ -16,11 +16,14 @@ from __future__ import annotations
 from typing import Any, Optional
 
 #: Gibbon role names (the host ships a role table; these are the demo's).
+#: RBAC Phase A1: school IT roles resolve to ``system_admin`` (system/
+#: connector/RBAC/audit only, never student content or approvals).  A Head of
+#: Department keeps teacher scopes plus the Phase B department marker.
 GIBBON_ROLE_MAP: dict[str, str] = {
     "gibbon_admin": "admin",
-    "System Administrator": "admin",
-    "IT Administrator": "admin",
-    "IT Support": "admin",
+    "System Administrator": "system_admin",
+    "IT Administrator": "system_admin",
+    "IT Support": "system_admin",
     "Head Teacher": "principal",
     "Head of School": "principal",
     "Principal": "principal",
@@ -32,6 +35,7 @@ GIBBON_ROLE_MAP: dict[str, str] = {
     "Front Office": "front_office",
     "Registrar": "front_office",
     "Teacher": "teacher",
+    "Head of Department": "dept_head",
     "PE Teacher": "pe_teacher",
     "School Nurse": "nurse",
     "Lead Nurse": "nurse",
@@ -40,15 +44,16 @@ GIBBON_ROLE_MAP: dict[str, str] = {
 #: iSAMS role names.
 ISAMS_ROLE_MAP: dict[str, str] = {
     "Teacher": "teacher",
-    "Head of Department": "teacher",
+    "Head of Department": "dept_head",
     "Principal": "principal",
     "Headmaster": "headmaster",
     "Head of School": "principal",
     "Vice Principal": "vice_principal",
     "Deputy Head": "vice_principal",
     "School Administrator": "admin",
-    "System Administrator": "admin",
-    "IT Manager": "admin",
+    "System Administrator": "system_admin",
+    "IT Manager": "system_admin",
+    "IT Administrator": "system_admin",
     "Registrar": "front_office",
     "Front Office": "front_office",
     "School Nurse": "nurse",
@@ -61,12 +66,14 @@ ISAMS_ROLE_MAP: dict[str, str] = {
 #: PowerSchool role names.
 POWERSCHOOL_ROLE_MAP: dict[str, str] = {
     "Teacher": "teacher",
+    "Head of Department": "dept_head",
     "Principal": "principal",
     "Assistant Principal": "vice_principal",
     "Vice Principal": "vice_principal",
     "School Administrator": "admin",
     "PowerSchool Administrator": "admin",
-    "System Administrator": "admin",
+    "System Administrator": "system_admin",
+    "IT Administrator": "system_admin",
     "Registrar": "front_office",
     "Front Office": "front_office",
     "School Nurse": "nurse",

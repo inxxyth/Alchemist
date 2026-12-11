@@ -19,6 +19,8 @@ from agent import AgentRuntime, policy, trace
 from agent.schema import AgentServices
 from llm_client import external_inference_allowed
 
+from tenant_context import school_scoped, tenant_scope
+
 from . import chat_service
 from . import goals as goal_service
 from .ddl import ensure_schema
@@ -57,10 +59,16 @@ class DurableWorker:
 
     def _heartbeat_loop(self, school_id: str, goal_id: str,
                         stop: threading.Event, lease_lost: threading.Event) -> None:
+        # Phase C2: a fresh thread does not inherit the caller's ContextVar,
+        # so set the tenant inside this thread from the claimed goal's
+        # school_id. (heartbeat_goal is also @school_scoped in goals.py;
+        # nesting the same scope here keeps the contract local to the
+        # thread that owns the loop.)
         while not stop.wait(self.heartbeat_seconds):
             try:
-                renewed = goal_service.heartbeat_goal(
-                    school_id, goal_id, self.worker_id, self.lease_seconds)
+                with tenant_scope(school_id):
+                    renewed = goal_service.heartbeat_goal(
+                        school_id, goal_id, self.worker_id, self.lease_seconds)
             except Exception:
                 renewed = False
             if not renewed:
@@ -74,6 +82,9 @@ class DurableWorker:
         """Recover expired leases and cancel any stranded runs.
 
         A worker scoped to one school must not clear another tenant's leases.
+        ``school_id=None`` recovery runs on the system connection inside
+        goals.recover_expired_goals (recovery/claim only); each stranded
+        run is then cancelled under that goal's own tenant scope.
         """
         recovered = goal_service.recover_expired_goals(
             self.worker_id, school_id=school_id)
@@ -81,7 +92,9 @@ class DurableWorker:
             run_id = goal.get("active_run_id")
             if run_id:
                 try:
-                    trace.cancel(str(run_id), "Expired worker lease recovered")
+                    with tenant_scope(str(goal.get("school_id") or "")):
+                        trace.cancel(str(run_id),
+                                     "Expired worker lease recovered")
                 except Exception:
                     pass
         return recovered
@@ -227,6 +240,7 @@ class DurableWorker:
         run["_goal_finalized"] = True
         return run
 
+    @school_scoped
     def run_once(self, school_id: Optional[str] = None) -> dict[str, Any]:
         """Recover, claim and execute at most one goal."""
         self.recover(school_id)
@@ -246,12 +260,18 @@ class DurableWorker:
         heartbeat.start()
         finalized = False
         try:
-            if self.executor is not None:
-                result = self.executor(goal)
-                finalized = True
-            else:
-                result = self._execute_goal(goal, lease_lost)
-                finalized = bool(result.get("_goal_finalized"))
+            # Execution runs under the claimed goal's tenant and goals.py
+            # query connections are runtime-role + GUC stamped. The
+            # claim/recover above is cross-school when school_id is None
+            # (system connection, claim only). The heartbeat thread sets
+            # its own tenant_scope inside _heartbeat_loop.
+            with tenant_scope(str(goal["school_id"])):
+                if self.executor is not None:
+                    result = self.executor(goal)
+                    finalized = True
+                else:
+                    result = self._execute_goal(goal, lease_lost)
+                    finalized = bool(result.get("_goal_finalized"))
             return {
                 "claimed": True,
                 "worker_id": self.worker_id,
@@ -263,9 +283,10 @@ class DurableWorker:
             heartbeat.join(timeout=self.heartbeat_seconds + 1)
             if finalized:
                 try:
-                    goal_service.release_goal(
-                        str(goal["school_id"]), str(goal["goal_id"]),
-                        self.worker_id)
+                    with tenant_scope(str(goal["school_id"])):
+                        goal_service.release_goal(
+                            str(goal["school_id"]), str(goal["goal_id"]),
+                            self.worker_id)
                 except Exception:
                     pass
             # A failed finalization deliberately retains the lease. Once it

@@ -18,7 +18,11 @@ The day has three parts, and only one of them can leave the instance:
     Reachable only from ``_dispatch_side_effect`` after the human click, with
     the approval id, through the replay-safe outbox.  It refuses without an
     approval id and refuses when the staging person's Teams account is no
-    longer active; ``force`` cannot bypass either.
+    longer active; ``force`` cannot bypass either.  Scope split (plan §2,
+    Phase I1): the read surface declares read scopes only; the send scope is
+    exercised solely by ``ComposioTeamsConnector.send`` behind
+    :func:`deliver_message`, whose sole caller is the approved dispatch in
+    ``main.py``.
 
 Deliberately absent: any inbound listener, any ``@mention`` subscription, any
 live meeting join, any recording, and any Azure application.  Composio supplies
@@ -51,13 +55,26 @@ TEAMS_CATEGORY = "WRITE"
 #: The Composio toolkit that exposes Teams read/send actions.
 TEAMS_TOOLKIT = "microsoft_teams"
 
-#: Least privilege.  No Chat.ReadWrite.All, no online-meetings scope: Alan does
-#: not join or record meetings on Day 16.
-TEAMS_SCOPES: tuple[str, ...] = (
+#: Read surface (plan §2, Phase I1): every read path — channels, messages and
+#: the health/manifest ``scopes`` claims on both connector classes — declares
+#: ONLY these.  No send permission is requested by any read path.  No
+#: Chat.ReadWrite.All, no online-meetings scope: Alan does not join or record
+#: meetings on Day 16.
+TEAMS_READ_SCOPES: tuple[str, ...] = (
     "ChannelMessage.Read.All",
-    "ChannelMessage.Send",
     "Team.ReadBasic.All",
 )
+
+#: The single send permission, kept apart from the read surface.  Referenced
+#: only via ``ComposioTeamsConnector.send_scopes`` by that send helper, which
+#: is reachable solely through :func:`deliver_message` in the approved
+#: dispatch (``main.py``'s ``_dispatch_teams_message`` is its sole caller).
+TEAMS_SEND_SCOPES: tuple[str, ...] = ("ChannelMessage.Send",)
+
+#: Backwards-compatible alias: a connector's declared ``scopes`` are the READ
+#: scopes.  The full set this module ever needs is
+#: ``TEAMS_READ_SCOPES + TEAMS_SEND_SCOPES``, never requested together.
+TEAMS_SCOPES = TEAMS_READ_SCOPES
 
 MAX_MESSAGES = 20
 MAX_CHANNELS = 20
@@ -119,7 +136,7 @@ class FixtureTeamsConnector(connectors.FixtureConnector):
     id = TEAMS_CONNECTOR
     env_name = connectors.constants.CONNECTOR_SECRET_ENVS.get(
         TEAMS_CONNECTOR, "COMPOSIO_API_KEY")
-    scopes = TEAMS_SCOPES
+    scopes = TEAMS_READ_SCOPES
 
     def channels(self, school_id: str, *,
                  person_id: Optional[str] = None) -> list[dict[str, Any]]:
@@ -166,11 +183,16 @@ class FixtureTeamsConnector(connectors.FixtureConnector):
 
 
 class ComposioTeamsConnector(connectors.ComposioConnector):
-    """Read/draft over a Composio Teams session.  ``send`` needs an approval."""
+    """Read/draft over a Composio Teams session.  ``send`` needs an approval.
+
+    Declared ``scopes`` are the read scopes only; ``send_scopes`` is separate
+    and is exercised solely by :meth:`send` behind the approved dispatch.
+    """
 
     id = TEAMS_CONNECTOR
     toolkit = TEAMS_TOOLKIT
-    scopes = TEAMS_SCOPES
+    scopes = TEAMS_READ_SCOPES
+    send_scopes = TEAMS_SEND_SCOPES
     read_tool_hints = ("LIST_CHANNELS", "GET_CHANNELS", "LIST_CHANNEL_MESSAGES",
                        "GET_CHANNEL_MESSAGES", "FETCH_MESSAGES")
     draft_tool_hints = ()
@@ -231,7 +253,13 @@ class ComposioTeamsConnector(connectors.ComposioConnector):
 
     def send(self, school_id: str, payload: Mapping[str, Any], *,
              approval_id: str) -> dict[str, Any]:
-        """Send one already-approved message.  Unreachable from Alan's UI."""
+        """Send one already-approved message.  Unreachable from Alan's UI.
+
+        This helper is the only place the send scopes are exercised, and it
+        is reachable solely via :func:`deliver_message` from the approved
+        dispatch in ``main.py`` (``_dispatch_teams_message``) — never from a
+        read path, a chat turn or a card.
+        """
         if not _text(approval_id):
             raise connectors.ConnectorApprovalRequired(
                 "refusing to send to Teams without an approval_id")
@@ -251,6 +279,7 @@ class ComposioTeamsConnector(connectors.ComposioConnector):
             "channel": "teams",
             "message_id": message_id,
             "tool": tool,
+            "scopes": list(self.send_scopes),
             "idempotent": False,
         }
 
@@ -297,7 +326,7 @@ def health(school_id: str, person_id: Optional[str], *,
     row = account(school_id, person)
     connector = teams_connector()
     base = {"connector": TEAMS_CONNECTOR, "label": "Microsoft Teams",
-            "scopes": list(TEAMS_SCOPES), "account": row}
+            "scopes": list(TEAMS_READ_SCOPES), "account": row}
     if row is None:
         return {**base, "status": "BLOCKED", "reason": "NOT_CONNECTED",
                 "detail": "Connect Microsoft Teams for this staff member."}
@@ -522,7 +551,7 @@ def stage(school_id: str, person_id: Optional[str], *, approval_store: Any,
         "Rendered and recorded only; nothing sent until a human approves."
     )
     approval_id = approval_store.stage(
-        TEAMS_ACTION, TEAMS_CATEGORY, reason, payload)
+        TEAMS_ACTION, TEAMS_CATEGORY, reason, payload, created_by=actor)
     _audit("teams.message.stage", "STAGED", school_id, actor, {
         "approval_id": approval_id,
         "channel_ref": hashlib.sha256(key.encode("utf-8")).hexdigest()[:12],
@@ -585,7 +614,7 @@ def staged(school_id: str, limit: int = 5) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Approved send (called only from _dispatch_side_effect)
+# Approved send (sole caller: main.py _dispatch_teams_message)
 # ---------------------------------------------------------------------------
 
 def deliver_message(payload: Mapping[str, Any], *, approval_id: str) -> dict[str, Any]:
@@ -594,6 +623,11 @@ def deliver_message(payload: Mapping[str, Any], *, approval_id: str) -> dict[str
     ``approval_id`` is mandatory: this is the only outbound Teams path, so it
     must refuse to run outside an approved side effect.  The staging person's
     account must still be active — a revoked consent is a refusal, not a retry.
+
+    Sole caller: ``main.py``'s ``_dispatch_teams_message`` (approved execute
+    through the replay-safe outbox).  No read path, chat turn or UI handler
+    calls this, and the send scope is exercised only inside
+    ``ComposioTeamsConnector.send`` below that gate.
     """
     if not _text(approval_id):
         raise TeamsError(
@@ -970,7 +1004,9 @@ __all__ = [
     "FixtureTeamsConnector",
     "TEAMS_ACTION",
     "TEAMS_CONNECTOR",
+    "TEAMS_READ_SCOPES",
     "TEAMS_SCOPES",
+    "TEAMS_SEND_SCOPES",
     "TEAMS_TOOLKIT",
     "TeamsError",
     "account",

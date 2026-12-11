@@ -12,3 +12,9 @@ openpyxl>=3.1
 Pillow>=10.0
 reportlab>=4.0
 pypdf>=4.0
+# OIDC/SSO (Google Workspace + Microsoft Entra ID) — the only new dependency
+# for the SSO workstream; JWKS verification and cryptography come with it.
+PyJWT[crypto]>=2.8
+# Classroom token vault (alan/token_vault.py) AES-256-GCM at rest. Declared
+# directly because vault code imports it even though PyJWT[crypto] brings it in.
+cryptography>=42.0

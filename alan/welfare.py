@@ -40,8 +40,10 @@ import pii_guard
 import policy_pack
 from attendance_policy import STAGE_SEN_SUPPORT_REVIEW
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import evidence
-from .ddl import PG_CONFIG
 
 RISK_TYPE = "CLINIC_SAFEGUARDING_REVIEW"
 PG_CONNECT_TIMEOUT = 5
@@ -99,7 +101,9 @@ def thresholds() -> dict[str, Any]:
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
@@ -131,6 +135,7 @@ def _table_present(table: str) -> bool:
 # Signal collection
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _clinic_visits(school_id: str, since: datetime) -> dict[int, dict[str, Any]]:
     if not _table_present("clinic_episodes"):
         return {}
@@ -149,6 +154,7 @@ def _clinic_visits(school_id: str, since: datetime) -> dict[int, dict[str, Any]]
     } for row in rows}
 
 
+@school_scoped
 def _absences(school_id: str, since: date, until: date
               ) -> dict[int, dict[str, Any]]:
     rows = _rows(
@@ -191,6 +197,7 @@ def _absences(school_id: str, since: date, until: date
     return grouped
 
 
+@school_scoped
 def _grade_drops(school_id: str, since: datetime
                  ) -> dict[int, dict[str, Any]]:
     if not _table_present("grade_submissions"):
@@ -225,6 +232,7 @@ def _grade_drops(school_id: str, since: datetime
     return worst
 
 
+@school_scoped
 def _sen_profiles(school_id: str) -> dict[int, dict[str, Any]]:
     if not _table_present("sen_profiles"):
         return {}
@@ -240,6 +248,7 @@ def _sen_profiles(school_id: str) -> dict[int, dict[str, Any]]:
     } for row in rows}
 
 
+@school_scoped
 def _roster(school_id: str, limit: int) -> dict[int, dict[str, Any]]:
     rows = _rows(
         "SELECT student_id, first_name, last_name, grade_level "
@@ -288,6 +297,7 @@ def _family_draft() -> dict[str, Any]:
     }
 
 
+@school_scoped
 def scan_welfare_cases(
     school_id: str = "default",
     *,
@@ -427,6 +437,7 @@ def scan_welfare_cases(
     }
 
 
+@school_scoped
 def suppressed_student_ids(
     school_id: str = "default",
     *,

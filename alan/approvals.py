@@ -30,8 +30,10 @@ import psycopg2
 import psycopg2.extras
 
 import pii_guard
+import rbac_domains
 
-from .ddl import PG_CONFIG
+from db_config import pg_connect, system_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -95,6 +97,7 @@ def _now() -> str:
 # The rejection chip
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def store_rejection_chip(*, school_id: str, actor: str, action: str,
                          action_id: str, note: str,
                          rejected_at: str | None = None) -> dict[str, Any]:
@@ -111,7 +114,7 @@ def store_rejection_chip(*, school_id: str, actor: str, action: str,
         "rejected_at": rejected_at or _now(),
     }
     key = chip_key(action)
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -139,6 +142,7 @@ def store_rejection_chip(*, school_id: str, actor: str, action: str,
         conn.close()
 
 
+@school_scoped
 def rejection_chip(school_id: str, action: str,
                    action_id: str | None = None) -> Optional[dict[str, Any]]:
     """The chip for one rejection, or ``None`` when none was written.
@@ -149,7 +153,7 @@ def rejection_chip(school_id: str, action: str,
     never be explained with a newer reviewer's words. Pass ``None`` only to ask
     "was this action type ever rejected?".
     """
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             if action_id is None:
@@ -233,6 +237,7 @@ def rejection_block(record: Mapping[str, Any]) -> Optional[dict[str, Any]]:
 # Recently rejected actions (read only)
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def rejected_actions(school_id: str, limit: int = 10) -> list[dict[str, Any]]:
     """The most recently rejected actions, each with its rejection block.
 
@@ -240,14 +245,14 @@ def rejected_actions(school_id: str, limit: int = 10) -> list[dict[str, Any]]:
     comes back to a rejection they want to re-stage. Read-only: it selects
     rows and never changes one.
     """
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 """
                 SELECT action_id, school_id, action, category, reason, payload,
                        status, created_at, resolved_at, resolution,
-                       executed_result, rejection_reason
+                       executed_result, rejection_reason, domain, created_by
                   FROM approval_actions
                  WHERE school_id = %s AND status = 'REJECTED'
                  ORDER BY resolved_at DESC NULLS LAST, action_id DESC
@@ -265,10 +270,11 @@ def rejected_actions(school_id: str, limit: int = 10) -> list[dict[str, Any]]:
 # Re-stage bookkeeping (reads only — the insert belongs to ApprovalStore)
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def restage_children(school_id: str,
                      source_action_id: str) -> list[dict[str, Any]]:
     """Every approval staged from ``source_action_id``, newest first."""
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -286,6 +292,7 @@ def restage_children(school_id: str,
         conn.close()
 
 
+@school_scoped
 def active_restage(school_id: str,
                    source_action_id: str) -> Optional[dict[str, Any]]:
     """The pending re-stage for this action, if one is already waiting.
@@ -299,6 +306,7 @@ def active_restage(school_id: str,
     return None
 
 
+@school_scoped
 def stage_restage(*, school_id: str, source_action_id: str, source: Mapping[str, Any],
                   note: str, actor: str) -> tuple[dict[str, Any], bool]:
     """Stage a rejected action again as a new pending row.
@@ -327,7 +335,7 @@ def stage_restage(*, school_id: str, source_action_id: str, source: Mapping[str,
     action = str(source.get("action") or "")
     lock_key = f"restage:{school_id}:{source_action_id}"
 
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -347,15 +355,18 @@ def stage_restage(*, school_id: str, source_action_id: str, source: Mapping[str,
                 return dict(existing), False
             cur.execute("SELECT nextval('approval_actions_seq') AS seq")
             new_id = f"ACT-{int(cur.fetchone()['seq']):05d}"
+            restaged_domain = rbac_domains.resolve_domain(action, payload)
             cur.execute(
                 """
                 INSERT INTO approval_actions
-                    (action_id, school_id, action, category, reason, payload)
-                VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                    (action_id, school_id, action, category, reason, payload,
+                     domain, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s)
                 RETURNING *
                 """,
                 (new_id, school_id, action, category, reason,
-                 psycopg2.extras.Json(payload)),
+                 psycopg2.extras.Json(payload), restaged_domain,
+                 str(actor or "")[:128] or None),
             )
             created = dict(cur.fetchone())
         conn.commit()
@@ -381,6 +392,7 @@ MISMATCH_KINDS: tuple[str, ...] = (
 )
 
 
+@school_scoped
 def reconcile(school_id: str) -> dict[str, Any]:
     """Report approval/outbox disagreements for one school.
 
@@ -389,7 +401,7 @@ def reconcile(school_id: str) -> dict[str, Any]:
     or repairing it here would hide the very failure the outbox exists to show.
     """
     findings: list[dict[str, Any]] = []
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
     try:
         with conn.cursor() as cur:
             # A rejected action is a human "no". Nothing may have been written.
@@ -466,21 +478,35 @@ def reconcile(school_id: str) -> dict[str, Any]:
             # carries no school cannot be attributed to a tenant and is
             # therefore never shown to one — reporting it here would leak
             # another school's action id.
-            cur.execute(
-                """
-                SELECT o.id AS outbox_id, o.action_id, o.status,
-                       o.last_error, o.dead_letter
-                  FROM action_outbox o
-                 WHERE o.payload->>'school_id' = %s
-                   AND NOT EXISTS (
-                       SELECT 1 FROM approval_actions a
-                        WHERE a.action_id = o.action_id
-                   )
-                 ORDER BY o.id
-                """,
-                (school_id,),
-            )
-            for outbox_id, action_id, status, last_error, dead_letter in cur.fetchall():
+            #
+            # Final wave: this one scan runs on the system connection —
+            # approval existence must be judged globally, or an action_id
+            # belonging to another tenant would false-positive as orphan
+            # under strict RLS (the NOT EXISTS subquery would not see it).
+            # The payload filter still confines results to this scoped
+            # school; every other reconcile query stays on the runtime
+            # connection under @school_scoped.
+            sys_conn = system_connect()
+            try:
+                with sys_conn.cursor() as sys_cur:
+                    sys_cur.execute(
+                        """
+                        SELECT o.id AS outbox_id, o.action_id, o.status,
+                               o.last_error, o.dead_letter
+                          FROM action_outbox o
+                         WHERE o.payload->>'school_id' = %s
+                           AND NOT EXISTS (
+                               SELECT 1 FROM approval_actions a
+                                WHERE a.action_id = o.action_id
+                           )
+                         ORDER BY o.id
+                        """,
+                        (school_id,),
+                    )
+                    orphan_rows = sys_cur.fetchall()
+            finally:
+                sys_conn.close()
+            for outbox_id, action_id, status, last_error, dead_letter in orphan_rows:
                 findings.append({
                     "kind": "ORPHAN_OUTBOX",
                     "action_id": action_id,

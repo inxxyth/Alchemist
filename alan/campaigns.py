@@ -37,8 +37,10 @@ import audit_log
 import curfew_guard
 import pii_guard
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import artifact_service, constants, evidence
-from .ddl import PG_CONFIG
 from .templates import TemplateStore
 
 PG_CONNECT_TIMEOUT = 5
@@ -78,7 +80,15 @@ class CampaignError(ValueError):
 # ---------------------------------------------------------------------------
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect_owner():
+    """Owner connection for DDL only (Phase C3): schema bootstrap must not
+    run as the DML-only runtime role."""
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
@@ -99,7 +109,7 @@ def ensure_campaign_schema(force: bool = False) -> None:
     global _schema_ready
     if _schema_ready and not force:
         return
-    conn = _connect()
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(_CAMPAIGN_DDL)
@@ -196,6 +206,7 @@ def _norm_request(request: dict[str, Any]) -> dict[str, Any]:
 # Cohort resolution
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _student_rows(school_id: str, grade_level: Optional[int],
                   include_inactive: bool) -> list[dict[str, Any]]:
     return _rows(
@@ -214,6 +225,7 @@ def _student_rows(school_id: str, grade_level: Optional[int],
     )
 
 
+@school_scoped
 def _teacher_rows(school_id: str, class_name: str,
                   term: str) -> list[dict[str, Any]]:
     return _rows(
@@ -233,6 +245,7 @@ def _teacher_rows(school_id: str, class_name: str,
     )
 
 
+@school_scoped
 def resolve_cohort(school_id: str, request: dict[str, Any]) -> dict[str, Any]:
     """Resolve the audience into recipients and explicit skips."""
     ensure_campaign_schema()
@@ -434,6 +447,7 @@ def _build_preview(school_id: str, cohort: dict[str, Any],
     }
 
 
+@school_scoped
 def preview(school_id: str = "default", request: Optional[dict[str, Any]] = None,
             *, now_utc: Optional[datetime] = None) -> dict[str, Any]:
     """Dry run: recipients, languages, skips, curfew and plan version."""
@@ -445,6 +459,7 @@ def preview(school_id: str = "default", request: Optional[dict[str, Any]] = None
 # Circular rendering
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _latest_audit_id(school_id: str, run_id: str) -> Optional[int]:
     rows = _rows(
         "SELECT id FROM audit_log WHERE school_id=%s AND event_type=%s "
@@ -490,6 +505,7 @@ def _circular_request(school_id: str, preview_data: dict[str, Any], kind: str,
     )
 
 
+@school_scoped
 def render_circular(school_id: str, preview_data: dict[str, Any], *,
                     actor: str, out_root: str | Path | None = None,
                     now: Optional[datetime] = None) -> list[dict[str, Any]]:
@@ -557,6 +573,7 @@ def render_circular(school_id: str, preview_data: dict[str, Any], *,
 # Staging
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _pending_campaign(school_id: str, campaign_key: str) -> Optional[dict[str, Any]]:
     rows = _rows(
         "SELECT action_id, payload FROM approval_actions "
@@ -569,6 +586,7 @@ def _pending_campaign(school_id: str, campaign_key: str) -> Optional[dict[str, A
     return rows[0] if rows else None
 
 
+@school_scoped
 def stage_campaign(
     school_id: str = "default",
     request: Optional[dict[str, Any]] = None,
@@ -676,7 +694,7 @@ def stage_campaign(
          f"{preview_data['recipient_count']} recipient(s) in "
          f"{preview_data['language_counts']}; rendered and staged. "
          "Awaiting human approval — nothing sent."),
-        payload,
+        payload, created_by=actor,
     )
     audit_log.record(
         audit_log.EVENT_APPROVAL, action="campaign.stage",

@@ -13,7 +13,7 @@ failure returns the deterministic result with the identical schema.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from llm_client import TASK_VISION_SANITY, get_llm
 
@@ -94,12 +94,18 @@ def _deterministic_triage(scan_metadata: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def evaluate_handwritten_scan(scan_metadata: dict[str, Any]) -> dict[str, Any]:
+def evaluate_handwritten_scan(scan_metadata: dict[str, Any],
+                              *, school_id: Optional[str] = None
+                              ) -> dict[str, Any]:
     """Estimate Arabic handwritten-script CER and whether a human must triage.
 
     Returns a stable schema with ``ocr_cer_estimate``, ``scan_legibility``,
     ``manual_triage_required`` and ``triage_reasons``. With
     ``MSOE_LLM_EXTERNAL=off`` no provider call is made.
+
+    ``school_id`` is the authenticated tenant (never a metadata field), used
+    only to make the LLM client's egress scrub roster-aware. Absent means the
+    choke falls back to hard-identifier scrubbing.
     """
     fallback = _deterministic_triage(scan_metadata)
     meta = scan_metadata if isinstance(scan_metadata, dict) else {}
@@ -127,6 +133,7 @@ def evaluate_handwritten_scan(scan_metadata: dict[str, Any]) -> dict[str, Any]:
         required_keys=("ocr_cer_estimate", "scan_legibility", "manual_triage_required"),
         fallback_fn=lambda: fallback,
         task_tier=TASK_VISION_SANITY,
+        **({"school_id": school_id} if school_id else {}),
     )
     try:
         cer = round(_clamp(float(result.get("ocr_cer_estimate"))), 4)

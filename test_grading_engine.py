@@ -21,6 +21,7 @@ import grading_engine
 import main
 import rubric_engine
 from agent import AgentServices, run_agent
+from rbac_test_support import session_headers
 
 PG = {
     "host": os.environ.get("PGHOST", "localhost"),
@@ -112,6 +113,10 @@ def client():
 
 
 def _headers(key: str = KEY):
+    school = {KEY: SCHOOL, "other-key": OTHER}.get(key)
+    if school:
+        return session_headers("teacher", school,
+                               person_id=f"pytest-grading-{key}")
     return {"X-API-Key": key}
 
 

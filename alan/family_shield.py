@@ -25,8 +25,10 @@ import psycopg2.extras
 
 import family_inbox
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import evidence
-from .ddl import PG_CONFIG
 
 PG_CONNECT_TIMEOUT = 5
 DEFAULT_LIMIT = 50
@@ -34,7 +36,9 @@ PREVIEW_CHARS = 480
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
@@ -54,6 +58,7 @@ def _preview(text: str, limit: int = PREVIEW_CHARS) -> str:
     return body if len(body) <= limit else body[: limit - 1].rstrip() + "…"
 
 
+@school_scoped
 def preview_digests(
     school_id: str = "default",
     *,

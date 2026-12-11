@@ -27,8 +27,10 @@ from typing import Any, Optional
 import psycopg2
 import psycopg2.extras
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import artifact_service, constants
-from .ddl import PG_CONFIG
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -47,7 +49,9 @@ class ArtifactRegistryError(ValueError):
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _segment(value: Any) -> str:
@@ -78,6 +82,7 @@ def _artifact_row(row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@school_scoped
 def get_artifact(school_id: str, artifact_id: str) -> Optional[dict[str, Any]]:
     """One registered artifact, scoped to the caller's school."""
     conn = _connect()
@@ -97,6 +102,7 @@ def get_artifact(school_id: str, artifact_id: str) -> Optional[dict[str, Any]]:
         conn.close()
 
 
+@school_scoped
 def list_artifacts(school_id: str, limit: int = 50) -> list[dict[str, Any]]:
     """The caller's artifacts, newest first."""
     conn = _connect()

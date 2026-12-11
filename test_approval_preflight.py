@@ -63,13 +63,14 @@ class ApprovalReadinessTest(unittest.TestCase):
         self.assertEqual(result["warnings"][0]["code"], "SIMULATED_WRITE")
 
 
-    def test_routine_agent_notification_is_held_during_curfew(self):
+    def test_routine_agent_notification_reports_a_deferral_during_curfew(self):
         adapter = FakeAdapter(result={"checks": [], "context": {}})
         with patch(
             "approval_preflight.curfew_guard.evaluate_curfew_window",
             return_value={
                 "allowed_now": False,
                 "curfew_active": True,
+                "release_at_utc": "2026-11-10T03:00:00+00:00",
                 "release_at_gst": "2026-11-10T07:00:00+04:00",
                 "reason": "UAE_SCHOOL_CURFEW_2000_0700_GST",
             },
@@ -80,9 +81,16 @@ class ApprovalReadinessTest(unittest.TestCase):
                              "priority": "ROUTINE"}},
                 adapter, FakeOutbox(),
             )
-        self.assertFalse(result["ready"])
-        self.assertIn("CURFEW_ACTIVE", [c["code"] for c in result["blockers"]])
-        self.assertIn("07:00", result["blockers"][0]["detail"])
+        # G1: the curfew is advisory — execution queues the approved row for
+        # 07:00 GST instead of refusing it, so preflight stays ready.
+        self.assertTrue(result["ready"])
+        self.assertTrue(result["would_defer"])
+        self.assertEqual(result["release_at"], "2026-11-10T03:00:00+00:00")
+        codes = [c["code"] for c in result["checks"]]
+        self.assertIn("CURFEW_WOULD_DEFER", codes)
+        deferral = next(c for c in result["checks"]
+                        if c["code"] == "CURFEW_WOULD_DEFER")
+        self.assertIn("07:00", deferral["detail"])
 
     def test_urgent_notification_bypasses_the_curfew(self):
         adapter = FakeAdapter(result={"checks": [], "context": {}})

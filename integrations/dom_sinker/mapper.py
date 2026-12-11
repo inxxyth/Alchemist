@@ -293,8 +293,15 @@ def _heuristic_match(elements: list[dict[str, Any]], key: str,
 
 def _vlm_or_heuristic_match(elements: list[dict[str, Any]], key: str,
                             profile: dict[str, Any],
-                            portal_target: str) -> tuple[Optional[dict[str, Any]], str]:
-    """Resolve shifted DOM classes via TASK_VISION_SANITY with heuristic fallback."""
+                            portal_target: str,
+                            school_id: str = ""
+                            ) -> tuple[Optional[dict[str, Any]], str]:
+    """Resolve shifted DOM classes via TASK_VISION_SANITY with heuristic fallback.
+
+    ``school_id`` is the staged action's tenant (the payload control key). When
+    present the LLM client's egress choke redacts that school's roster names
+    from the candidate dump; without it only hard identifiers are removed.
+    """
     heuristic = _heuristic_match(elements, key, profile)
     fallback_sel = _element_selector(heuristic) if heuristic is not None else ""
     if not external_inference_allowed():
@@ -311,6 +318,7 @@ def _vlm_or_heuristic_match(elements: list[dict[str, Any]], key: str,
         required_keys=("selector",),
         fallback_fn=lambda: {"selector": fallback_sel, "source": "heuristic"},
         task_tier=TASK_VISION_SANITY,
+        **({"school_id": school_id} if school_id else {}),
     )
     chosen_sel = str(res.get("selector") or "").strip()
     if chosen_sel:
@@ -340,6 +348,10 @@ def resolve_form_fields(html_snapshot: str, portal_target: str,
         )
     profile = PORTAL_SELECTOR_MAPS[target]
     elements, _labels = _parse_dom(html_snapshot)
+    # The staged action payload carries the tenant as a control key (see
+    # _CONTROL_PAYLOAD_KEYS); it is not a portal form field. Absent means the
+    # choke falls back to hard-ID-only scrubbing.
+    tenant = str((payload or {}).get("school_id") or "").strip()[:64]
     fields: dict[str, dict[str, Any]] = {}
     unresolved: list[str] = []
 
@@ -361,7 +373,7 @@ def resolve_form_fields(html_snapshot: str, portal_target: str,
                 break
         if resolved is None and elements and field_profile:
             fallback_el, fallback_strategy = _vlm_or_heuristic_match(
-                elements, key, field_profile, target)
+                elements, key, field_profile, target, school_id=tenant)
             if fallback_el is not None:
                 resolved = fallback_el
                 strategy = fallback_strategy

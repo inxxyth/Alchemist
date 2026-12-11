@@ -58,6 +58,17 @@ const en = {
   accessDenied: "Not available for your role",
   accessDeniedDetail:
     "Ask a school administrator to grant the required permission.",
+  denialTitle: "This screen is outside your role",
+  denialWhat: "You asked for {path}. Opening it needs {scope}.",
+  denialRole: "Your signed-in role is {role}, and that key is not part of it.",
+  denialMissing: "What is missing: {scope}.",
+  denialTry: "What you can try next",
+  denialHome: "Open the home screen for your role",
+  denialAsk:
+    "Ask a school administrator to grant {scope} to your role in RBAC. Nothing on this screen was changed or sent.",
+  denialNoHome:
+    "Ask a school administrator to grant a read permission to your role.",
+  denialVersion: "Permissions version {version}",
   signInTitle: "Sign in to Alan",
   signInDetail:
     "Open this dashboard from your school system for single sign-on, or enter a service key for local development.",
@@ -751,6 +762,17 @@ const ar: Record<MessageKey, string> = {
   language: "English",
   accessDenied: "غير متاح لدورك",
   accessDeniedDetail: "اطلب من مسؤول النظام المدرسي منحك الصلاحية المطلوبة.",
+  denialTitle: "هذه الشاشة خارج نطاق دورك",
+  denialWhat: "طلبت {path}. يتطلب فتحها {scope}.",
+  denialRole: "دورك المسجّل هو {role}، وهذه الصلاحية ليست ضمنه.",
+  denialMissing: "الصلاحية المفقودة: {scope}.",
+  denialTry: "ما يمكنك تجربته الآن",
+  denialHome: "افتح الشاشة الرئيسية لدورك",
+  denialAsk:
+    "اطلب من مسؤول النظام المدرسي منح {scope} لدورك في إدارة الصلاحيات. لم يتم تغيير أو إرسال أي شيء من هذه الشاشة.",
+  denialNoHome:
+    "اطلب من مسؤول النظام المدرسي منح دورك صلاحية قراءة.",
+  denialVersion: "إصدار الصلاحيات {version}",
   signInTitle: "تسجيل الدخول إلى Alan",
   signInDetail:
     "افتح لوحة المعلومات من نظام مدرستك للدخول الموحّد، أو أدخل مفتاح خدمة للتطوير المحلي.",
@@ -1423,20 +1445,204 @@ export function messageKeys(): MessageKey[] {
   return Object.keys(translations.en) as MessageKey[];
 }
 
-export const navPermission: Record<string, string | null> = {
-  "/plugin": "chat",
-  "/chat": "chat",
-  "/artifacts": "chat",
-  "/": "dashboard",
-  "/attendance": "approvals",
-  "/clinic": "clinic",
-  "/compliance": "compliance",
-  "/grading": "curriculum",
-  "/curriculum": "curriculum",
-  "/substitutes": "substitutes",
-  "/approvals": "approvals",
-  "/audit": "audit",
-  "/graph": "graph",
-  "/templates": "templates.manage",
-  "/connectors": "chat",
+/**
+ * One screen gate.
+ *
+ * `scopes` are the `domain:action` keys returned by `/api/v1/me`. `legacy` is
+ * the flat permission the pre-RBAC contract returned: it is consulted ONLY
+ * when the response has no `scopes` field, so an older backend keeps the
+ * current navigation working without the frontend inventing a grant.
+ * `anyApprove` opens a queue to anyone holding any domain's `:approve` key.
+ */
+export interface AccessRule {
+  scopes?: string[];
+  legacy?: string;
+  anyApprove?: boolean;
+}
+
+/** The subset of MeResponse needed to decide access. */
+export interface AccessSubject {
+  scopes?: readonly string[] | null;
+  permissions?: readonly string[] | null;
+}
+
+/** True when `/me` carried the RBAC contract (even with zero scopes). */
+export function scopesKnown(
+  subject: AccessSubject | null | undefined,
+): subject is AccessSubject & { scopes: readonly string[] } {
+  return Array.isArray(subject?.scopes);
+}
+
+// `approve` covers `propose` covers `read`; the non-standard actions in the
+// plan (admin/configure/override/manage) are at least as strong as approve but
+// stay inside their own domain, so `system:admin` never opens a student screen.
+const ACTION_RANK: Record<string, number> = {
+  read: 1,
+  propose: 2,
+  approve: 3,
+  admin: 3,
+  configure: 3,
+  manage: 3,
+  override: 3,
+};
+
+function splitScope(scope: string): [string, string] {
+  const separator = scope.indexOf(":");
+  if (separator < 0) return [scope, ""];
+  return [scope.slice(0, separator), scope.slice(separator + 1)];
+}
+
+/**
+ * Does a held scope satisfy a required `domain:action`?
+ *
+ * Matching is by domain plus an action rank, so `clinic:approve` satisfies
+ * `clinic:read` while `clinic:read` never satisfies `clinic:approve`.
+ */
+export function hasScope(
+  scopes: readonly string[] | null | undefined,
+  required: string,
+): boolean {
+  if (!scopes?.length || !required) return false;
+  if (!required.includes(":")) return scopes.includes(required);
+  const [domain, action] = splitScope(required);
+  const neededRank = ACTION_RANK[action];
+  return scopes.some((held) => {
+    const [heldDomain, heldAction] = splitScope(held);
+    if (heldDomain !== domain) return false;
+    if (heldAction === action) return true;
+    const heldRank = ACTION_RANK[heldAction];
+    return (
+      neededRank !== undefined &&
+      heldRank !== undefined &&
+      heldRank >= neededRank
+    );
+  });
+}
+
+/** Apply one gate to the current `/me` shape. */
+export function canAccess(
+  subject: AccessSubject | null | undefined,
+  rule?: AccessRule | null,
+): boolean {
+  if (!rule) return true;
+  if (scopesKnown(subject)) {
+    if (
+      rule.anyApprove &&
+      subject.scopes.some((scope) => splitScope(scope)[1] === "approve")
+    ) {
+      return true;
+    }
+    return (rule.scopes ?? []).some((required) => hasScope(subject.scopes, required));
+  }
+  return Boolean(rule.legacy && subject?.permissions?.includes(rule.legacy));
+}
+
+/** Anyone who may approve at least one proposal domain. */
+export function canApproveAny(subject: AccessSubject | null | undefined): boolean {
+  return canAccess(subject, { anyApprove: true, legacy: "approvals" });
+}
+
+/**
+ * Re-staging creates a new proposal and never approves: a proposer or an
+ * approver may do it. Front-office outbox readers alone may not.
+ */
+export function canRestage(subject: AccessSubject | null | undefined): boolean {
+  if (scopesKnown(subject)) {
+    return subject.scopes.some((scope) => {
+      const action = splitScope(scope)[1];
+      return action === "propose" || action === "approve";
+    });
+  }
+  return Boolean(subject?.permissions?.includes("approvals"));
+}
+
+/**
+ * The first screen this subject should land on.
+ *
+ * `policy:read` + `roster:read` identifies the principal (the only role the
+ * plan gives policy read), so the dashboard stays a leadership home; everyone
+ * else lands in the house their scopes open. Scopes-only: no role names.
+ */
+export function homePathFor(subject: AccessSubject | null | undefined): string | null {
+  if (!scopesKnown(subject)) {
+    const permissions = subject?.permissions ?? [];
+    if (permissions.includes("dashboard")) return "/";
+    if (permissions.includes("clinic")) return "/clinic";
+    if (permissions.includes("approvals")) return "/attendance";
+    if (permissions.includes("templates.manage")) return "/templates";
+    if (permissions.includes("chat")) return "/chat";
+    return null;
+  }
+  const scopes = subject.scopes;
+  if (hasScope(scopes, "policy:read") && hasScope(scopes, "roster:read")) return "/";
+  if (hasScope(scopes, "outbox:read")) return "/approvals";
+  if (hasScope(scopes, "clinic:read")) return "/clinic";
+  // A teacher holds attendance:propose for own classes but also grading:read,
+  // so grading wins; the ops lead has attendance without grading and lands there.
+  if (hasScope(scopes, "attendance:read") && !hasScope(scopes, "grading:read")) {
+    return "/attendance";
+  }
+  if (hasScope(scopes, "grading:read")) return "/grading";
+  if (hasScope(scopes, "cover:read")) return "/substitutes";
+  if (hasScope(scopes, "family:read")) return "/compliance";
+  if (hasScope(scopes, "system:read")) return "/connectors";
+  if (hasScope(scopes, "audit:read")) return "/audit";
+  // A role can hold a single narrow key (for example roster:read only). It
+  // still gets a real home rather than a dead-end denial.
+  for (const path of [
+    "/compliance",
+    "/graph",
+    "/chat",
+    "/plugin",
+    "/artifacts",
+    "/substitutes",
+    "/templates",
+  ]) {
+    if (canAccess(subject, navAccess[path])) return path;
+  }
+  return null;
+}
+
+// The agent surfaces read school data the user can already read; they are not
+// a separate invented permission. IT admin holds none of these domains, so the
+// zero-student-content boundary holds.
+const ASSISTANT_SCOPES = [
+  "attendance:read",
+  "cover:read",
+  "family:read",
+  "clinic:read",
+  "grading:read",
+  "roster:read",
+  "policy:read",
+  "outbox:read",
+];
+
+export const navAccess: Record<string, AccessRule> = {
+  "/plugin": { scopes: ASSISTANT_SCOPES, legacy: "chat" },
+  "/chat": { scopes: ASSISTANT_SCOPES, legacy: "chat" },
+  "/operations": { scopes: ASSISTANT_SCOPES, legacy: "chat" },
+  "/artifacts": { scopes: ASSISTANT_SCOPES, legacy: "chat" },
+  // Leadership overview; policy read is the principal/head key per the plan.
+  "/": { scopes: ["policy:read"], legacy: "dashboard" },
+  "/attendance": { scopes: ["attendance:read"], legacy: "approvals" },
+  "/clinic": { scopes: ["clinic:read"], legacy: "clinic" },
+  "/compliance": {
+    scopes: ["family:read", "policy:read"],
+    legacy: "compliance",
+  },
+  "/grading": { scopes: ["grading:read"], legacy: "curriculum" },
+  "/curriculum": {
+    scopes: ["grading:read", "policy:read"],
+    legacy: "curriculum",
+  },
+  "/substitutes": { scopes: ["cover:read"], legacy: "substitutes" },
+  "/approvals": {
+    scopes: ["outbox:read"],
+    anyApprove: true,
+    legacy: "approvals",
+  },
+  "/audit": { scopes: ["audit:read"], legacy: "audit" },
+  "/graph": { scopes: ["roster:read", "policy:read"], legacy: "graph" },
+  "/templates": { scopes: ["policy:read"], legacy: "templates.manage" },
+  "/connectors": { scopes: ["connector:read"], legacy: "chat" },
 };

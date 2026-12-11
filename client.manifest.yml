@@ -61,7 +61,9 @@ host:
   # Anything else is unmapped and resolves to guest (least privilege).
   role_map:
     "admin": "principal"
-    "System Administrator": "admin"
+    "System Administrator": "system_admin"
+    "IT Administrator": "system_admin"
+    "IT Support": "system_admin"
     "Head Teacher": "principal"
     "Headmaster": "headmaster"
     "Deputy Head": "vice_principal"
@@ -72,7 +74,7 @@ host:
     "Front Office": "front_office"
     "Registrar": "front_office"
     "Teacher": "teacher"
-    "Head of Department": "teacher"
+    "Head of Department": "dept_head"
     "PE Teacher": "pe_teacher"
     "School Nurse": "nurse"
     "Lead Nurse": "nurse"

@@ -28,9 +28,11 @@ from typing import Any, Iterable, Optional
 
 import audit_log
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import evidence
 from .constants import EVENT_CHAT
-from .ddl import PG_CONFIG
 
 try:  # pragma: no cover - the connection path is exercised by the suite
     import psycopg2
@@ -70,9 +72,11 @@ def is_statutory(subject: Any) -> bool:
 
 
 def _connect():
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
@@ -92,6 +96,7 @@ def _int(value: Any, default: int = 0) -> int:
         return default
 
 
+@school_scoped
 def _slots(school_id: str, *, term: Optional[str] = None,
            day_of_week: Optional[int] = None,
            teacher_ref: Optional[str] = None) -> list[dict[str, Any]]:
@@ -142,6 +147,7 @@ def _audit(school_id: str, outcome: str, actor: str,
     )
 
 
+@school_scoped
 def read_self(school_id: str = "default", *, teacher_ref: str,
               term: Optional[str] = None,
               day_of_week: Optional[int] = None) -> dict[str, Any]:
@@ -186,6 +192,7 @@ def read_self(school_id: str = "default", *, teacher_ref: str,
     }
 
 
+@school_scoped
 def repair(school_id: str = "default", *, day_of_week: int,
            absent_teacher_refs: Iterable[str],
            term: str = "TERM-1", actor: str = "") -> dict[str, Any]:
@@ -359,6 +366,7 @@ def _statutory_displacement(slots: list[dict[str, Any]],
     return lessons, lessons * PERIOD_MINUTES
 
 
+@school_scoped
 def exam_proposal(
     school_id: str = "default",
     *,

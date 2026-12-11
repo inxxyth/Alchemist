@@ -34,8 +34,10 @@ import psycopg2.extras
 import audit_log
 import sis_adapter
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import artifact_service, constants, evidence
-from .ddl import PG_CONFIG
 from .templates import TemplateStore
 
 PG_CONNECT_TIMEOUT = 5
@@ -57,7 +59,9 @@ class SenBinderError(ValueError):
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _scalar(sql: str, params: tuple[Any, ...] = ()) -> Any:
@@ -85,6 +89,7 @@ def _segment(value: Any) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or ""))[:64] or "default"
 
 
+@school_scoped
 def _latest_audit_id(school_id: str, run_id: str) -> Optional[int]:
     value = _scalar(
         "SELECT id FROM audit_log WHERE school_id=%s "
@@ -95,6 +100,7 @@ def _latest_audit_id(school_id: str, run_id: str) -> Optional[int]:
     return int(value) if value is not None else None
 
 
+@school_scoped
 def _source_audit_ids(school_id: str,
                       student_ids: Iterable[int]) -> tuple[str, ...]:
     ids = sorted({int(item) for item in student_ids})
@@ -286,6 +292,7 @@ def _request(dataset: dict[str, Any], kind: str, *, run_id: str,
     )
 
 
+@school_scoped
 def render_binder(
     school_id: str = "default",
     *,
@@ -396,6 +403,7 @@ def render_binder(
     }
 
 
+@school_scoped
 def get_artifact(school_id: str, artifact_id: str) -> Optional[dict[str, Any]]:
     """One registered artifact, scoped to the caller's school."""
     rows = _rows(

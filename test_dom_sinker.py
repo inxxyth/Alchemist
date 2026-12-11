@@ -26,6 +26,7 @@ from integrations.dom_sinker import DOMSinker, DOMParityMismatchError, PORTAL_TA
 from integrations.dom_sinker.mapper import default_portal_html, resolve_form_fields
 import main
 import security
+from rbac_test_support import session_headers
 
 
 def test_all_four_portals_have_selector_profiles():
@@ -194,12 +195,17 @@ def test_csv_drop_webhook_uses_taaleem_profile():
 
 
 def _approve_sinker_action(school, payload):
-    """Stage an approval_actions row and mark it APPROVED (M1 gate)."""
+    """Stage a real attendance action and mark it approved with provenance."""
     staged = main.approval_store.stage(
-        "DOM_SINK", "WRITE", "Pytest staged sinker payload.",
+        "UPDATE_ATTENDANCE_EXCUSED", "WRITE",
+        "Pytest staged sinker payload.",
         {"school_id": school, **payload},
     )
-    main.approval_store.resolve(staged, "APPROVED", {})
+    main.approval_store.resolve(
+        staged, "APPROVED", {},
+        approved_by_user_id="pytest-front-office",
+        approved_by_role="front_office",
+    )
     return staged
 
 
@@ -309,7 +315,7 @@ def test_approved_action_executes_through_dom_sinker(tmp_path, monkeypatch):
     response = client.post(
         f"/api/v1/approvals/{action_id}/execute",
         json={"decision": "approve", "reviewer": "pytest-principal"},
-        headers={"X-API-Key": "sinker-test-key"},
+        headers=session_headers("principal", school, person_id="pytest-principal"),
     )
     assert response.status_code == 200, response.text
     result = response.json()["executed_result"]

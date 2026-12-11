@@ -28,7 +28,8 @@ from typing import Any, Optional
 
 import psycopg2
 
-from db_config import PG_CONFIG
+from db_config import PG_CONFIG, apply_tenant_to_connection, pg_connect, system_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -81,15 +82,52 @@ class PgStateStore(StateStore):
 
     def __init__(self, config: Optional[dict[str, Any]] = None) -> None:
         self.config = dict(config or PG_CONFIG)
+        # An explicitly injected config keeps working exactly as passed;
+        # only the *default* config routes through pg_connect() below.
+        self._config_explicit = bool(config)
 
     def _connect(self):
-        return psycopg2.connect(**self.config, connect_timeout=PG_CONNECT_TIMEOUT)
+        """Query connection (Phase C4): runtime role + tenant GUC.
+
+        Default config routes through ``db_config.pg_connect()``
+        (``PG_APP_CONFIG`` semantics, live from env; tenant GUC from
+        ``@school_scoped`` on :meth:`get`/:meth:`put`, else ambient). An
+        explicitly injected config is connected exactly as passed, with the
+        tenant GUC stamped via ``apply_tenant_to_connection``.
+        """
+        if self._config_explicit:
+            conn = psycopg2.connect(**self.config,
+                                    connect_timeout=PG_CONNECT_TIMEOUT)
+            apply_tenant_to_connection(conn)
+            return conn
+        return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+    def _connect_owner(self):
+        """Owner connection (Phase C4) for DDL only: :meth:`ensure_table`
+        (the runtime role holds DML grants only)."""
+        if self._config_explicit:
+            return psycopg2.connect(**self.config,
+                                    connect_timeout=PG_CONNECT_TIMEOUT)
+        return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
+
+    def _connect_system(self):
+        """System connection for :meth:`list_school_ids` only — genuine
+        cross-tenant discovery (it enumerates every school a connector has
+        state for, to build the ``/sis/status`` per-school blocks), so it
+        cannot run under a single tenant GUC. Allowlisted in
+        ``test_rls_tenant.py``; every row it returns is then read back
+        through the school-scoped ``get``."""
+        if self._config_explicit:
+            return psycopg2.connect(**self.config,
+                                    connect_timeout=PG_CONNECT_TIMEOUT)
+        return system_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
     def ensure_table(self) -> None:
-        with self._connect() as conn:
+        with self._connect_owner() as conn:
             with conn.cursor() as cur:
                 cur.execute(DDL)
 
+    @school_scoped
     def get(self, connector: str, school_id: str, key: str) -> Optional[str]:
         try:
             with self._connect() as conn:
@@ -106,6 +144,7 @@ class PgStateStore(StateStore):
             # the caller falls back to a full pull and health() reports it.
             return None
 
+    @school_scoped
     def put(self, connector: str, school_id: str, key: str, value: str) -> None:
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -121,8 +160,10 @@ class PgStateStore(StateStore):
                 )
 
     def list_school_ids(self, connector: str) -> list[str]:
+        # Cross-tenant discovery by design (see _connect_system): NOT
+        # school-scoped — there is no single school_id parameter to scope to.
         try:
-            with self._connect() as conn:
+            with self._connect_system() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         "SELECT DISTINCT school_id FROM connector_state "

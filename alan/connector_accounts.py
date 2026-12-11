@@ -54,6 +54,81 @@ class ConnectorAccountNotFound(ConnectorAccountError):
     """No active account belongs to this person for the connector."""
 
 
+#: The read-only Google Classroom integration connector.  It is a school-level
+#: per-tenant integration (see ``connectors.INTEGRATION_REGISTRY``), not one
+#: of the per-person connectors above, so it is never added to
+#: ``PERSONAL_CONNECTORS``.
+CLASSROOM_CONNECTOR = "google_classroom"
+
+
+class ClassroomNotConnected(ConnectorAccountError):
+    """No encrypted Classroom token bundle is stored for this person."""
+
+
+def resolve_token_ref(token_ref: str, school_id: str,
+                      person_id: Optional[str] = None) -> str:
+    """Resolve a stored ``token_ref`` to a Google access token.
+
+    Fails closed today — deliberately.  The only ``token_ref`` this module
+    issues is the fixed ``composio:session`` pointer, which resolves to a
+    per-person Composio session (see :mod:`composio_mcp`); that session is
+    not a Google Classroom access token and this process never holds one.
+    Classroom bundles are resolved separately by
+    :func:`classroom_token_provider` through the encrypted token vault
+    (:mod:`alan.token_vault`); this ``composio:session`` reference still
+    resolves to nothing here — never store a raw token in a
+    ``connector_accounts`` row or log it.
+    """
+    raise ClassroomNotConnected(
+        "Classroom is not connected for this school. The stored token_ref "
+        "resolves only to a per-person Composio session, and no server-side "
+        "secret store is configured to resolve it to a Google Classroom "
+        "access token. Connect the school's Google Workspace account "
+        "through the approved OAuth/token-storage path, then retry; no "
+        "records were read."
+    )
+
+
+def classroom_token_provider(school_id: str,
+                             person_id: Optional[str] = None):
+    """The ``token_provider`` seam for ``GoogleClassroomConnector``.
+
+    Returns a callable the connector invokes per request.  It resolves the
+    current access token from the encrypted token vault
+    (:mod:`alan.token_vault`), keyed by this school **and** this staff
+    member, refreshing near expiry.  A missing vault key, a missing OAuth
+    client configuration or no stored bundle fails closed with
+    :class:`ClassroomNotConnected` and no upstream read is attempted.
+    """
+    def provider(requested_school_id: Optional[str] = None) -> str:
+        if not person_id:
+            raise ClassroomNotConnected(
+                "Classroom is not connected for this school. No staff "
+                "member is signed in, so no per-person Google connection "
+                "can be resolved. Sign in and connect Classroom, then "
+                "retry; no records were read."
+            )
+        # Deferred import: token_vault pulls the DB/tenant stack, and this
+        # module is imported by chat-path modules that must stay light.
+        from . import token_vault
+
+        try:
+            return token_vault.access_token_provider(school_id, person_id)
+        except token_vault.VaultNotConfiguredError as exc:
+            raise ClassroomNotConnected(
+                f"Classroom is not connected for this school. {exc} "
+                "No records were read."
+            ) from None
+        except token_vault.VaultNotConnectedError:
+            raise ClassroomNotConnected(
+                "Classroom is not connected for this school. No Google "
+                "Workspace connection is stored for this staff member. "
+                "Connect Classroom, then retry; no records were read."
+            ) from None
+
+    return provider
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -378,8 +453,12 @@ def calendar(school_id: str, person_id: Optional[str],
 
 
 __all__ = [
+    "CLASSROOM_CONNECTOR",
+    "ClassroomNotConnected",
     "ConnectorAccountError",
     "ConnectorAccountNotFound",
+    "classroom_token_provider",
+    "resolve_token_ref",
     "DAY14_CONNECTORS",
     "LABELS",
     "MAX_INBOX_ITEMS",

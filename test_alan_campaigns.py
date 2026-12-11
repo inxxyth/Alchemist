@@ -203,13 +203,14 @@ def store():
     return main.ApprovalStore()
 
 
-def _session(client: TestClient, person_id: str, role: str) -> dict[str, str]:
+def _session(client: TestClient, person_id: str, role: str,
+             school_id: str = SCHOOL) -> dict[str, str]:
     secret = os.environ[main.HOST_CONFIG.launch_secret_env]
     auth_gibbon.reset_replay_cache()
     assertion = auth_gibbon.sign_payload({
         "person_id": person_id,
         "role": role,
-        "school_id": SCHOOL,
+        "school_id": school_id,
         "ts": int(time.time()),
         "nonce": uuid.uuid4().hex,
     }, secret)
@@ -401,11 +402,12 @@ def test_execute_creates_one_outbox_row_per_recipient_and_is_replay_safe(
         now_utc=NOW_OPEN)
     approval_id = staged["approval_id"]
     expected = staged["preview"]["recipient_count"]
+    principal = _session(client, "P-CAMP", "principal")
 
     first = client.post(
         f"/api/v1/approvals/{approval_id}/execute",
         json={"decision": "approve", "reviewer": "pytest", "note": ""},
-        headers={"X-API-Key": "camp-test-key"})
+        headers=principal)
     assert first.status_code == 200, first.text
     result = first.json()["executed_result"]
     assert result["sent"] == expected
@@ -420,7 +422,7 @@ def test_execute_creates_one_outbox_row_per_recipient_and_is_replay_safe(
     second = client.post(
         f"/api/v1/approvals/{approval_id}/execute",
         json={"decision": "approve", "reviewer": "pytest", "note": ""},
-        headers={"X-API-Key": "camp-test-key"})
+        headers=principal)
     assert second.status_code == 200, second.text
     assert second.json()["executed_result"].get("idempotent") is True
     assert _count("SELECT COUNT(*) FROM action_outbox WHERE action_id=%s",
@@ -435,7 +437,7 @@ def test_campaign_download_returns_the_registered_bytes(
         now_utc=NOW_OPEN)
     artifact = staged["artifacts"][0]
     download = client.get(artifact["download_path"],
-                          headers={"X-API-Key": "camp-test-key"})
+                          headers=_session(client, "P-CAMP", "principal"))
     assert download.status_code == 200, download.text
     assert len(download.content) == artifact["bytes"]
     import hashlib
@@ -449,19 +451,20 @@ def test_campaign_download_returns_the_registered_bytes(
 def test_preview_is_tenant_scoped_and_body_spoof_is_refused(client):
     own = client.post("/api/v1/plugin/campaigns/preview",
                       json=_family_request(),
-                      headers={"X-API-Key": "camp-test-key"})
+                      headers=_session(client, "P-CAMP", "principal"))
     assert own.status_code == 200, own.text
     assert own.json()["recipient_count"] == 4
 
     other = client.post("/api/v1/plugin/campaigns/preview",
                         json=_family_request(),
-                        headers={"X-API-Key": "other-camp-key"})
+                        headers=_session(client, "P-OTHER", "principal",
+                                         school_id=OTHER))
     assert other.status_code == 200
     assert other.json()["recipient_count"] == 0
 
     spoof = client.post("/api/v1/plugin/campaigns/preview",
                         json={**_family_request(), "school_id": OTHER},
-                        headers={"X-API-Key": "camp-test-key"})
+                        headers=_session(client, "P-CAMP2", "principal"))
     assert spoof.status_code == 403, spoof.text
 
 

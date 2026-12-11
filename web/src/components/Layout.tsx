@@ -3,20 +3,22 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import {
   branding,
-  navPermission,
+  canAccess,
+  navAccess,
+  type AccessSubject,
   type MessageKey,
 } from "../lib/branding";
 import { isEmbed } from "../lib/format";
 import { useLocale } from "./LocaleProvider";
 import { useUiMode } from "./UiModeProvider";
 
-interface NavItem {
+export interface NavItem {
   to: string;
   labelKey: MessageKey;
   end?: boolean;
 }
 
-interface NavGroup {
+export interface NavGroup {
   id: string;
   labelKey: MessageKey;
   items: NavItem[];
@@ -25,9 +27,11 @@ interface NavGroup {
 /**
  * Four quiet groups instead of eighteen equal links. All groups start open so
  * a direct route is always one click away; a user can fold a group they are
- * not using. The links and permissions are unchanged.
+ * not using. Each link is filtered by the scope gate in `navAccess`; when the
+ * backend has not shipped scopes yet, that gate falls back to the legacy flat
+ * permission inside `canAccess`.
  */
-const NAV_GROUPS: NavGroup[] = [
+export const NAV_GROUPS: NavGroup[] = [
   {
     id: "today",
     labelKey: "navToday",
@@ -69,6 +73,19 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/**
+ * The visible navigation for a `/me` subject. Pure so the role-house matrix
+ * can be tested without a browser or a live backend.
+ */
+export function visibleNavGroups(
+  subject: AccessSubject | null | undefined,
+): NavGroup[] {
+  return NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => canAccess(subject, navAccess[item.to])),
+  })).filter((group) => group.items.length > 0);
+}
+
 export function Layout() {
   const location = useLocation();
   const { user, signOut } = useAuth();
@@ -82,13 +99,7 @@ export function Layout() {
     ? "Principal"
     : (user?.user.name ?? user?.user.person_id ?? "");
 
-  const groups = NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => {
-      const permission = navPermission[item.to];
-      return !permission || Boolean(user?.permissions.includes(permission));
-    }),
-  })).filter((group) => group.items.length > 0);
+  const groups = visibleNavGroups(user);
 
   function toggleGroup(id: string) {
     setFolded((current) => ({ ...current, [id]: !current[id] }));

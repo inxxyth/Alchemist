@@ -27,7 +27,8 @@ try:
 except Exception:  # pragma: no cover
     psycopg2 = None
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 3
 
@@ -79,16 +80,26 @@ _grade_schema_ready = False
 
 
 def _connect():
+    """Query connection (Phase C5): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect_owner():
+    """Owner connection for DDL only (Phase C5): the runtime role holds
+    DML grants only, so schema bootstrap must stay on the migrator."""
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not available")
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def ensure_grade_schema(force: bool = False) -> None:
     global _grade_schema_ready
     if _grade_schema_ready and not force:
         return
-    conn = _connect()
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(_GRADE_DDL)
@@ -425,6 +436,7 @@ def export_alef_teacher_plan(submissions: list[dict[str, Any]]) -> dict[str, Any
     }
 
 
+@school_scoped
 def insert_grade_submission(submission: dict[str, Any],
                             school_id: str = "default") -> dict[str, Any]:
     """Persist one grade row (used by the rubric engine endpoint)."""

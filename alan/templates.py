@@ -43,6 +43,9 @@ from typing import Any, Mapping, Optional
 import psycopg2
 import psycopg2.extras
 
+from db_config import apply_tenant_to_connection, pg_connect
+from tenant_context import school_scoped
+
 from . import artifact_service, constants
 from .artifact_service import ArtifactResult, ArtifactRequest, TemplateSource
 from .ddl import PG_CONFIG
@@ -250,14 +253,34 @@ class TemplateStore:
     def __init__(self, config: Mapping[str, Any] | None = None,
                  sample_root: str | Path | None = None) -> None:
         self._config = dict(config or PG_CONFIG)
+        # An explicitly injected config (tests, alternate hosts) keeps working
+        # exactly as passed; only the *default* config changes meaning below.
+        self._config_explicit = bool(config)
         self._sample_root = Path(sample_root or constants.EVIDENCE_ROOT)
 
     # -- connection --------------------------------------------------------
     def _connect(self):
-        return psycopg2.connect(**self._config,
-                                connect_timeout=PG_CONNECT_TIMEOUT)
+        """Query connection (Phase C4): runtime role + tenant GUC.
+
+        Default config routes through ``db_config.pg_connect()`` so the
+        connection uses ``PG_APP_CONFIG`` semantics (live from env) and the
+        tenant GUC stamped from ``tenant_context`` (``@school_scoped`` on the
+        school entry points, else the ambient middleware/worker scope).
+        An explicitly injected config is connected exactly as the caller
+        passed it, but the tenant GUC is stamped on it via
+        ``apply_tenant_to_connection`` so an injected runtime-role config
+        enforces RLS too; injecting an owner config remains the caller's
+        explicit choice. This module runs no DDL, so it has no owner helper.
+        """
+        if self._config_explicit:
+            conn = psycopg2.connect(**self._config,
+                                    connect_timeout=PG_CONNECT_TIMEOUT)
+            apply_tenant_to_connection(conn)
+            return conn
+        return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
     # -- writes ------------------------------------------------------------
+    @school_scoped
     def create(self, *, school_id: str, kind: str, name: str,
                spec_markdown: str, sample_path: str | Path | None = None,
                created_by: str = "system") -> dict[str, Any]:
@@ -335,6 +358,7 @@ class TemplateStore:
         finally:
             conn.close()
 
+    @school_scoped
     def activate(self, school_id: str, kind: str,
                  version: int) -> dict[str, Any]:
         """Make one version the only active template for ``(school, kind)``."""
@@ -383,6 +407,7 @@ class TemplateStore:
         finally:
             conn.close()
 
+    @school_scoped
     def rollback(self, school_id: str, kind: str) -> dict[str, Any]:
         """Activate the version immediately before the active one."""
         resolved_kind = _normalise_kind(kind)
@@ -412,6 +437,7 @@ class TemplateStore:
                 f"{resolved_kind} template; nothing to roll back to")
         return self.activate(school_id, resolved_kind, int(row[0]))
 
+    @school_scoped
     def deactivate(self, school_id: str, kind: str) -> dict[str, Any]:
         """Return ``(school, kind)`` to the shipped template.
 
@@ -444,6 +470,7 @@ class TemplateStore:
             conn.close()
 
     # -- reads -------------------------------------------------------------
+    @school_scoped
     def list(self, school_id: str, kind: str | None = None,
              limit: int = 50) -> list[dict[str, Any]]:
         resolved_kind = _normalise_kind(kind) if kind else None
@@ -475,6 +502,7 @@ class TemplateStore:
         finally:
             conn.close()
 
+    @school_scoped
     def get(self, school_id: str, kind: str,
             version: int) -> Optional[dict[str, Any]]:
         resolved_kind = _normalise_kind(kind)
@@ -493,6 +521,7 @@ class TemplateStore:
         finally:
             conn.close()
 
+    @school_scoped
     def active(self, school_id: str, kind: str) -> Optional[dict[str, Any]]:
         resolved_kind = _normalise_kind(kind)
         conn = self._connect()
@@ -512,6 +541,7 @@ class TemplateStore:
             conn.close()
 
     # -- resolution and rendering -----------------------------------------
+    @school_scoped
     def resolve(self, school_id: str, kind: str) -> TemplateSource:
         """The contract to render under: the active row, else the shipped file."""
         resolved_kind = _normalise_kind(kind)
@@ -531,6 +561,7 @@ class TemplateStore:
             template_version=int(active["version"]),
         )
 
+    @school_scoped
     def render(self, kind: str, request: ArtifactRequest, out_dir: str | Path,
                *, school_id: str, now: datetime | None = None) -> ArtifactResult:
         """Render with the school's active template, falling back to shipped."""
@@ -539,6 +570,7 @@ class TemplateStore:
                                        template=source)
 
     # -- artifact registry -------------------------------------------------
+    @school_scoped
     def register_artifact(self, *, school_id: str, result: ArtifactResult,
                           created_by: str, thread_id: str | None = None,
                           run_id: str | None = None,

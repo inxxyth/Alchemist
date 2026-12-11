@@ -40,7 +40,8 @@ from agent import trace
 
 from . import brief, chat_service, evidence
 from .constants import EVENT_CHAT
-from .ddl import PG_CONFIG
+from db_config import system_connect
+from tenant_context import school_scoped, tenant_scope
 
 PG_CONNECT_TIMEOUT = 5
 #: How often the loop looks for a due schedule.
@@ -101,6 +102,7 @@ def _next_run_at(school_id: str):
     return (row or {}).get("next_run")
 
 
+@school_scoped
 def ensure_schedule(school_id: str, actor: str = SCHEDULER_ACTOR) -> dict[str, Any]:
     """Seed the morning-brief schedule once per school.  Idempotent."""
     next_run = _next_run_at(school_id)
@@ -148,16 +150,27 @@ def _defer_schedule(school_id: str) -> None:
 
 
 def due_schools(limit: int = 20) -> list[str]:
-    rows = chat_service._rows(
-        """
-        SELECT school_id FROM agent_schedules
-         WHERE workflow = %s AND enabled
-           AND (next_run_at IS NULL OR next_run_at <= NOW())
-         ORDER BY next_run_at NULLS FIRST, schedule_id ASC
-         LIMIT %s
-        """,
-        (brief.WORKFLOW, max(1, int(limit))),
-    )
+    """Due school ids across tenants (system/discovery only).
+
+    Runs on the trusted system connection and returns ids only; tick()
+    below runs each school's brief under ``tenant_scope(school_id)``.
+    """
+    conn = system_connect()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT school_id FROM agent_schedules
+                 WHERE workflow = %s AND enabled
+                   AND (next_run_at IS NULL OR next_run_at <= NOW())
+                 ORDER BY next_run_at NULLS FIRST, schedule_id ASC
+                 LIMIT %s
+                """,
+                (brief.WORKFLOW, max(1, int(limit))),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+    finally:
+        conn.close()
     return [str(row["school_id"]) for row in rows]
 
 
@@ -246,6 +259,7 @@ def _brief_of(run: Optional[dict[str, Any]],
     return brief.not_yet(school_id)
 
 
+@school_scoped
 def run_morning_brief(school_id: str, actor: str = SCHEDULER_ACTOR,
                       *, force: bool = False) -> dict[str, Any]:
     """Produce (or return) the brief for the current Dubai school-day.
@@ -351,6 +365,7 @@ def run_morning_brief(school_id: str, actor: str = SCHEDULER_ACTOR,
         }
 
 
+@school_scoped
 def latest_brief(school_id: str) -> dict[str, Any]:
     """The newest persisted brief for one school, or an honest empty state."""
     run = chat_service._one(
@@ -383,6 +398,8 @@ def worker_enabled() -> bool:
 def tick(budget_s: float = TICK_BUDGET_S) -> dict[str, Any]:
     """One bounded pass over the due schedules."""
     started = time.monotonic()
+    # Cross-school discovery scan on the system connection (ids only);
+    # each school's work below is tenant_scope-wrapped.
     schools = due_schools()
     ran: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
@@ -391,7 +408,9 @@ def tick(budget_s: float = TICK_BUDGET_S) -> dict[str, Any]:
             deferred.append({"school_id": school_id, "reason": "TICK_BUDGET"})
             continue
         try:
-            outcome = run_morning_brief(school_id, actor=SCHEDULER_ACTOR)
+            # Per-school unit of work under that tenant's scope, defer included.
+            with tenant_scope(school_id):
+                outcome = run_morning_brief(school_id, actor=SCHEDULER_ACTOR)
             ran.append({
                 "school_id": school_id,
                 "run_id": outcome.get("run_id"),
@@ -399,7 +418,8 @@ def tick(budget_s: float = TICK_BUDGET_S) -> dict[str, Any]:
                 "status": (outcome.get("brief") or {}).get("status"),
             })
         except Exception as exc:
-            _defer_schedule(school_id)
+            with tenant_scope(school_id):
+                _defer_schedule(school_id)
             ran.append({"school_id": school_id,
                         "error": type(exc).__name__})
     return {"checked": len(schools), "ran": ran, "deferred": deferred,

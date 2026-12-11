@@ -45,7 +45,8 @@ except Exception:  # pragma: no cover
     psycopg2 = None
     RealDictCursor = None
 
-from db_config import PG_CONFIG
+from db_config import PG_CONFIG, pg_connect, system_connect  # noqa: F401  (PG_CONFIG kept: existing callers read grading_engine.PG_CONFIG)
+from tenant_context import school_scoped, tenant_scope
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -318,16 +319,27 @@ def thresholds() -> dict[str, Any]:
 
 
 def _connect():
+    """Query connection (Phase C2): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else the
+    ambient middleware/worker scope)."""
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect_owner():
+    """Owner connection for DDL only (Phase C2): the runtime role holds
+    DML grants only, so schema bootstrap must stay on the migrator."""
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not available")
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def ensure_schema(force: bool = False) -> None:
     global _SCHEMA_READY
     if _SCHEMA_READY and not force:
         return
-    conn = _connect()
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(GRADING_DDL)
@@ -648,6 +660,7 @@ def _option_exists(correct: Any, options: list[Any]) -> bool:
     return False
 
 
+@school_scoped
 def create_assessment(school_id: str, *, created_by: str, title: str,
                       subject: str, grade_level: int,
                       curriculum_track: str, language: str = "en",
@@ -768,6 +781,7 @@ def create_assessment(school_id: str, *, created_by: str, title: str,
     return assessment
 
 
+@school_scoped
 def get_assessment(school_id: str, assessment_id: int) -> Optional[dict[str, Any]]:
     assessment = _fetch_one(
         "SELECT * FROM grading_assessments WHERE school_id=%s AND assessment_id=%s",
@@ -785,6 +799,7 @@ def get_assessment(school_id: str, assessment_id: int) -> Optional[dict[str, Any
                       "question_count": len(questions)})
 
 
+@school_scoped
 def list_assessments(school_id: str, *, subject: Optional[str] = None,
                      status: Optional[str] = None,
                      limit: int = 100) -> list[dict[str, Any]]:
@@ -821,6 +836,7 @@ def list_assessments(school_id: str, *, subject: Optional[str] = None,
 _VALID_SOURCES = {"manual", "csv", "sis", "alef", "arabits", "other"}
 
 
+@school_scoped
 def _require_assessment(school_id: str, assessment_id: int) -> dict[str, Any]:
     assessment = get_assessment(school_id, assessment_id)
     if assessment is None:
@@ -830,6 +846,7 @@ def _require_assessment(school_id: str, assessment_id: int) -> dict[str, Any]:
     return assessment
 
 
+@school_scoped
 def _require_student(school_id: str, student_id: int) -> dict[str, Any]:
     row = _fetch_one("SELECT * FROM students WHERE student_id=%s", (student_id,))
     if row is None:
@@ -841,7 +858,8 @@ def _require_student(school_id: str, student_id: int) -> dict[str, Any]:
     return _jsonable(row)
 
 
-def _scan_triage_for(answer: dict[str, Any], language: str) -> dict[str, Any]:
+def _scan_triage_for(answer: dict[str, Any], language: str,
+                     school_id: str = "") -> dict[str, Any]:
     metadata = answer.get("scan_metadata")
     if not isinstance(metadata, dict):
         metadata = {}
@@ -851,9 +869,11 @@ def _scan_triage_for(answer: dict[str, Any], language: str) -> dict[str, Any]:
                 "page_count"):
         if key in answer and key not in metadata:
             metadata[key] = answer[key]
-    return scan_triage.evaluate_handwritten_scan(metadata)
+    return scan_triage.evaluate_handwritten_scan(
+        metadata, school_id=school_id or None)
 
 
+@school_scoped
 def ingest_submission(school_id: str, assessment_id: int, *, student_id: int,
                       external_submission_id: Optional[str] = None,
                       source_system: str = "manual",
@@ -949,7 +969,7 @@ def ingest_submission(school_id: str, assessment_id: int, *, student_id: int,
                 ocr_confidence = _num(raw.get("ocr_confidence"))
                 reasons: list[str] = []
                 if media_ref:
-                    triage = _scan_triage_for(raw, question["language"])
+                    triage = _scan_triage_for(raw, question["language"], school_id)
                     if ocr_confidence is None:
                         ocr_confidence = _num(triage.get("estimated_grade_confidence"))
                     if triage.get("manual_review_required"):
@@ -1007,6 +1027,7 @@ def ingest_submission(school_id: str, assessment_id: int, *, student_id: int,
     return {**submission, "idempotent": False}
 
 
+@school_scoped
 def import_csv(school_id: str, assessment_id: int, csv_text: str, *,
                actor: str) -> dict[str, Any]:
     """Group long-form CSV rows into submissions and ingest each one."""
@@ -1111,6 +1132,7 @@ def import_csv(school_id: str, assessment_id: int, csv_text: str, *,
     }
 
 
+@school_scoped
 def get_submission(school_id: str, submission_id: int) -> Optional[dict[str, Any]]:
     submission = _fetch_one(
         "SELECT * FROM grading_submissions WHERE school_id=%s AND submission_id=%s",
@@ -1155,6 +1177,7 @@ def get_submission(school_id: str, submission_id: int) -> Optional[dict[str, Any
                       "grade_submission": grade_row})
 
 
+@school_scoped
 def list_submissions(school_id: str, *, assessment_id: Optional[int] = None,
                      status: Optional[str] = None,
                      limit: int = 100) -> list[dict[str, Any]]:
@@ -1436,6 +1459,7 @@ def _rubric_evaluation(question: dict[str, Any], response: str,
         )
     language = str(question.get("question_language")
                    or question.get("language") or "en")
+    tenant = str(question.get("school_id") or "")[:64]
     redacted_payload = pii_guard.redact_for_model(
         response, str(question.get("school_id") or "default"))
     redacted = redacted_payload["sanitized_text"]
@@ -1446,7 +1470,8 @@ def _rubric_evaluation(question: dict[str, Any], response: str,
         run_state["rubric_calls"] = run_state.get("rubric_calls", 0) + 1
         run_state["llm_left"] = max(0, run_state.get("llm_left", 0) - 1)
     evaluation = rubric_engine.evaluate_against_rubric(
-        redacted, rubric, language=language, allow_model=permitted)
+        redacted, rubric, language=language, allow_model=permitted,
+        school_id=tenant or None)
     max_marks = float(question["max_marks"])
     score = _num(evaluation.get("total_score"), 0.0) or 0.0
     confidence = round(min(0.95, _num(evaluation.get("confidence"), 0.5) or 0.5), 2)
@@ -1621,6 +1646,7 @@ def _grade_answer(question: dict[str, Any], answer: dict[str, Any],
     return result
 
 
+@school_scoped
 def _fetch_grading_context(school_id: str, submission_id: int) -> tuple[
         dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     submission = _fetch_one(
@@ -1678,6 +1704,7 @@ def _near_boundary(percentage: Optional[float], boundaries: dict[str, Any]) -> b
     return False
 
 
+@school_scoped
 def _detect_anomalies(school_id: str, assessment_id: int, submission_id: int,
                       answers: list[dict[str, Any]],
                       percentage: Optional[float]) -> list[str]:
@@ -1738,6 +1765,7 @@ def _weighted_confidence(answers: list[dict[str, Any]]) -> float:
     return round(min(0.95, total / total_weight), 3)
 
 
+@school_scoped
 def grade_submission(school_id: str, submission_id: int, *, actor: str,
                      force: bool = False) -> dict[str, Any]:
     """Grade every answer, persist evidence and return the submission draft."""
@@ -1921,6 +1949,7 @@ def grade_submission(school_id: str, submission_id: int, *, actor: str,
 # C5 — Moderation and publication gate
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def _require_submission(school_id: str, submission_id: int) -> dict[str, Any]:
     submission = get_submission(school_id, submission_id)
     if submission is None:
@@ -1930,6 +1959,7 @@ def _require_submission(school_id: str, submission_id: int) -> dict[str, Any]:
     return submission
 
 
+@school_scoped
 def review_answer(school_id: str, submission_id: int, answer_id: int, *,
                   reviewer: str, decision: str, new_score: Optional[float] = None,
                   reason: str) -> dict[str, Any]:
@@ -2012,6 +2042,7 @@ def review_answer(school_id: str, submission_id: int, answer_id: int, *,
     return recomputed
 
 
+@school_scoped
 def recompute_submission(school_id: str, submission_id: int) -> dict[str, Any]:
     """Recalculate totals/status from the answer rows after moderation."""
     submission = _fetch_one(
@@ -2091,6 +2122,7 @@ def recompute_submission(school_id: str, submission_id: int) -> dict[str, Any]:
     return current
 
 
+@school_scoped
 def _pending_publish_approval(school_id: str, submission_id: int) -> Optional[str]:
     row = _fetch_one(
         "SELECT action_id FROM approval_actions WHERE school_id=%s "
@@ -2102,6 +2134,7 @@ def _pending_publish_approval(school_id: str, submission_id: int) -> Optional[st
     return str(row["action_id"]) if row else None
 
 
+@school_scoped
 def publish_submission(school_id: str, submission_id: int, *,
                        actor: str, approval_store: Any) -> dict[str, Any]:
     """Stage ``PUBLISH_GRADING_RESULT`` — never publish directly."""
@@ -2156,7 +2189,7 @@ def publish_submission(school_id: str, submission_id: int, *,
         PUBLISH_ACTION, "PUBLISH",
         (f"Publish {submission['percentage']}% ({submission.get('final_grade') or 'ungraded'}) "
          f"for assessment {submission['assessment_id']} after moderation."),
-        payload,
+        payload, created_by=actor,
     )
     conn = _connect()
     try:
@@ -2182,7 +2215,14 @@ def publish_submission(school_id: str, submission_id: int, *,
 
 
 def apply_publish(payload: dict[str, Any], action_id: str) -> dict[str, Any]:
-    """Idempotently write the aggregate ``grade_submissions`` row."""
+    """Idempotently write the aggregate ``grade_submissions`` row.
+
+    No ``school_id`` parameter by design: the tenant comes from the ambient
+    scope (middleware on the approval-execute path, per-record scope on the
+    curfew-release path). The payload school is already the SQL filter;
+    under strict RLS a missing/wrong ambient tenant hides the rows
+    (fail-closed for any unscoped caller).
+    """
     school_id = str(payload.get("school_id") or "default")
     submission_id = int(payload.get("grading_submission_id") or 0)
     if not submission_id:
@@ -2276,46 +2316,62 @@ def apply_publish(payload: dict[str, Any], action_id: str) -> dict[str, Any]:
 
 def on_approval_resolved(action_id: str, resolution: str,
                          result: Optional[dict[str, Any]] = None) -> None:
-    """Return a rejected publish to READY; approve is handled by apply_publish."""
-    row = _fetch_one(
-        "SELECT payload FROM approval_actions WHERE action_id=%s AND "
-        "action=%s",
-        (action_id, PUBLISH_ACTION),
-    )
+    """Return a rejected publish to READY; approve is handled by apply_publish.
+
+    The approval is looked up by primary key on the system connection
+    (discovery only — the caller may have no tenant in scope); the
+    submission update then runs on the runtime connection inside
+    ``tenant_scope`` of that approval's own school.
+    """
+    conn = system_connect()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT school_id, payload FROM approval_actions "
+                "WHERE action_id=%s AND action=%s",
+                (action_id, PUBLISH_ACTION),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
     if not row:
         return
+    row = dict(row)
     payload = row.get("payload") or {}
     if isinstance(payload, str):
         try:
             payload = json.loads(payload)
         except (TypeError, ValueError):
             payload = {}
-    school_id = str(payload.get("school_id") or "default")
+    school_id = str(row.get("school_id") or payload.get("school_id")
+                    or "default")
     submission_id = int(payload.get("grading_submission_id") or 0)
     if not submission_id:
         return
-    conn = _connect()
-    try:
-        with conn.cursor() as cur:
-            if resolution == "REJECTED":
-                cur.execute(
-                    "UPDATE grading_submissions SET status='READY', "
-                    "updated_at=NOW() WHERE school_id=%s AND submission_id=%s "
-                    "AND status='PENDING_APPROVAL'",
-                    (school_id, submission_id),
-                )
-            else:
-                cur.execute(
-                    "UPDATE grading_submissions SET status='PUBLISHED', "
-                    "published_at=COALESCE(published_at, NOW()), updated_at=NOW() "
-                    "WHERE school_id=%s AND submission_id=%s",
-                    (school_id, submission_id),
-                )
-        conn.commit()
-    finally:
-        conn.close()
+    with tenant_scope(school_id):
+        conn = _connect()
+        try:
+            with conn.cursor() as cur:
+                if resolution == "REJECTED":
+                    cur.execute(
+                        "UPDATE grading_submissions SET status='READY', "
+                        "updated_at=NOW() WHERE school_id=%s AND submission_id=%s "
+                        "AND status='PENDING_APPROVAL'",
+                        (school_id, submission_id),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE grading_submissions SET status='PUBLISHED', "
+                        "published_at=COALESCE(published_at, NOW()), updated_at=NOW() "
+                        "WHERE school_id=%s AND submission_id=%s",
+                        (school_id, submission_id),
+                    )
+            conn.commit()
+        finally:
+            conn.close()
 
 
+@school_scoped
 def grading_queue(school_id: str, *, status: str = "NEEDS_REVIEW",
                   limit: int = 100) -> list[dict[str, Any]]:
     status = str(status or "NEEDS_REVIEW").strip().upper()
@@ -2349,6 +2405,7 @@ _SCORE_BUCKETS = (
 )
 
 
+@school_scoped
 def analytics(school_id: str, *, assessment_id: Optional[int] = None) -> dict[str, Any]:
     params: list[Any] = [school_id]
     where = "school_id=%s"

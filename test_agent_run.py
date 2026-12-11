@@ -15,6 +15,7 @@ os.environ.setdefault("MSOE_DATA_REGION", "uae-north")
 import psycopg2
 import pytest
 from fastapi.testclient import TestClient
+from rbac_test_support import session_headers
 
 import main
 import policy_pack
@@ -578,24 +579,26 @@ def test_20_llm_planner_happy_path(seeded):
 def test_19_routes_run_detail_list_and_catalogue(seeded, monkeypatch):
     monkeypatch.setattr(main, "API_KEYS", {"default": "agent-route-key"})
     client = TestClient(main.app)
+    headers = session_headers("principal", "default",
+                              person_id="pytest-agent-routes")
     response = client.post(
         "/api/v1/agent/run",
-        headers={"X-API-Key": "agent-route-key"},
+        headers=headers,
         json={"goal": "How many active students are in Grade 7?"},
     )
     assert response.status_code == 200, response.text
     run = response.json()
     assert run["run_id"]
     detail = client.get(f"/api/v1/agent/runs/{run['run_id']}",
-                        headers={"X-API-Key": "agent-route-key"})
+                        headers=headers)
     assert detail.status_code == 200
     assert detail.json()["run_id"] == run["run_id"]
     listing = client.get("/api/v1/agent/runs",
-                         headers={"X-API-Key": "agent-route-key"})
+                         headers=headers)
     assert listing.status_code == 200
     assert any(r["run_id"] == run["run_id"] for r in listing.json()["runs"])
     tools = client.get("/api/v1/agent/tools",
-                       headers={"X-API-Key": "agent-route-key"})
+                       headers=headers)
     assert tools.status_code == 200
     names = {t["name"] for t in tools.json()["tools"]}
     assert "notification.draft" in names and "portal.sink" in names

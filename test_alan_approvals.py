@@ -25,9 +25,11 @@ from fastapi.testclient import TestClient
 
 import main
 from alan import approvals as alan_approvals
+from rbac_test_support import session_headers
 
 ACTION = "SEND_PARENT_NOTIFICATION"
 OTHER_SCHOOL = "pytest_other_tenant"
+_KEY_SCHOOLS: dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -39,6 +41,10 @@ def _new_school() -> str:
 
 
 def _headers(key: str = "m1-test-key") -> dict[str, str]:
+    school = _KEY_SCHOOLS.get(key)
+    if school:
+        return session_headers("principal", school,
+                               person_id=f"pytest-m1-{key}")
     return {"X-API-Key": key}
 
 
@@ -96,7 +102,11 @@ def school(monkeypatch):
     sid = _new_school()
     monkeypatch.setenv("MSOE_LLM_EXTERNAL", "off")
     main.API_KEYS = {sid: "m1-test-key", OTHER_SCHOOL: "other-test-key"}
+    _KEY_SCHOOLS.clear()
+    _KEY_SCHOOLS.update({"m1-test-key": sid,
+                         "other-test-key": OTHER_SCHOOL})
     yield sid
+    _KEY_SCHOOLS.clear()
     _cleanup(sid)
     _cleanup(OTHER_SCHOOL)
 
@@ -401,7 +411,7 @@ def test_restage_refuses_a_non_rejected_action(school, client):
     assert _pending_children(action_id) == []
 
 
-def test_restage_refuses_an_unknown_action(client):
+def test_restage_refuses_an_unknown_action(school, client):
     response = client.post(
         "/api/v1/approvals/ACT-99999/restage", json={}, headers=_headers(),
     )

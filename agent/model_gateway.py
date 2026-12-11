@@ -48,8 +48,23 @@ _TASK_STATUSES = frozenset({"pending", "active", "completed", "blocked", "skippe
 _ACTION_KINDS = frozenset({"tool", "ask_user", "wait", "refuse", "finish"})
 
 
-def _scrub(text: Any, limit: int = 4000) -> str:
-    safe, _ = pii_guard.redact_free_text(str(text or ""))
+def _scrub(text: Any, limit: int = 4000, school_id: str = "",
+           known_student_names: Optional[set[str]] = None) -> str:
+    """Local pre-scrub for prompt assembly.
+
+    Hard-ID-only unless a school context is supplied, in which case the school
+    roster is used too. The *authoritative* scrub is the LLM client's egress
+    choke; this keeps the prompt free of obvious PII before it is assembled
+    and never replaces the choke.
+    """
+    raw = str(text or "")
+    if school_id:
+        safe = pii_guard.redact_for_model(
+            raw, school_id,
+            known_student_names=known_student_names,
+        )["sanitized_text"]
+    else:
+        safe, _ = pii_guard.redact_free_text(raw)
     return safe.strip()[:limit]
 
 
@@ -84,13 +99,14 @@ def _compact_schema(schema: Any) -> dict[str, Any]:
     return compact
 
 
-def _json_catalogue(catalogue: list[dict[str, Any]]) -> str:
+def _json_catalogue(catalogue: list[dict[str, Any]],
+                    scrub: Any = _scrub) -> str:
     """Render the permission-filtered registry in a bounded compact form."""
     compact = []
     for tool in catalogue:
         compact.append({
             "name": tool.get("name"),
-            "summary": _scrub(tool.get("summary"), 160),
+            "summary": scrub(tool.get("summary"), 160),
             "params": _compact_schema(tool.get("params")),
             "permission": tool.get("permission"),
             "effect": tool.get("effect"),
@@ -98,7 +114,8 @@ def _json_catalogue(catalogue: list[dict[str, Any]]) -> str:
     return json.dumps(compact, sort_keys=True, default=str)
 
 
-def _evidence_refs(evidence: Any, limit: int = 6) -> list[dict[str, str]]:
+def _evidence_refs(evidence: Any, limit: int = 6,
+                   scrub: Any = _scrub) -> list[dict[str, str]]:
     """Compact, citable evidence references for the model prompt.
 
     The model can only write a grounded finding if it sees the identifier it
@@ -118,16 +135,16 @@ def _evidence_refs(evidence: Any, limit: int = 6) -> list[dict[str, str]]:
         if isinstance(raw_domains, str):
             raw_domains = [raw_domains]
         domains = ", ".join(
-            _scrub(domain, 24)
+            scrub(domain, 24)
             for domain in raw_domains[:8]
-            if isinstance(domain, (str, int)) and _scrub(domain, 24)
+            if isinstance(domain, (str, int)) and scrub(domain, 24)
         )
         ref = {
-            "id": _scrub(identifier, 160),
-            "kind": _scrub(item.get("kind") or "", 48),
-            "source": _scrub(item.get("source") or "", 64),
+            "id": scrub(identifier, 160),
+            "kind": scrub(item.get("kind") or "", 48),
+            "source": scrub(item.get("source") or "", 64),
             "domains": domains,
-            "summary": _scrub(
+            "summary": scrub(
                 item.get("summary") or item.get("label")
                 or item.get("detail") or item.get("value") or "", 200),
         }
@@ -139,21 +156,22 @@ def _evidence_refs(evidence: Any, limit: int = 6) -> list[dict[str, str]]:
     return refs
 
 
-def _history_text(history: list[dict[str, Any]]) -> str:
+def _history_text(history: list[dict[str, Any]],
+                  scrub: Any = _scrub) -> str:
     lines: list[str] = []
     for item in history[-12:]:
         observation = item.get("observation") or {}
         evidence = item.get("evidence") or []
-        detail = _scrub(item.get("error_detail") or "", 600)
+        detail = scrub(item.get("error_detail") or "", 600)
         payload = {
             "summary": observation.get("summary"),
             "observation": observation,
             # A failed tool is only actionable if the model sees why. Without
             # the reason the model repeats the same call or gives up.
             "error_detail": detail,
-            "evidence": _evidence_refs(evidence),
+            "evidence": _evidence_refs(evidence, scrub=scrub),
         }
-        rendered = _scrub(
+        rendered = scrub(
             json.dumps(payload, sort_keys=True, default=str), 2400)
         status = item.get("status", "?")
         tool = item.get("tool") or "-"
@@ -167,7 +185,8 @@ def _history_text(history: list[dict[str, Any]]) -> str:
 
 
 def _evidence_catalogue(history: list[dict[str, Any]],
-                        limit: int = 40) -> list[dict[str, str]]:
+                        limit: int = 40,
+                        scrub: Any = _scrub) -> list[dict[str, str]]:
     """Every distinct evidence id already available in this run/checkpoint.
 
     This is the citation menu for the final result. It is derived only from
@@ -178,9 +197,10 @@ def _evidence_catalogue(history: list[dict[str, Any]],
     seen: dict[str, dict[str, str]] = {}
     for item in history:
         observation = item.get("observation") or {}
-        tool = _scrub(item.get("tool") or "", 64)
-        step_summary = _scrub(observation.get("summary") or "", 200)
-        for ref in _evidence_refs(item.get("evidence"), limit=limit):
+        tool = scrub(item.get("tool") or "", 64)
+        step_summary = scrub(observation.get("summary") or "", 200)
+        for ref in _evidence_refs(item.get("evidence"), limit=limit,
+                                  scrub=scrub):
             if not ref.get("summary"):
                 ref["summary"] = step_summary
             if tool and not ref.get("tool"):
@@ -340,11 +360,34 @@ class ModelGateway:
 
     def __init__(self, llm: Any, *, permissions: frozenset[str],
                  school_context: str = "",
-                 catalogue: Optional[list[dict[str, Any]]] = None) -> None:
+                 catalogue: Optional[list[dict[str, Any]]] = None,
+                 school_id: str = "") -> None:
         self.llm = llm
         self.permissions = frozenset(permissions)
         self.school_context = str(school_context or "")[:12000]
         self.catalogue = list(catalogue or [])
+        # Tenant scope for roster-aware prompt scrubbing and for the LLM
+        # client's egress choke. A caller without a school context keeps the
+        # hard-ID-only scrub; setting this attribute later (the runtime does
+        # that for school_context) is enough to upgrade it.
+        self.school_id = str(school_id or "")[:64]
+
+    def _prompt_scrubber(self) -> Any:
+        """A scrub callable bound to this tenant; the roster loads once.
+
+        The roster is loaded once per prompt (not once per field) so a turn
+        with many observations does not open a connection per string. The
+        returned payload never leaves the process: only the sanitized text is
+        used, never the matched values.
+        """
+        names: Optional[set[str]] = None
+        if self.school_id:
+            names = pii_guard.load_known_student_names(self.school_id)
+
+        def scrub(text: Any, limit: int = 4000) -> str:
+            return _scrub(text, limit, self.school_id, names)
+
+        return scrub
 
     def available(self) -> bool:
         if not external_inference_allowed():
@@ -376,9 +419,10 @@ class ModelGateway:
     def _user_prompt(self, goal: str, history: list[dict[str, Any]],
                      plan: Optional[dict[str, Any]],
                      error: str = "") -> str:
-        goal_text = _scrub(goal, 4000)
+        scrub = self._prompt_scrubber()
+        goal_text = scrub(goal, 4000)
         context = ("SCHOOL CONTEXT (orientation only; cite tool evidence):\n"
-                   f"{_scrub(self.school_context, 12000)}\n"
+                   f"{scrub(self.school_context, 12000)}\n"
                    ) if self.school_context else ""
         plan_text = json.dumps(plan or {}, sort_keys=True, default=str)[:4000]
         schema = (
@@ -407,9 +451,9 @@ class ModelGateway:
             "strict JSON.\n"
             if error else ""
         )
-        evidence_text = _scrub(
-            json.dumps(_evidence_catalogue(history), sort_keys=False,
-                       default=str), 12000)
+        evidence_text = scrub(
+            json.dumps(_evidence_catalogue(history, scrub=scrub),
+                       sort_keys=False, default=str), 12000)
         read_text = ", ".join(sorted(read_domains(history))) or "none yet"
         return (
             f"GOAL:\n{goal_text}\n\n"
@@ -417,8 +461,8 @@ class ModelGateway:
             f"{context}"
             f"CURRENT PLAN:\n{plan_text}\n\n"
             f"TOOL CATALOGUE (permission-filtered):\n"
-            f"{_json_catalogue(self.catalogue)}\n\n"
-            f"OBSERVATIONS:\n{_history_text(history)}\n\n"
+            f"{_json_catalogue(self.catalogue, scrub)}\n\n"
+            f"OBSERVATIONS:\n{_history_text(history, scrub)}\n\n"
             f"EVIDENCE CATALOGUE (exact ids you may cite):\n"
             f"{evidence_text or 'none yet'}\n\n"
             f"DOMAINS WITH EVIDENCE: {read_text}\n\n"
@@ -558,6 +602,8 @@ class ModelGateway:
                 if callable(model_for_task) and self._supports_kwarg(
                         chat, "model"):
                     nego["model"] = model_for_task(TASK_POLICY_SYNTHESIS)
+                if self.school_id and self._supports_kwarg(chat, "school_id"):
+                    nego["school_id"] = self.school_id
                 result = chat(system, prompt, **nego)
             except LLMProtocolError as exc:
                 raise ModelProtocolError(str(exc)) from exc
@@ -596,6 +642,8 @@ class ModelGateway:
             if (timeout is not None
                     and self._supports_kwarg(method, "timeout")):
                 kwargs["timeout"] = max(0.001, float(timeout))
+            if self.school_id and self._supports_kwarg(method, "school_id"):
+                kwargs["school_id"] = self.school_id
             try:
                 parsed = method(system, prompt, **kwargs)
             except LLMProtocolError as exc:

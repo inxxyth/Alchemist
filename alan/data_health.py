@@ -27,7 +27,8 @@ from typing import Any, Iterable, Optional
 import psycopg2
 import psycopg2.extras
 
-from .ddl import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 5
 DEFAULT_REGISTER_PCT = 80.0
@@ -65,7 +66,9 @@ def enabled(explicit: Optional[bool] = None) -> bool:
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _rows(sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
@@ -89,6 +92,7 @@ def _table_present(table: str) -> bool:
 # Registers
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def register_status(school_id: str, day: date,
                     grade_levels: Optional[Iterable[int]] = None) -> list[dict[str, Any]]:
     """Active students vs present marks for the requested grades."""
@@ -172,6 +176,7 @@ def _sis_sync(school_id: str,
     }
 
 
+@school_scoped
 def assess(school_id: str, *,
            day: Optional[date] = None,
            grade_levels: Optional[Iterable[int]] = None,
@@ -225,6 +230,7 @@ def assess(school_id: str, *,
     }
 
 
+@school_scoped
 def blocked_grades(school_id: str, grades: Iterable[int], *,
                    day: Optional[date] = None,
                    now_utc: Optional[datetime] = None) -> dict[int, str]:

@@ -698,13 +698,22 @@ class ComposioConnector:
               person_id: Optional[str] = None) -> ConnectorDraftResult:
         if not draft.to:
             raise ConnectorError("a draft needs at least one recipient")
-        transport = self.transport(school_id)
+        # The draft lands in the caller's own mailbox: the per-person session
+        # must be derived exactly like read() does (previously person_id was
+        # accepted but silently dropped, yielding a school-level session).
+        person = _validate_person(person_id)
+        transport = self.transport(school_id, person)
         tool = _pick_tool(transport.list_tools(), self.draft_tool_hints)
-        result = transport.call(tool, {
+        arguments: dict[str, Any] = {
             "recipient_email": draft.to[0],
             "subject": draft.subject,
             "body": draft.body,
-        })
+        }
+        if len(draft.to) > 1:
+            # Mirror composio_mcp.send_email: extra recipients are explicit,
+            # never silently dropped after the first.
+            arguments["extra_recipients"] = list(draft.to[1:])
+        result = transport.call(tool, arguments)
         digest = hashlib.sha256(
             json.dumps(
                 {"school": school_id, "to": list(draft.to), "subject": draft.subject},

@@ -19,19 +19,26 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import audit_log
+import db_config
 
 try:  # psycopg2 is a hard runtime dependency; import failure must not break PII
     import psycopg2
 except Exception:  # pragma: no cover
     psycopg2 = None
 
-from db_config import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped, tenant_scope
 
 PG_CONNECT_TIMEOUT = 3
+
+#: Original ``db_config.pg_connect`` binding, for the patch-aware resolver
+#: in :func:`school_is_sandbox` (tests may patch either name).
+_ORIGINAL_PG_CONNECT = pg_connect
 
 PHONE_PATTERNS = (
     re.compile(r"(?<!\d)(?:\+|00)?971[\s\-]?\d(?:[\s\-]?\d){7,9}(?!\d)"),
@@ -48,12 +55,19 @@ REDACTED_EMAIL = "[REDACTED_EMAIL]"
 REDACTED_NAME = "[REDACTED_STUDENT_NAME]"
 
 
+@school_scoped
 def _load_known_student_names(school_id: str) -> set[str]:
-    """Best-effort school-scoped roster lookup; a DB outage means no names."""
+    """Best-effort school-scoped roster lookup; a DB outage means no names.
+
+    Phase C2: the roster read runs on the runtime connection with the
+    tenant GUC stamped from ``school_id`` (decorator above), so strict RLS
+    returns only that school's names — a denied/empty lookup degrades to
+    the heuristic name fallback in the callers, never to another roster.
+    """
     if psycopg2 is None:
         return set()
     try:
-        conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+        conn = pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
         try:
             with conn.cursor() as cur:
                 cur.execute(
@@ -102,9 +116,99 @@ def _heuristic_full_names(text: str, allowed: set[str]) -> list[str]:
     return found
 
 
+@school_scoped
 def load_known_student_names(school_id: str) -> set[str]:
     """Public, best-effort school roster name set (empty on DB failure)."""
     return _load_known_student_names(school_id)
+
+
+# ---------------------------------------------------------------------------
+# Sandbox tenant lookup (schools.sandbox) — gates external LLM egress
+# ---------------------------------------------------------------------------
+
+_SANDBOX_TTL_S = 30.0
+_SCHOOL_SANDBOX_CACHE: dict[str, tuple[float, bool]] = {}
+
+
+def _sandbox_clock() -> float:
+    """Monotonic clock for the sandbox cache (injectable in tests)."""
+    return time.monotonic()
+
+
+def _resolve_pg_connect():
+    """The ``pg_connect`` to use now: a ``pii_guard.pg_connect`` patch wins,
+    otherwise ``db_config.pg_connect`` is read live (its own patch wins)."""
+    alias = globals().get("pg_connect")
+    if alias is not None and alias is not _ORIGINAL_PG_CONNECT:
+        return alias
+    return db_config.pg_connect
+
+
+def clear_sandbox_cache() -> None:
+    """Drop every cached sandbox lookup (tests / toggle rollovers)."""
+    _SCHOOL_SANDBOX_CACHE.clear()
+
+
+def school_is_sandbox(school_id: str | None) -> bool:
+    """True only when the tenant registry marks this school as sandbox.
+
+    Tenant-scoped ``SELECT sandbox FROM schools`` (``schools`` is
+    RLS-covered, so the read runs inside :func:`tenant_scope` and the
+    connection is stamped with that tenant).  Successful reads — including
+    a missing row — are cached for 30s per school.  Fail-safe by design:
+    a missing/empty school, a missing table or any DB error reads as
+    ``False`` (and is not cached, so a healed DB is seen immediately);
+    this helper never raises into a request path.
+    """
+    sid = str(school_id or "").strip()[:64]
+    if not sid:
+        return False
+    now = _sandbox_clock()
+    cached = _SCHOOL_SANDBOX_CACHE.get(sid)
+    if cached is not None and now - cached[0] < _SANDBOX_TTL_S:
+        return cached[1]
+    try:
+        with tenant_scope(sid):
+            conn = _resolve_pg_connect()(connect_timeout=PG_CONNECT_TIMEOUT)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT sandbox FROM schools WHERE school_id=%s",
+                        (sid,),
+                    )
+                    row = cur.fetchone()
+            finally:
+                conn.close()
+    except Exception:
+        return False
+    value = bool(row and row[0])
+    _SCHOOL_SANDBOX_CACHE[sid] = (now, value)
+    return value
+
+
+def _redact_hard_ids(text: str) -> tuple[str, list[str], int]:
+    """Replace e-mail, Emirates ID and phone matches; return types and count.
+
+    One implementation for every caller (traces, outbound staging and the LLM
+    egress choke) so the patterns and their order cannot drift apart.
+    """
+    sanitized = str(text or "")
+    redacted_types: list[str] = []
+    count = 0
+    sanitized, n = _replace_counting(EMAIL_PATTERN, REDACTED_EMAIL, sanitized)
+    if n:
+        count += n
+        redacted_types.append("email")
+    sanitized, n = _replace_counting(EID_PATTERN, REDACTED_EID, sanitized)
+    if n:
+        count += n
+        redacted_types.append("emirates_id")
+    for pattern in PHONE_PATTERNS:
+        sanitized, n = _replace_counting(pattern, REDACTED_PHONE, sanitized)
+        if n:
+            count += n
+            redacted_types.append("phone")
+    return sanitized, redacted_types, count
 
 
 def redact_free_text(text: str) -> tuple[str, int]:
@@ -116,15 +220,7 @@ def redact_free_text(text: str) -> tuple[str, int]:
     identifiers (Emirates ID, e-mail, phone); callers must not put student
     names into observations in the first place.
     """
-    sanitized = str(text or "")
-    count = 0
-    sanitized, n = _replace_counting(EMAIL_PATTERN, REDACTED_EMAIL, sanitized)
-    count += n
-    sanitized, n = _replace_counting(EID_PATTERN, REDACTED_EID, sanitized)
-    count += n
-    for pattern in PHONE_PATTERNS:
-        sanitized, n = _replace_counting(pattern, REDACTED_PHONE, sanitized)
-        count += n
+    sanitized, _types, count = _redact_hard_ids(text)
     return sanitized, count
 
 
@@ -132,6 +228,7 @@ def _replace_counting(pattern: re.Pattern[str], repl: str, text: str) -> tuple[s
     return pattern.subn(repl, text)
 
 
+@school_scoped
 def strip_pii_for_broadcast(text: str, *,
                             allowed_student_names: Optional[set[str]] = None,
                             school_id: str = "default",
@@ -214,32 +311,26 @@ def strip_pii_for_broadcast(text: str, *,
     return result
 
 
-def redact_for_model(text: str, school_id: str = "default") -> dict[str, Any]:
+@school_scoped
+def redact_for_model(text: str, school_id: str = "default",
+                     known_student_names: Optional[set[str]] = None
+                     ) -> dict[str, Any]:
     """Pure redaction for a model payload: no audit row, no data retention.
 
     Removes e-mails, Emirates IDs, phones and every known student name in the
     school roster (with the conservative capitalised-name fallback when the
     roster is unavailable). The grader calls this before any external
     inference; ``redact_free_text`` alone only removes the hard identifiers.
+
+    ``known_student_names`` lets a caller that already loaded the school roster
+    reuse it for several fields of one payload instead of querying per field.
+    ``None`` loads the roster; an empty set means "no roster available" and
+    uses the conservative fallback, exactly like a failed lookup.
     """
-    original = str(text or "")
-    sanitized = original
-    redacted_types: list[str] = []
-    count = 0
-    sanitized, n = _replace_counting(EMAIL_PATTERN, REDACTED_EMAIL, sanitized)
-    if n:
-        count += n
-        redacted_types.append("email")
-    sanitized, n = _replace_counting(EID_PATTERN, REDACTED_EID, sanitized)
-    if n:
-        count += n
-        redacted_types.append("emirates_id")
-    for pattern in PHONE_PATTERNS:
-        sanitized, n = _replace_counting(pattern, REDACTED_PHONE, sanitized)
-        if n:
-            count += n
-            redacted_types.append("phone")
-    names = _load_known_student_names(school_id)
+    sanitized, redacted_types, count = _redact_hard_ids(text)
+    names = (known_student_names if known_student_names is not None
+             else _load_known_student_names(school_id))
+    name_redacted = False
     if names:
         for name in sorted((name for name in names if len(name) >= 4),
                            key=len, reverse=True):
@@ -247,6 +338,7 @@ def redact_for_model(text: str, school_id: str = "default") -> dict[str, Any]:
             sanitized, n = _replace_counting(pattern, REDACTED_NAME, sanitized)
             if n:
                 count += n
+                name_redacted = True
     else:
         for candidate in sorted(_heuristic_full_names(sanitized, set()),
                                 key=len, reverse=True):
@@ -254,12 +346,47 @@ def redact_for_model(text: str, school_id: str = "default") -> dict[str, Any]:
             sanitized, n = _replace_counting(pattern, REDACTED_NAME, sanitized)
             if n:
                 count += n
-    if count:
+                name_redacted = True
+    if name_redacted:
         redacted_types.append("student_name" if names else "name_like")
     return {
         "sanitized_text": sanitized,
         "redaction_count": count,
         "redacted_types": list(dict.fromkeys(redacted_types)),
+    }
+
+
+def scrub_for_model_egress(text: str, school_id: Optional[str] = None,
+                           known_student_names: Optional[set[str]] = None
+                           ) -> dict[str, Any]:
+    """Pure, idempotent scrub for a payload about to leave the process.
+
+    This is the shared implementation behind the LLM egress choke. When a
+    school context is supplied the school-scoped roster is used (a known
+    student name is redacted, not only the hard identifiers); with no school
+    context only e-mail, Emirates ID and phone are removed, because there is
+    no tenant-safe roster to match against.
+
+    It is idempotent by construction: every replacement is a bracketed
+    placeholder that does not match an e-mail, Emirates ID, phone or
+    capitalised-name pattern, so a payload already scrubbed by
+    :func:`redact_for_model` (grading) is unchanged on a second pass.
+
+    No audit row is written: the caller logs a count and category only.
+    """
+    if school_id:
+        payload = redact_for_model(
+            text, str(school_id)[:64], known_student_names=known_student_names)
+        return {
+            **payload,
+            "school_scoped": True,
+        }
+    sanitized, redacted_types, count = _redact_hard_ids(text)
+    return {
+        "sanitized_text": sanitized,
+        "redaction_count": count,
+        "redacted_types": redacted_types,
+        "school_scoped": False,
     }
 
 

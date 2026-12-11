@@ -15,9 +15,12 @@ Two channels exist, and neither is allowed to pretend:
     a loud refusal rather than a silent fake success.
 
 Operational note: Meta requires an approved message template (or an open
-customer-service window) for business-initiated WhatsApp messages. Sending a
-free-text digest to a parent outside that window will be rejected by Meta —
-configure a template before claiming WhatsApp delivery in production.
+customer-service window) for business-initiated WhatsApp messages.  Template
+stage/language/name and placeholder safety are owned by
+:mod:`alan.whatsapp_templates`; this module re-checks the registry at dispatch
+and refuses a pending, rejected, renamed or unknown template.  Plain text is
+only used when no template was staged at all — an approved template send is
+never silently downgraded.
 """
 
 from __future__ import annotations
@@ -27,7 +30,9 @@ import os
 import re
 import urllib.error
 import urllib.request
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
+
+from alan import whatsapp_templates
 
 WHATSAPP_TOKEN_ENV = "MSOE_WHATSAPP_TOKEN"
 WHATSAPP_PHONE_ENV = "MSOE_WHATSAPP_PHONE_NUMBER_ID"
@@ -36,6 +41,45 @@ DEFAULT_API_VERSION = "v21.0"
 WHATSAPP_TEXT_LIMIT = 4096
 WHATSAPP_TEMPLATE_MODE_ENV = "MSOE_WHATSAPP_TEMPLATE_MODE"
 REQUEST_TIMEOUT_SECONDS = 10
+
+#: Re-exported for callers/tests; the registry owns the refusal wording.
+TemplateNotApproved = whatsapp_templates.TemplateNotApproved
+
+
+def _verify_staged_template(
+        payload: Mapping[str, Any]) -> Optional[whatsapp_templates.TemplateRecord]:
+    """Re-check the staged template against the tenant registry.
+
+    A tenant-stamped payload (``school_id`` present) or one that names its
+    attendance stage must resolve to the same APPROVED template.  A bare
+    ``{name, language, variables}`` payload with no tenant is the low-level
+    transport shape used by non-staged callers/tests; there is no tenant to
+    verify it against, so it is shaped as given.
+    """
+    staged = payload.get("provider_template") or {}
+    if not staged:
+        return None
+    school_id = str(payload.get("school_id") or "").strip()
+    stage = str(staged.get("stage") or "").strip()
+    if not school_id and not stage:
+        return None
+    if not school_id:
+        raise TemplateNotApproved(
+            "WHATSAPP_TEMPLATE_TENANT_REQUIRED",
+            "The staged WhatsApp template names an attendance stage but no "
+            "school, so it cannot be checked against the tenant registry. "
+            "Nothing was sent; re-stage the notice from an authenticated "
+            "school.",
+        )
+    # Rows staged before the registry existed name the stage on the payload
+    # rather than inside provider_template.  Reconstruct it so a legitimate
+    # pending approval can still be verified instead of silently breaking.
+    staged = dict(staged)
+    if not staged.get("stage") and payload.get("escalation_stage"):
+        staged["stage"] = payload.get("escalation_stage")
+    if not staged.get("kind") and payload.get("consolidated"):
+        staged["kind"] = "family"
+    return whatsapp_templates.verify_staged_template(school_id, staged)
 
 
 class ChannelNotConfigured(ValueError):
@@ -161,7 +205,10 @@ def deliver_whatsapp(payload: dict[str, Any], *,
 
     ``mode`` (or ``MSOE_WHATSAPP_TEMPLATE_MODE``) selects ``text``,
     ``template`` or ``auto``. ``auto`` uses the staged ``provider_template``
-    when present and falls back to plain text. ``opener`` is injectable so
+    when present and falls back to plain text only when no template is staged
+    (the non-template path).  A tenant-stamped template is re-checked against
+    the registry before the Cloud API payload is built; a mismatch raises
+    :class:`TemplateNotApproved` and sends nothing.  ``opener`` is injectable so
     tests never touch the network.
     """
     if not str(approval_id or "").strip():
@@ -180,11 +227,17 @@ def deliver_whatsapp(payload: dict[str, Any], *,
     version = _env(WHATSAPP_API_VERSION_ENV) or DEFAULT_API_VERSION
     selected = _template_mode(mode)
     template_name = None
+    template_status = None
     if selected == "template" or (
             selected == "auto" and payload.get("provider_template")):
+        # Dispatch-time approval check: the staged template must still be the
+        # APPROVED template for this tenant.  A pending/rejected/renamed
+        # template is refused here, before the Cloud API payload is built.
+        record = _verify_staged_template(payload)
         body = build_whatsapp_template_payload(payload)
         template_name = str(
             (body.get("template") or {}).get("name") or "") or None
+        template_status = record.status if record is not None else None
         truncated = False
     else:
         body = build_whatsapp_payload(payload)
@@ -221,6 +274,7 @@ def deliver_whatsapp(payload: dict[str, Any], *,
         "to": body["to"],
         "message_id": message_id,
         "template": template_name,
+        "template_status": template_status,
         "provider_response": decoded,
         "truncated": truncated,
         "idempotent": False,

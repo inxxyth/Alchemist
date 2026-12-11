@@ -62,10 +62,12 @@ class FakeApprovalStore:
     def __init__(self):
         self.calls = []
 
-    def stage(self, action, category, reason, payload):
+    def stage(self, action, category, reason, payload, *,
+              domain=None, created_by=None):
         self.calls.append({
             "action": action, "category": category,
             "reason": reason, "payload": payload,
+            "domain": domain, "created_by": created_by,
         })
         return "ACT-00042"
 
@@ -228,14 +230,21 @@ class FamilyDigestPreflightTest(unittest.TestCase):
             "approval_preflight.curfew_guard.evaluate_curfew_window",
             return_value={
                 "allowed_now": False,
+                "release_at_utc": "2026-11-13T03:00:00+00:00",
                 "release_at_gst": "2026-11-13T07:00:00+04:00",
                 "reason": "UAE_SCHOOL_CURFEW_2000_0700_GST",
             },
         ):
             result = self._readiness(self._payload(priority="ROUTINE_DIGEST"))
-        self.assertFalse(result["ready"])
-        self.assertIn("CURFEW_ACTIVE",
-                      [c["code"] for c in result["blockers"]])
+        # G1: the curfew is advisory at preflight; execution queues the row.
+        self.assertTrue(result["ready"])
+        self.assertTrue(result["would_defer"])
+        self.assertEqual(result["release_at"], "2026-11-13T03:00:00+00:00")
+        codes = [c["code"] for c in result["checks"]]
+        self.assertIn("CURFEW_WOULD_DEFER", codes)
+        self.assertNotIn("CURFEW_ACTIVE", codes)
+        self.assertIn("CURFEW_WOULD_DEFER",
+                      [c["code"] for c in result["warnings"]])
 
     def test_urgent_digest_passes_curfew(self):
         with patch(

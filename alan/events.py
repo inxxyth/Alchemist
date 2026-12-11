@@ -20,8 +20,11 @@ import psycopg2
 import psycopg2.extras
 import pii_guard
 
+from db_config import pg_connect, system_connect
+from tenant_context import school_scoped, tenant_scope
+
 from . import goals as goal_service
-from .ddl import PG_CONFIG, ensure_schema
+from .ddl import ensure_schema
 
 PG_CONNECT_TIMEOUT = 5
 EVENT_STATUSES = frozenset({"PENDING", "PROCESSING", "PROCESSED", "FAILED", "IGNORED"})
@@ -65,7 +68,7 @@ def in_quiet_hours(now: Optional[datetime] = None) -> bool:
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect()
 
 
 def _safe_value(value: Any) -> Any:
@@ -112,6 +115,7 @@ def _event_row(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@school_scoped
 def emit_event(*, school_id: str, source: str, event_type: str,
                external_id: Optional[str] = None,
                payload: Optional[dict[str, Any]] = None,
@@ -204,6 +208,7 @@ def emit_event(*, school_id: str, source: str, event_type: str,
     return _event_row(dict(row)) if row else None
 
 
+@school_scoped
 def get_event(school_id: str, event_id: int) -> Optional[dict[str, Any]]:
     """One tenant-scoped event row, or ``None``.
 
@@ -225,10 +230,15 @@ def get_event(school_id: str, event_id: int) -> Optional[dict[str, Any]]:
     return _event_row(dict(row)) if row else None
 
 
+@school_scoped
 def claim_next_event(worker_id: str, school_id: Optional[str] = None,
                      lease_seconds: int = DEFAULT_EVENT_LEASE_S,
                      respect_quiet_hours: bool = True
                      ) -> Optional[dict[str, Any]]:
+    # school_id=None: cross-school atomic claim on the system connection
+    # (claim/discovery only). With a school_id the decorator scopes the
+    # claim connection to that tenant; the claimed row's processing in
+    # EventWorker.run_once is tenant_scope-wrapped per event.
     ensure_schema()
     scope = " AND school_id = %s" if school_id else ""
     quiet = bool(respect_quiet_hours and in_quiet_hours())
@@ -237,7 +247,7 @@ def claim_next_event(worker_id: str, school_id: Optional[str] = None,
     ]
     if school_id:
         params.append(str(school_id)[:64])
-    conn = _connect()
+    conn = system_connect() if not school_id else _connect()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -307,17 +317,23 @@ def mark_event(event_id: int, status: str,
         conn.close()
 
 
+@school_scoped
 def recover_expired_events(worker_id: str, limit: int = 10,
                            school_id: Optional[str] = None
                            ) -> list[dict[str, Any]]:
-    """Return stranded PROCESSING events to PENDING or FAILED."""
+    """Return stranded PROCESSING events to PENDING or FAILED.
+
+    ``school_id=None`` is cross-school recovery on the system connection
+    (recovery/claim only), mirroring claim_next_event above; a scoped
+    call runs on the runtime connection under that tenant.
+    """
     ensure_schema()
     scope = " AND school_id = %s" if school_id else ""
     params: list[Any] = []
     if school_id:
         params.append(str(school_id)[:64])
     params.append(max(1, min(int(limit), 50)))
-    conn = _connect()
+    conn = system_connect() if not school_id else _connect()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -387,50 +403,55 @@ class EventWorker:
             lease_seconds=self.lease_seconds)
         if event is None:
             return {"claimed": False, "worker_id": self.worker_id}
+        # Everything after the claim belongs to the event's tenant: the
+        # None-branch claim itself ran on the system connection, and all
+        # processing below is tenant_scope-wrapped per claimed event.
         try:
-            related = goal_service.find_related_active_goal(
-                str(event["school_id"]), source=str(event["source"]))
-            if related is not None and goal_service.link_event_to_goal(
-                school_id=str(event["school_id"]),
-                goal_id=str(related["goal_id"]),
-                event_id=int(event["event_id"]),
-                source=str(event["source"]),
-                event_type=str(event["event_type"]),
-            ):
+            with tenant_scope(str(event["school_id"])):
+                related = goal_service.find_related_active_goal(
+                    str(event["school_id"]), source=str(event["source"]))
+                if related is not None and goal_service.link_event_to_goal(
+                    school_id=str(event["school_id"]),
+                    goal_id=str(related["goal_id"]),
+                    event_id=int(event["event_id"]),
+                    source=str(event["source"]),
+                    event_type=str(event["event_type"]),
+                ):
+                    mark_event(int(event["event_id"]), "PROCESSED",
+                               claimed_by=self.worker_id)
+                    return {
+                        "claimed": True,
+                        "event_id": event["event_id"],
+                        "goal_id": related["goal_id"],
+                        "linked": True,
+                    }
+                goal = goal_service.create_goal(
+                    school_id=str(event["school_id"]),
+                    # The default service actor keeps a school-level proactive goal
+                    # visible to the service/console session that owns the event
+                    # inbox. Deployments can bind a dedicated operator identity.
+                    actor=os.environ.get("MSOE_ALAN_EVENT_ACTOR", "service"),
+                    goal_text=event_goal_text(event),
+                    mode="cowork",
+                    session_role="service",
+                    budget={
+                        "event_id": event["event_id"],
+                        "event_type": event["event_type"],
+                        "source": event["source"],
+                    },
+                    idempotency_key=f"event:{event['event_id']}",
+                )
                 mark_event(int(event["event_id"]), "PROCESSED",
                            claimed_by=self.worker_id)
                 return {
                     "claimed": True,
                     "event_id": event["event_id"],
-                    "goal_id": related["goal_id"],
-                    "linked": True,
+                    "goal_id": goal["goal_id"],
                 }
-            goal = goal_service.create_goal(
-                school_id=str(event["school_id"]),
-                # The default service actor keeps a school-level proactive goal
-                # visible to the service/console session that owns the event
-                # inbox. Deployments can bind a dedicated operator identity.
-                actor=os.environ.get("MSOE_ALAN_EVENT_ACTOR", "service"),
-                goal_text=event_goal_text(event),
-                mode="cowork",
-                session_role="service",
-                budget={
-                    "event_id": event["event_id"],
-                    "event_type": event["event_type"],
-                    "source": event["source"],
-                },
-                idempotency_key=f"event:{event['event_id']}",
-            )
-            mark_event(int(event["event_id"]), "PROCESSED",
-                       claimed_by=self.worker_id)
-            return {
-                "claimed": True,
-                "event_id": event["event_id"],
-                "goal_id": goal["goal_id"],
-            }
         except Exception:
-            mark_event(int(event["event_id"]), "FAILED",
-                       claimed_by=self.worker_id)
+            with tenant_scope(str(event["school_id"])):
+                mark_event(int(event["event_id"]), "FAILED",
+                           claimed_by=self.worker_id)
             raise
 
     def recover(self, school_id: Optional[str] = None) -> list[dict[str, Any]]:

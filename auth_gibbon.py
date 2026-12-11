@@ -62,20 +62,122 @@ ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "compliance": ("dashboard", "chat", "compliance", "clinic", "audit", "graph"),
     "nurse": ("dashboard", "chat", "clinic"),
     "teacher": ("dashboard", "chat", "curriculum", "graph", "timetable.self"),
+    # RBAC Phase A1: a department head is a teacher plus a Phase B data-scope
+    # marker.  The legacy flat tuple stays identical so no route breaks.
+    "dept_head": ("dashboard", "chat", "curriculum", "graph", "timetable.self"),
     "front_office": ("dashboard", "chat", "front_office"),
     "pe_teacher": (
         "dashboard", "chat", "curriculum", "graph", "sports", "timetable.self",
     ),
+    # RBAC Phase A1: school IT admin.  Chat opens the connector settings
+    # surface; audit is the system audit log.  No student-content permission.
+    "system_admin": ("chat", "audit"),
     # Unmapped: public policy + chat only.  Never silently promoted.
     "guest": ("chat",),
     "service": ALL_PERMISSIONS,
 }
-DEFAULT_ROLE = "teacher"
+# RBAC Plan §2.3: an unknown host role is least privilege.  It is never
+# silently promoted to the teacher default (which would open curriculum,
+# grading and graph reads to an unmapped account).
+DEFAULT_ROLE = "guest"
+
+# ---------------------------------------------------------------------------
+# RBAC Phase A1 — the domain:action scope model (docs/RBAC-PLAN.md §3).
+#
+# Scopes are the frontend/backend permission source of truth.  The legacy flat
+# permissions above stay for route compatibility during the transition; every
+# role resolves to both through :func:`permissions_for_role` and
+# :func:`scopes_for_role`, so a caller never has to guess which one applies.
+# ---------------------------------------------------------------------------
+
+SCOPE_ACTIONS: tuple[str, ...] = ("read", "propose", "approve")
+SCOPE_DOMAINS: tuple[str, ...] = (
+    "attendance", "cover", "family", "clinic", "grading", "roster",
+    "policy", "connector", "system", "audit", "rbac", "outbox",
+)
+#: One bump baseline for a session that predates role assignments.  The
+#: role_assignments table is authoritative and `/me` overlays it.
+DEFAULT_PERM_VERSION = 1
+#: Phase B narrows these roles to their own department/classes.  The marker
+#: travels in the session and `/me` so Phase B has a claim to consume.
+DEPT_SCOPED_ROLES = frozenset({"dept_head"})
+
+
+def _domain_scopes(*domains: str) -> tuple[str, ...]:
+    return tuple(
+        f"{domain}:{action}"
+        for domain in domains
+        for action in SCOPE_ACTIONS
+    )
+
+
+_ALL_DOMAIN_SCOPES = _domain_scopes(*SCOPE_DOMAINS)
+
+ROLE_SCOPES: dict[str, tuple[str, ...]] = {
+    # Principal / Head: every domain read/propose/approve + the two override
+    # powers.  `audit:read` is already part of the all-domain tuple.
+    "principal": _ALL_DOMAIN_SCOPES + ("policy:override", "rbac:admin"),
+    "headmaster": _ALL_DOMAIN_SCOPES + ("policy:override", "rbac:admin"),
+    "admin": _ALL_DOMAIN_SCOPES + ("policy:override", "rbac:admin"),
+    # VP / Ops Lead: operational domains only.  No clinic, no grading
+    # approval, no policy override.
+    "vice_principal": _domain_scopes("attendance", "cover", "family")
+    + ("audit:read",),
+    # Front Office / Registrar: routine attendance + family notices and the
+    # outbox queue.  Never clinic or grading.
+    "front_office": (
+        "roster:read",
+        "attendance:read", "attendance:propose", "attendance:approve",
+        "family:read", "family:propose", "family:approve",
+        "outbox:read",
+    ),
+    # Nurse / Clinic Lead: the clinical subset plus audit read.  Phase B
+    # narrows the audit/data scope to the clinic; the action scope is read.
+    "nurse": (
+        "clinic:read", "clinic:propose", "clinic:approve", "audit:read",
+    ),
+    # Teacher: grading (school-wide read until Phase B narrows it to own
+    # classes), and propose-only attendance/cover.  No approve.
+    "teacher": (
+        "grading:read", "grading:propose", "grading:approve",
+        "attendance:propose", "cover:propose",
+    ),
+    # Department Head: same scopes as teacher, plus the dept-scope marker.
+    "dept_head": (
+        "grading:read", "grading:propose", "grading:approve",
+        "attendance:propose", "cover:propose",
+    ),
+    # School IT Admin: system/connector/RBAC/audit only.  Zero :approve.
+    "system_admin": (
+        "system:admin", "connector:configure", "rbac:admin", "audit:read",
+    ),
+    # Service key: the connector sync path.  Propose/sync only; never approve.
+    "service": (
+        "roster:read", "roster:propose",
+        "attendance:propose", "grading:propose", "family:propose",
+        "connector:propose",
+    ),
+    # Existing roles that the locked matrix does not otherwise name keep a
+    # conservative, read-biased mapping rather than an empty scope set.
+    "compliance": (
+        "clinic:read", "audit:read", "policy:read", "family:read",
+        "roster:read",
+    ),
+    "pe_teacher": (
+        "grading:read", "grading:propose", "grading:approve",
+        "attendance:propose", "cover:propose",
+    ),
+    "guest": (),
+}
 
 ASSERTION_TTL_S = 120
 CLOCK_SKEW_S = 60
 DEFAULT_SESSION_TTL_S = 1800
 MAX_SESSION_TTL_S = 86400
+#: Where the session's role provenance may come from.  ``oidc`` joins the host
+#: launch path (docs/PROD-READINESS-PLAN.md §1); an unrecognised source still
+#: degrades to the least-privilege ``default``, never to a stronger role.
+ROLE_SOURCES: frozenset[str] = frozenset({"host", "session", "oidc", "default"})
 
 _B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _LOCK = threading.Lock()
@@ -153,38 +255,207 @@ def _decode_verified(token: str, secret: Optional[str] = None) -> dict[str, Any]
     return claims
 
 
-def normalize_role(role: Any) -> str:
+#: Host/display name -> canonical role.  Canonical role keys themselves are
+#: included (``system_admin`` normalises to ``system admin`` first).
+_ROLE_ALIASES: dict[str, str] = {
+    "admin": "admin",
+    "administrator": "admin",
+    "superadmin": "admin",
+    "principal": "principal",
+    "head": "principal",
+    "headteacher": "principal",
+    "head teacher": "principal",
+    "head of school": "principal",
+    "headmaster": "headmaster",
+    "head master": "headmaster",
+    "vice principal": "vice_principal",
+    "viceprincipal": "vice_principal",
+    "deputy head": "vice_principal",
+    "deputy headteacher": "vice_principal",
+    "deputy head teacher": "vice_principal",
+    "assistant principal": "vice_principal",
+    "assistant head": "vice_principal",
+    "front office": "front_office",
+    "frontoffice": "front_office",
+    "registrar": "front_office",
+    "reception": "front_office",
+    "pe teacher": "pe_teacher",
+    "pe": "pe_teacher",
+    "physical education": "pe_teacher",
+    "sports teacher": "pe_teacher",
+    "guest": "guest",
+    "unmapped": "guest",
+    "compliance": "compliance",
+    "compliance officer": "compliance",
+    "safeguarding": "compliance",
+    "safeguarding lead": "compliance",
+    "nurse": "nurse",
+    "school nurse": "nurse",
+    "lead nurse": "nurse",
+    "health coordinator": "nurse",
+    "teacher": "teacher",
+    # RBAC Phase A1 roles.
+    "dept head": "dept_head",
+    "department head": "dept_head",
+    "head of department": "dept_head",
+    "head of dept": "dept_head",
+    "hod": "dept_head",
+    "system admin": "system_admin",
+    "sysadmin": "system_admin",
+    "system administrator": "system_admin",
+    "it administrator": "system_admin",
+    "it admin": "system_admin",
+    "it manager": "system_admin",
+    "it support": "system_admin",
+    "service": "service",
+}
+
+
+def _role_key(role: Any) -> str:
     text = str(role or "").strip().lower().replace("-", " ").replace("_", " ")
-    if text == "service":
-        # `/api/v1/auth/session` already validated an X-API-Key; a service
-        # session keeps the full permission set ROLE_PERMISSIONS grants it.
-        return "service"
-    if text in {"admin", "administrator", "system administrator", "superadmin"}:
-        return "admin"
-    if text in {"headmaster", "head master"}:
-        return "headmaster"
-    if text in {
-        "vice principal", "viceprincipal", "deputy head", "deputy headteacher",
-        "deputy head teacher",
-    }:
-        return "vice_principal"
-    if text in {"principal", "head", "headteacher", "head teacher", "head of school"}:
-        return "principal"
-    if text in {"front office", "frontoffice", "registrar", "reception"}:
-        return "front_office"
-    if text in {"pe teacher", "pe", "physical education", "sports teacher"}:
-        return "pe_teacher"
-    if text in {"guest", "unmapped"}:
-        return "guest"
-    if text in {"compliance", "compliance officer", "safeguarding", "safeguarding lead"}:
-        return "compliance"
-    if text in {"nurse", "school nurse", "lead nurse", "health coordinator"}:
-        return "nurse"
-    return DEFAULT_ROLE
+    return " ".join(text.split())
+
+
+def canonical_role(role: Any) -> Optional[str]:
+    """Return the canonical role name, or ``None`` when the name is unknown.
+
+    Unlike :func:`normalize_role` this never applies the least-privilege
+    default.  The RBAC assignment endpoint uses it to reject a typo instead of
+    silently writing ``guest``.
+    """
+    return _ROLE_ALIASES.get(_role_key(role))
+
+
+def normalize_role(role: Any) -> str:
+    """Resolve a role name, falling back to least privilege (``guest``).
+
+    A host assertion is signed but its role string is still data.  An unmapped
+    role must never inherit the old teacher default (curriculum/grading reads)
+    and must never become admin.
+    """
+    return canonical_role(role) or DEFAULT_ROLE
 
 
 def permissions_for_role(role: Any) -> tuple[str, ...]:
     return ROLE_PERMISSIONS.get(normalize_role(role), ROLE_PERMISSIONS[DEFAULT_ROLE])
+
+
+def scopes_for_role(role: Any) -> tuple[str, ...]:
+    """The single role -> ``domain:action`` map every surface derives from."""
+    return ROLE_SCOPES.get(normalize_role(role), ROLE_SCOPES[DEFAULT_ROLE])
+
+
+def has_scope(role: Any, scope: str) -> bool:
+    """Convenience for modules that only hold a role string, never a Request."""
+    return str(scope or "").strip() in scopes_for_role(role)
+
+
+#: The frontend's rank ladder: approve beats propose beats read, and the
+#: non-standard action names are at least as strong as approve but stay inside
+#: their own domain.  ``system:admin`` never opens a student screen.
+SCOPE_ACTION_RANK: dict[str, int] = {
+    "read": 1,
+    "propose": 2,
+    "approve": 3,
+    "admin": 3,
+    "configure": 3,
+    "manage": 3,
+    "override": 3,
+}
+
+#: Domains that carry student/school content.
+CONTENT_DOMAINS: frozenset[str] = frozenset({
+    "attendance", "cover", "family", "clinic", "grading", "roster",
+    "policy", "outbox",
+})
+#: The IT-admin identity is the one role that never reads school content.
+#: A service key is a narrow machine identity: its scopes already exclude
+#: clinic/policy/system/audit/outbox/rbac and every ``:approve``, so it may
+#: read the sync domains its propose scopes cover (decision 5).
+CONTENT_EXCLUDED_ROLES: frozenset[str] = frozenset({"system_admin"})
+#: Proposal-workflow actions are never available to machine/IT identities,
+#: even when a propose scope would otherwise satisfy the rank ladder.
+PROPOSAL_BLOCKED_ROLES: frozenset[str] = frozenset({"service", "system_admin"})
+
+
+def _split_scope(scope: str) -> tuple[str, str]:
+    domain, separator, action = str(scope or "").partition(":")
+    return (domain, action) if separator else (domain, "")
+
+
+def scope_satisfies(held_scopes: Any, required_scope: str) -> bool:
+    """Does one held scope satisfy ``required_scope``?
+
+    Matching is by domain plus the action rank, so ``clinic:approve`` satisfies
+    ``clinic:read`` while ``clinic:read`` never satisfies ``clinic:approve``.
+    A scope from another domain never grants anything.
+    """
+    required = str(required_scope or "").strip()
+    if not required:
+        return True
+    if not isinstance(held_scopes, (list, tuple, set, frozenset)):
+        return False
+    required_domain, required_action = _split_scope(required)
+    if not required_action:
+        return required in held_scopes
+    needed_rank = SCOPE_ACTION_RANK.get(required_action)
+    for held in held_scopes:
+        held_domain, held_action = _split_scope(str(held or ""))
+        if held_domain != required_domain:
+            continue
+        if held_action == required_action:
+            return True
+        held_rank = SCOPE_ACTION_RANK.get(held_action)
+        if (needed_rank is not None and held_rank is not None
+                and held_rank >= needed_rank):
+            return True
+    return False
+
+
+def scope_satisfies_any(held_scopes: Any, required_scopes: Any) -> bool:
+    """True when at least one required scope is satisfied."""
+    return any(
+        scope_satisfies(held_scopes, required)
+        for required in (required_scopes or ())
+    )
+
+
+def has_any_approve(held_scopes: Any) -> bool:
+    """True when the caller can approve at least one domain."""
+    if not isinstance(held_scopes, (list, tuple, set, frozenset)):
+        return False
+    return any(
+        _split_scope(str(scope or ""))[1] == "approve"
+        for scope in held_scopes
+    )
+
+
+def has_content_read(held_scopes: Any) -> bool:
+    """Any content-domain read, satisfied by propose/approve via the ladder."""
+    return any(
+        scope_satisfies(held_scopes, f"{domain}:read")
+        for domain in CONTENT_DOMAINS
+    )
+
+
+def may_read_content(role: Any, held_scopes: Any) -> bool:
+    """Content-read gate: excluded roles never pass, whatever their scopes."""
+    if normalize_role(role) in CONTENT_EXCLUDED_ROLES:
+        return False
+    return has_content_read(held_scopes)
+
+
+def role_can_approve(role: Any, domain: str) -> bool:
+    """True when a role's current scopes include ``<domain>:approve``.
+
+    Used by execution provenance checks (sinker, automatic outbox retry) where
+    only the recorded approver role, not a live request scope set, is available.
+    """
+    return scope_satisfies(
+        scopes_for_role(role), f"{str(domain or '').strip()}:approve")
+
+
+
 
 
 #: Roles a host assertion may name directly.  ``service`` is deliberately
@@ -201,7 +472,7 @@ def resolve_host_role(
     name (``teacher``, ``principal``, ``nurse``, ...) is accepted as-is because
     it arrived in a signed host token.  Anything else is **unmapped** and gets
     least privilege: ``guest`` with ``role_source="default"``.  It never falls
-    back to :func:`normalize_role`'s teacher default and never to admin.
+    back to :func:`normalize_role` and never to admin.
     """
     text = str(host_role or "").strip()
     if not text:
@@ -304,23 +575,35 @@ def issue_session(
     current = int(time.time() if now is None else now)
     ttl = _session_ttl() if ttl_s is None else ttl_s
     role_source = str(claims.get("role_source") or "session").strip()
-    if role_source not in {"host", "session", "default"}:
+    if role_source not in ROLE_SOURCES:
         role_source = "default"
     role = normalize_role(claims.get("role"))
     if role_source == "default":
         # An unmapped host role is least privilege.  Never persist a stronger
         # role just because a caller paired it with the default source.
         role = "guest"
+    try:
+        perm_version = max(
+            1, int(claims.get("perm_version") or DEFAULT_PERM_VERSION)
+        )
+    except (TypeError, ValueError):
+        perm_version = DEFAULT_PERM_VERSION
     payload = {
         "typ": "session",
         "person_id": str(claims.get("person_id", "")),
         "role": role,
         # Provenance travels with the session so /me and the audit row can say
-        # whether the role came from the host map, the session itself, or the
-        # least-privilege default (PLAN §3.4).
+        # whether the role came from the host map, an OIDC sign-in, the session
+        # itself, or the least-privilege default (PLAN §3.4).
         "role_source": role_source,
         "host_role": str(claims.get("host_role") or "")[:120],
         "school_id": str(claims.get("school_id") or "default"),
+        # RBAC Phase A1 — the signed scope claim.  Derived from the resolved
+        # role here and re-derived in verify_session, so a legacy session
+        # without the claim still lands on the same permissions.
+        "scopes": list(scopes_for_role(role)),
+        "perm_version": perm_version,
+        "dept_scope": role in DEPT_SCOPED_ROLES,
         "iat": current,
         "exp": current + ttl,
         "nonce": os.urandom(16).hex(),
@@ -351,7 +634,7 @@ def verify_session(
     if expires <= current:
         raise AuthError("Session has expired", code="EXPIRED_SESSION")
     role_source = str(claims.get("role_source") or "session")
-    if role_source not in {"host", "session", "default"}:
+    if role_source not in ROLE_SOURCES:
         role_source = "default"
     claims["role_source"] = role_source
     claims["host_role"] = str(claims.get("host_role") or "")[:120]
@@ -359,4 +642,15 @@ def verify_session(
     if role_source == "default":
         claims["role"] = "guest"
     claims["permissions"] = list(permissions_for_role(claims["role"]))
+    # RBAC Phase A1 — scopes are always re-derived from the resolved role.
+    # A legacy session (issued before this claim existed) therefore gets the
+    # same least-privilege translation, and a tampered-but-signed future claim
+    # still cannot exceed its role.
+    claims["scopes"] = list(scopes_for_role(claims["role"]))
+    try:
+        perm_version = int(claims.get("perm_version") or DEFAULT_PERM_VERSION)
+    except (TypeError, ValueError):
+        perm_version = DEFAULT_PERM_VERSION
+    claims["perm_version"] = max(1, perm_version)
+    claims["dept_scope"] = claims["role"] in DEPT_SCOPED_ROLES
     return claims

@@ -24,9 +24,17 @@ School → pack resolution order:
 
   1. in-process registry   ``register_school_pack(school_id, pack_dir)``
   2. env ``MSOE_POLICY_PACK_MAP``  JSON object {"school_id": "/path/to/pack"}
-  3. env ``MSOE_POLICY_PACK`` (default ``policy_vault``) for school_id
+     (explicit per-school ops override — wins over the DB record)
+  3. DB record             ``schools.policy_pack`` for the school (tenant-
+     scoped read, 60s per-school cache).  The stored value is either a pack
+     directory path or a ``pack_id`` from a pack's ``pack.config.yml`` (the
+     provisioner stores the id, e.g. ``msoe-uae-reference``).  This step lets
+     a newly provisioned school resolve its pack with no restart and no env
+     edit.  Any DB error, missing table/row or unresolvable value falls
+     through silently — resolution never raises into a request path.
+  4. env ``MSOE_POLICY_PACK`` (default ``policy_vault``) for school_id
      ``default`` / empty
-  4. otherwise ``None`` — no pack, so no clause link is created.  We never
+  5. otherwise ``None`` — no pack, so no clause link is created.  We never
      silently borrow another school's clauses.
 """
 
@@ -37,10 +45,14 @@ import json
 import os
 import re
 import shutil
+import time
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
+
+import db_config
+from tenant_context import tenant_scope
 
 # ---------------------------------------------------------------------------
 # Pack layout constants — documented in policy_vault/FORMAT.md
@@ -76,6 +88,12 @@ _MODULE_DIR = Path(__file__).resolve().parent
 
 _SCHOOL_PACKS: dict[str, Path] = {}
 _CONFIG_CACHE: dict[tuple[str, int], "PackConfig"] = {}
+
+#: ``pg_connect`` alias resolved through ``db_config`` at call time (see
+#: :func:`_resolve_pg_connect`) so tests can patch either
+#: ``db_config.pg_connect`` or ``policy_pack.pg_connect``.
+pg_connect = db_config.pg_connect
+_ORIGINAL_PG_CONNECT = db_config.pg_connect
 
 
 def default_pack_dir() -> Path:
@@ -498,6 +516,12 @@ def register_school_pack(school_id: str, pack_dir: str | os.PathLike[str]) -> Pa
 def clear_school_pack_registry() -> None:
     _SCHOOL_PACKS.clear()
     _VERSION_CACHE.clear()
+    clear_db_pack_cache()
+
+
+def clear_db_pack_cache() -> None:
+    """Drop every cached ``schools.policy_pack`` lookup (tests / rollovers)."""
+    _DB_PACK_CACHE.clear()
 
 
 def _env_pack_map() -> dict[str, Path]:
@@ -513,11 +537,126 @@ def _env_pack_map() -> dict[str, Path]:
     return {str(k): Path(str(v)) for k, v in data.items()}
 
 
+# --- DB record step: schools.policy_pack (60s per-school cache) ------------
+#
+# The provisioner persists the pack it bound at provisioning time, so a
+# school resolves its pack from PostgreSQL with no restart and no env edit.
+# Successful lookups (a resolved pack, or definitively no pack for the
+# school) are cached for 60s; a failed lookup is *not* cached, so a healed
+# database is picked up on the very next resolution instead of after the TTL.
+
+_DB_PACK_TTL_S = 60.0
+_DB_PACK_CACHE: dict[str, tuple[float, "Path | None"]] = {}
+_DB_LOOKUP_FAILED = object()  # sentinel: query failed, do not cache
+
+
+def _db_pack_clock() -> float:
+    """Monotonic clock for the DB-pack cache (injectable in tests)."""
+    return time.monotonic()
+
+
+def _resolve_pg_connect():
+    """The ``pg_connect`` to use now: a ``policy_pack.pg_connect`` patch wins,
+    otherwise ``db_config.pg_connect`` is read live (its own patch wins)."""
+    alias = globals().get("pg_connect")
+    if alias is not None and alias is not _ORIGINAL_PG_CONNECT:
+        return alias
+    return db_config.pg_connect
+
+
+def _pack_dir_from_db_value(value: Any) -> Path | None:
+    """Map a stored ``schools.policy_pack`` value to a pack directory.
+
+    The value is either a directory path (absolute, or relative to the cwd /
+    this module) or a ``pack_id`` — the provisioner stores the id read from
+    ``pack.config.yml`` (e.g. ``msoe-uae-reference``).  An id is matched
+    against the default pack first, then every ``*/pack.config.yml`` beside
+    this module (mirroring ``scripts/provision_school._available_pack_dirs``)
+    plus the fixture packs.  Unknown or unreadable values return ``None``.
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw)
+    if candidate.is_absolute():
+        if candidate.is_dir():
+            return candidate
+    else:
+        for base in (Path.cwd(), _MODULE_DIR):
+            rooted = base / candidate
+            if rooted.is_dir():
+                return rooted
+    # pack_id lookup: the deployment's default pack, then packs on disk.
+    try:
+        if load_pack_config(default_pack_dir()).pack_id == raw:
+            return default_pack_dir()
+    except Exception:
+        pass
+    patterns = ("*/pack.config.yml", "fixtures/policy_packs/*/pack.config.yml")
+    seen: set[Path] = set()
+    for pattern in patterns:
+        for cfg_file in sorted(_MODULE_DIR.glob(pattern)):
+            pack_dir = cfg_file.parent
+            if pack_dir in seen:
+                continue
+            seen.add(pack_dir)
+            try:
+                if load_pack_config(pack_dir).pack_id == raw:
+                    return pack_dir
+            except Exception:
+                continue
+    return None
+
+
+def _fetch_db_pack(school_id: str):
+    """One tenant-scoped ``schools.policy_pack`` read.
+
+    Returns a ``Path``/``None`` for a successful read, or the
+    ``_DB_LOOKUP_FAILED`` sentinel on any error (DB down, missing table,
+    ...).  Never raises: resolution must not fail a request because the
+    registry is briefly unavailable.
+    """
+    try:
+        connect = _resolve_pg_connect()
+        with tenant_scope(school_id):
+            conn = connect(connect_timeout=3)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT policy_pack FROM schools WHERE school_id=%s",
+                        (str(school_id)[:64],),
+                    )
+                    row = cur.fetchone()
+            finally:
+                conn.close()
+    except Exception:
+        return _DB_LOOKUP_FAILED
+    if not row:
+        return None
+    return _pack_dir_from_db_value(row[0])
+
+
+def _db_pack_dir_for_school(school_id: str) -> Path | None:
+    """Cached DB-step resolution for one school (see module order, step 3)."""
+    now = _db_pack_clock()
+    cached = _DB_PACK_CACHE.get(school_id)
+    if cached is not None and now - cached[0] < _DB_PACK_TTL_S:
+        return cached[1]
+    result = _fetch_db_pack(school_id)
+    if result is _DB_LOOKUP_FAILED:
+        return None  # fail-safe fall-through; deliberately uncached
+    _DB_PACK_CACHE[school_id] = (now, result)
+    return result
+
+
 def pack_dir_for_school(school_id: str | None) -> Path | None:
     """Resolve the pack directory governing ``school_id``, or ``None``.
 
-    ``None`` means "this school has no pack" — callers must then leave the
-    graph unlinked rather than borrowing another school's clauses.
+    Order: in-process registry -> ``MSOE_POLICY_PACK_MAP`` -> DB record
+    (``schools.policy_pack``, 60s cache, fail-safe) -> ``MSOE_POLICY_PACK``
+    for ``default`` -> ``None``.  ``None`` means "this school has no pack" —
+    callers must then leave the graph unlinked rather than borrowing another
+    school's clauses.
     """
     sid = str(school_id or "default")
     if sid in _SCHOOL_PACKS:
@@ -525,6 +664,11 @@ def pack_dir_for_school(school_id: str | None) -> Path | None:
     env_map = _env_pack_map()
     if sid in env_map:
         return env_map[sid]
+    # DB record before the global default: a provisioned school (including a
+    # provisioned "default") resolves its bound pack without env edits.
+    db_pack = _db_pack_dir_for_school(sid)
+    if db_pack is not None:
+        return db_pack
     if sid in ("default", ""):
         return default_pack_dir()
     return None

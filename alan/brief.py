@@ -32,8 +32,10 @@ from typing import Any, Optional
 import psycopg2
 import psycopg2.extras
 
+from db_config import pg_connect
+from tenant_context import school_scoped
+
 from . import evidence
-from .ddl import PG_CONFIG
 
 WORKFLOW = "morning_brief"
 CRON = "30 6 * * *"
@@ -144,7 +146,7 @@ SOURCES: tuple[Source, ...] = (
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect()
 
 
 def dubai_date() -> date:
@@ -236,6 +238,7 @@ def _answer(brief_date: str, lines: list[dict[str, Any]],
     return " ".join(parts)
 
 
+@school_scoped
 def collect(school_id: str,
             brief_date: Optional[date] = None) -> dict[str, Any]:
     """Build the brief payload for one school.  Pure read; safe to call twice."""

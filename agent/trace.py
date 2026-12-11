@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover - direct module import
         verify_evidence_and_numbers,
     )
 
-from db_config import PG_CONFIG
+from db_config import apply_tenant_to_connection, pg_connect
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -163,10 +163,14 @@ def _discard(conn) -> None:
 def _connect():
     conn = getattr(_TRACE_LOCAL, "conn", None)
     if conn is not None and not getattr(conn, "closed", True):
+        # Thread-local connection reused across tenants: re-stamp the
+        # tenant GUC on every acquisition (Phase C), never inherit the
+        # previous school's session setting.
+        apply_tenant_to_connection(conn)
         return conn
     if conn is not None:
         _discard(conn)
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect()
     _TRACE_LOCAL.conn = conn
     return conn
 

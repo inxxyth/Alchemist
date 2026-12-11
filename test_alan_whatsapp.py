@@ -39,9 +39,11 @@ import audit_log
 import curfew_guard
 import main
 from alan import whatsapp as alan_whatsapp
+from rbac_test_support import session_headers
 
 API_KEY = "day15-whatsapp-key"
 WEBHOOK_SECRET = "day15-webhook-secret"
+_CURRENT_SCHOOL = ""
 
 #: 12:00 GST — outside the curfew window.
 OPEN_WINDOW = datetime(2026, 11, 21, 8, 0, tzinfo=timezone.utc)
@@ -147,9 +149,12 @@ def school(monkeypatch):
     monkeypatch.delenv("MSOE_WHATSAPP_APP_SECRET", raising=False)
     previous = dict(main.API_KEYS)
     main.API_KEYS = {sid: API_KEY}
+    global _CURRENT_SCHOOL
+    _CURRENT_SCHOOL = sid
     try:
         yield sid
     finally:
+        _CURRENT_SCHOOL = ""
         main.API_KEYS = previous
         _cleanup(sid)
 
@@ -159,6 +164,9 @@ def _client() -> TestClient:
 
 
 def _headers() -> dict[str, str]:
+    if _CURRENT_SCHOOL:
+        return session_headers("principal", _CURRENT_SCHOOL,
+                               person_id="pytest-whatsapp-principal")
     return {"X-API-Key": API_KEY}
 
 
@@ -598,16 +606,26 @@ def test_the_curfew_holds_a_routine_send_and_only_urgent_bypasses(
             json={"decision": "approve", "reviewer": "principal"},
             headers=_headers(),
         )
-        assert blocked.status_code == 409, blocked.text
-        assert blocked.json()["detail"]["code"] == "CURFEW_ACTIVE"
-        # `force` is a retry override, not a curfew override.
+        # G1: a routine approval inside the window is queued, not rejected.
+        assert blocked.status_code == 202, blocked.text
+        queued = blocked.json()
+        assert queued["status"] == "PENDING_RELEASE"
+        assert queued["deferred"] is True
+        assert queued["release_at"]
+        assert queued["executed_result"] is None
+        assert main.approval_store.get(routine_id)["status"] == "PENDING_RELEASE"
+        # `force` is a retry override, not a curfew override; the row stays
+        # queued and nothing is dispatched.
         forced = _client().post(
             f"/api/v1/approvals/{routine_id}/execute",
             json={"decision": "approve", "reviewer": "principal",
                   "force": True},
             headers=_headers(),
         )
-        assert forced.status_code == 409, forced.text
+        assert forced.status_code == 202, forced.text
+        assert forced.json()["status"] == "PENDING_RELEASE"
+        assert forced.json()["deferred"] is True
+        assert forced.json()["executed_result"] is None
     assert sent == []
     assert _count_outbox(school) == 0
 

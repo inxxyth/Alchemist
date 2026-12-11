@@ -43,13 +43,15 @@ def _check(code: str, ok: bool, severity: str, detail: str,
 
 
 def _curfew_check(action: str, payload: dict[str, Any]) -> dict[str, Any] | None:
-    """Hold an explicitly-routine parent message during the UAE curfew.
+    """Report that a routine parent message will be queued past the curfew.
 
     Only payloads that declare a ``priority`` are gated, so legacy approval
     rows keep their existing behaviour. The agent's ``notification.draft``
     declares ``ROUTINE``; ``URGENT_COMPLIANCE`` bypasses the window as the
-    guard documents. The check is read-only: it blocks execution, it never
-    schedules or sends anything.
+    guard documents. Since G1 this check is **advisory**: execution moves the
+    approved row to ``PENDING_RELEASE`` for 07:00 GST instead of refusing it,
+    so it is a warning with ``would_defer``/``release_at`` rather than a
+    blocker. The check itself remains read-only: it never schedules or sends.
     """
     if action not in {"SEND_PARENT_NOTIFICATION", "SEND_FAMILY_DIGEST",
                       "SEND_CAMPAIGN"}:
@@ -62,12 +64,17 @@ def _curfew_check(action: str, payload: dict[str, Any]) -> dict[str, Any] | None
         return None
     release = str(window.get("release_at_gst") or "")
     release_time = release[11:16] if len(release) >= 16 else "07:00"
-    return _check(
-        "CURFEW_ACTIVE", False, "blocker",
-        f"Routine parent message held until {release_time} GST "
-        f"({window.get('reason') or 'UAE school curfew'}).",
+    check = _check(
+        "CURFEW_WOULD_DEFER", True, "warning",
+        f"Routine parent message will be approved and queued, then released "
+        f"at {release_time} GST ({window.get('reason') or 'UAE school curfew'}). "
+        "Nothing is sent now.",
         "curfew_guard",
     )
+    check["would_defer"] = True
+    check["release_at"] = window.get("release_at_utc")
+    check["release_at_gst"] = window.get("release_at_gst")
+    return check
 
 
 def _outbox_summary(row: dict[str, Any]) -> dict[str, Any]:
@@ -599,4 +606,9 @@ def build_readiness(record: dict[str, Any], adapter: Any,
         "context": context,
         "outbox": context.get("outbox"),
         "write_target": target,
+        # G1: advisory only. ``execute`` queues the row rather than sending now;
+        # the release worker re-runs this same readiness check at 07:00 GST.
+        "would_defer": bool(curfew and curfew.get("would_defer")),
+        "release_at": (curfew or {}).get("release_at"),
+        "release_at_gst": (curfew or {}).get("release_at_gst"),
     }

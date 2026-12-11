@@ -20,10 +20,13 @@ Four capabilities, none of which is a new transport:
 ``stage``
     Reuses the same ladder — there is no second template contract and no new
     Meta template name.  Consent is checked *first*: a missing record is a typed
-    ``CONSENT_MISSING`` refusal, never a quiet fallback.  Staging creates exactly
-    one ``PENDING_HUMAN_APPROVAL`` ``SEND_PARENT_NOTIFICATION`` with
-    ``channel=whatsapp`` and the approved ``provider_template``, and zero outbox
-    rows.
+    ``CONSENT_MISSING`` refusal, never a quiet fallback.  The template is then
+    resolved from the tenant-scoped registry
+    (:mod:`alan.whatsapp_templates`); a stage/language with no APPROVED Meta
+    template is a typed ``TEMPLATE_NOT_APPROVED`` refusal, never free text.
+    Staging creates exactly one ``PENDING_HUMAN_APPROVAL``
+    ``SEND_PARENT_NOTIFICATION`` with ``channel=whatsapp`` and the approved
+    ``provider_template``, and zero outbox rows.
 
 ``receipts``
     A read-only aggregate over ``attendance_outreach``.  The ledger itself is
@@ -467,6 +470,8 @@ def preview(school_id: str, *, student_id: int,
 
     notice = item.get("notice") or {}
     template = notice.get("provider_template") or {}
+    template_refusal = (notice.get("template_refusal")
+                        or item.get("template_refusal"))
     curfew = {
         "allowed_now": bool(notice.get("allowed_now")),
         "release_at_utc": notice.get("release_at_utc"),
@@ -475,12 +480,16 @@ def preview(school_id: str, *, student_id: int,
     }
     pending_reason = item.get("reason_code") or item.get("outreach_status")
     # The draft is only sendable when the transport exists, the consent record
-    # is active and the curfew window is open.  Each blocker is named.
+    # is active, an approved template is registered and the curfew window is
+    # open.  Each blocker is named.
     blockers: list[str] = []
     if not consent.get("granted"):
         blockers.append("CONSENT_MISSING")
     if not transport.get("configured"):
         blockers.append("TRANSPORT_NOT_CONFIGURED")
+    if template_refusal:
+        blockers.append(str(template_refusal.get("code")
+                            or "WHATSAPP_TEMPLATE_NOT_APPROVED"))
     if not curfew["allowed_now"]:
         blockers.append("CURFEW_ACTIVE")
     if item.get("outreach_status") in {"RECIPIENT_MISSING",
@@ -502,6 +511,11 @@ def preview(school_id: str, *, student_id: int,
             "name": template.get("name"),
             "language": template.get("language"),
             "variables": list(template.get("variables") or []),
+            "variable_names": list(template.get("variable_names") or []),
+            "status": template.get("status"),
+            "approved": str(template.get("status") or "") == "APPROVED",
+            "registry_code": (template_refusal or {}).get("registry_code"),
+            "detail": (template_refusal or {}).get("detail"),
         },
         "recipient": {
             "present": bool(item.get("to")),
@@ -588,10 +602,39 @@ def stage(school_id: str, *, approval_store: Any, actor: str,
         item for item in (result.get("items") or [])
         if str(item.get("status")) == "STAGED"
     ]
+    template_refusals = [
+        item for item in (result.get("items") or [])
+        if str(item.get("reason_code")) == "WHATSAPP_TEMPLATE_NOT_APPROVED"
+        or str(item.get("reason_code")) == "WHATSAPP_TEMPLATE_VARIABLE_REFUSED"
+    ]
+    if template_refusals and not staged:
+        refusal = template_refusals[0]
+        detail = str(
+            (refusal.get("template_refusal") or {}).get("detail")
+            or refusal.get("detail")
+            or "No APPROVED WhatsApp template is registered for this school, "
+               "stage and language. Nothing was staged or sent."
+        )
+        _audit("comms.whatsapp.stage", "REFUSED", sid, actor, {
+            "code": "TEMPLATE_NOT_APPROVED",
+            "stage": refusal.get("stage"),
+            "student_ids": [refusal.get("student_id")]
+            if refusal.get("student_id") is not None else [],
+            "approvals_written": 0,
+            "outbox_written": 0,
+        }, event=audit_log.EVENT_APPROVAL)
+        raise WhatsAppError(
+            "TEMPLATE_NOT_APPROVED",
+            detail,
+            stage=refusal.get("stage"),
+            registry_code=(refusal.get("template_refusal") or {}).get(
+                "registry_code"),
+        )
     _audit("comms.whatsapp.stage",
            "STAGED" if staged else "NO_STAGE", sid, actor, {
                "batch_id": result.get("batch_id"),
                "staged": len(staged),
+               "template_refused": len(template_refusals),
                "approval_ids": [item.get("approval_id") for item in staged],
                "approvals_written": len(staged),
                "outbox_written": 0,

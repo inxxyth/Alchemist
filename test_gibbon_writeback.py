@@ -32,6 +32,7 @@ os.environ.setdefault("MSOE_MAILHOG_API", "http://mailhog:8025")
 
 from integrations.gibbon import write  # noqa: E402  (env first)
 import main  # noqa: E402
+from rbac_test_support import session_headers  # noqa: E402
 
 BASE = os.environ.get("MSOE_TEST_BASE", "http://127.0.0.1:8000")
 MAILHOG_API = os.environ["MSOE_MAILHOG_API"].rstrip("/")
@@ -45,13 +46,13 @@ PG_CONFIG = {
 }
 
 
-def _api_key() -> str:
-    return os.environ["MSOE_API_KEYS"].split(",")[0].split(":", 1)[1]
-
-
 def _call(method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
     body = None if payload is None else json.dumps(payload).encode()
-    headers = {"X-API-Key": _api_key(), "Connection": "close"}
+    headers = {
+        **session_headers("principal", "default",
+                          person_id="pytest-writeback-principal"),
+        "Connection": "close",
+    }
     if body is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(BASE + path, data=body, headers=headers,

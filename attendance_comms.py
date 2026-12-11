@@ -31,6 +31,8 @@ import curfew_guard
 import messaging
 import pii_guard
 
+from alan import whatsapp_templates
+
 try:
     import psycopg2
     from psycopg2 import errors as pg_errors
@@ -43,7 +45,8 @@ try:
 except Exception:  # pragma: no cover - policy pack is optional in tests
     policy_pack = None
 
-from db_config import PG_CONFIG
+from db_config import PG_CONFIG, pg_connect, system_connect  # noqa: F401  (PG_CONFIG kept for caller compatibility)
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 3
 
@@ -151,9 +154,19 @@ _LEDGER_COLUMNS = (
 # ---------------------------------------------------------------------------
 
 def _connect():
+    """Query connection (Phase C2): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
+
+
+def _connect_owner():
+    """Owner connection for DDL only (Phase C2): schema bootstrap must not
+    run as the DML-only runtime role."""
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not available")
+    return pg_connect(owner=True, connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _as_date(value: Any) -> Optional[date]:
@@ -233,6 +246,7 @@ def _parse_date_values(values: Optional[Iterable[Any]]) -> set[date]:
     return holidays
 
 
+@school_scoped
 def load_public_holidays(
     values: Optional[Iterable[Any]] = None, *,
     school_id: Optional[str] = None,
@@ -331,7 +345,7 @@ def ensure_attendance_schema(force: bool = False) -> None:
         return
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not available")
-    conn = _connect()
+    conn = _connect_owner()
     try:
         with conn.cursor() as cur:
             cur.execute(_ATTENDANCE_DDL)
@@ -341,6 +355,7 @@ def ensure_attendance_schema(force: bool = False) -> None:
     _schema_ready = True
 
 
+@school_scoped
 def list_calendar(school_id: str = "default", *, since: Any = None,
                   until: Any = None, kind: Optional[str] = None,
                   limit: int = 500) -> dict[str, Any]:
@@ -387,6 +402,7 @@ def list_calendar(school_id: str = "default", *, since: Any = None,
     }
 
 
+@school_scoped
 def upsert_calendar_entries(
     school_id: str = "default", *,
     dates: Iterable[Any],
@@ -438,6 +454,7 @@ def upsert_calendar_entries(
     }
 
 
+@school_scoped
 def remove_calendar_entry(
     school_id: str = "default", *, day: Any,
     kind: str = "PUBLIC_HOLIDAY", actor: str = "attendance_comms",
@@ -485,6 +502,7 @@ def _row_dict(row: tuple, cur: Any) -> dict[str, Any]:
     return dict(zip([d[0] for d in cur.description], row))
 
 
+@school_scoped
 def _scan_rows(school_id: str, since: date, until: date,
                grade_level: Optional[int], limit: int) -> list[dict[str, Any]]:
     grade_clause = "AND s.grade_level = %s" if grade_level is not None else ""
@@ -540,6 +558,7 @@ def _scan_rows(school_id: str, since: date, until: date,
         conn.close()
 
 
+@school_scoped
 def _ledger_rows(school_id: str,
                  student_ids: Iterable[int]) -> list[dict[str, Any]]:
     ids = sorted({int(i) for i in student_ids or []})
@@ -715,6 +734,7 @@ def _classify_issue(row: dict[str, Any], *, stage: str, absence_dates: list[str]
     return {"status": "ELIGIBLE", "reason_code": None}
 
 
+@school_scoped
 def scan_attendance_issues(
     school_id: str = "default", *,
     since: Any = None,
@@ -1099,6 +1119,121 @@ def _policy_clause(school_id: str) -> dict[str, Any]:
         return {}
 
 
+def _template_facts(issue: dict[str, Any], *, stage: str, school_id: str,
+                    family_student_ids: Optional[list[int]] = None) -> dict[str, str]:
+    """Allowlisted template facts for one notice.
+
+    Student identity is always an opaque tenant-scoped reference; the student
+    name never enters this mapping.
+    """
+    if family_student_ids:
+        student_ref = ", ".join(
+            whatsapp_templates.opaque_student_ref(school_id, student_id)
+            for student_id in family_student_ids
+        )
+    else:
+        student_ref = whatsapp_templates.opaque_student_ref(
+            school_id, issue.get("student_id"))
+    dates = [str(value)[:10] for value in (issue.get("absence_dates") or [])
+             if value]
+    window = issue.get("window") or {}
+    return {
+        "student_ref": student_ref,
+        "student_refs": student_ref,
+        "stage": str(stage),
+        "date": (dates[-1] if dates else str(window.get("until") or ""))[:10],
+        "effective_days": f"{float(issue.get('effective_days') or 0):.1f}",
+        "late_count": str(int(issue.get("late_count") or 0)),
+        "window_start": str(window.get("since") or "")[:10],
+        "window_end": str(window.get("until") or "")[:10],
+    }
+
+
+@school_scoped
+def _resolve_provider_template(
+    school_id: str, stage: str, language: str, issue: dict[str, Any], *,
+    kind: str = "attendance",
+    family_student_ids: Optional[list[int]] = None,
+) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+    """Resolve the tenant's APPROVED template and build safe variables.
+
+    Returns ``(provider_template, refusal)``.  A refusal is a plain-English
+    typed detail; callers must not stage a WhatsApp send when it is present.
+    """
+    result = whatsapp_templates.lookup(
+        school_id, stage, language, kind=kind)
+    if not result.approved:
+        return None, {
+            "code": "WHATSAPP_TEMPLATE_NOT_APPROVED",
+            "registry_code": result.code,
+            "detail": (
+                f"{result.detail} Nothing was staged or sent. Ask the WhatsApp "
+                "administrator to approve the template in Meta Business "
+                "Manager, record it as APPROVED in the template registry, and "
+                "retry."
+            ),
+            "school_id": str(school_id)[:64],
+            "stage": str(stage),
+            "language": str(language),
+            "kind": kind,
+        }
+    record = result.record
+    try:
+        values = whatsapp_templates.build_variables(
+            record,
+            _template_facts(issue, stage=stage, school_id=school_id,
+                            family_student_ids=family_student_ids),
+        )
+    except whatsapp_templates.TemplateVariableError as exc:
+        return None, {
+            "code": "WHATSAPP_TEMPLATE_VARIABLE_REFUSED",
+            "registry_code": exc.code,
+            "detail": exc.message,
+            "school_id": str(school_id)[:64],
+            "stage": str(stage),
+            "language": str(language),
+            "kind": kind,
+        }
+    return {
+        "name": record.name,
+        "language": record.language,
+        "stage": str(stage),
+        "kind": kind,
+        "status": record.status,
+        "variable_names": list(record.variables),
+        "variables": list(values),
+        "source": record.source,
+    }, None
+
+
+_TEMPLATE_REFUSAL_CODES = frozenset({
+    "WHATSAPP_TEMPLATE_NOT_APPROVED",
+    "WHATSAPP_TEMPLATE_VARIABLE_REFUSED",
+})
+
+
+def _template_refusal_events(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [item for item in items
+            if str(item.get("reason_code")) in _TEMPLATE_REFUSAL_CODES]
+
+
+def _apply_template_refusal(outcome: dict[str, Any],
+                            items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Add a typed batch-level refusal while keeping per-item detail."""
+    refusals = _template_refusal_events(items)
+    if refusals and "refusal_code" not in outcome:
+        refusal = refusals[0]
+        outcome["refusal_code"] = "WHATSAPP_TEMPLATE_NOT_APPROVED"
+        outcome["detail"] = str(
+            (refusal.get("template_refusal") or {}).get("detail")
+            or refusal.get("detail")
+            or "No APPROVED WhatsApp template is registered; nothing was "
+               "staged or sent."
+        )
+    return outcome
+
+
+@school_scoped
 def render_attendance_notice(
     issue: dict[str, Any], *,
     channel: str,
@@ -1180,11 +1315,8 @@ def render_attendance_notice(
         student=student, grade=grade_text)
     curfew = curfew_guard.evaluate_curfew_window(
         now_utc, priority=priority)
-    template_name = (
-        "attendance_"
-        + stage.lower().replace("stage_", "").replace("_", "")
-        + "_v1"
-    )
+    provider_template, template_refusal = _resolve_provider_template(
+        school_id, stage, lang, issue, kind="attendance")
     return {
         "status": "OK",
         "channel": chan,
@@ -1202,19 +1334,12 @@ def render_attendance_notice(
         "redacted_types": scrubbed["redacted_types"],
         "policy_title": policy_title,
         "clause_number": clause_no or None,
-        "provider_template": {
-            "name": template_name,
-            "language": lang,
-            "variables": [
-                student,
-                grade_text,
-                str(late_count) if is_late else f"{effective_days:.1f}",
-                _format_dates(dates, lang),
-            ],
-        },
+        "provider_template": provider_template,
+        "template_refusal": template_refusal,
     }
 
 
+@school_scoped
 def render_family_attendance_notice(
     issues: list[dict[str, Any]], *,
     channel: str,
@@ -1294,11 +1419,9 @@ def render_family_attendance_notice(
     )
     subject = copy["family_subject"].format(students=", ".join(names))
     curfew = curfew_guard.evaluate_curfew_window(now_utc, priority=priority)
-    template_name = (
-        "attendance_family_"
-        + stage.lower().replace("stage_", "").replace("_", "")
-        + "_v1"
-    )
+    provider_template, template_refusal = _resolve_provider_template(
+        school_id, stage, lang, first, kind="family",
+        family_student_ids=[int(issue["student_id"]) for issue in issues])
     return {
         "status": "OK",
         "channel": chan,
@@ -1331,16 +1454,8 @@ def render_family_attendance_notice(
             }
             for issue in issues
         ],
-        "provider_template": {
-            "name": template_name,
-            "language": lang,
-            "variables": [
-                ", ".join(names),
-                ", ".join(str(issue.get("grade_level") or "—") for issue in issues),
-                "; ".join(evidence_summary),
-                STAGE_LABELS.get(stage, stage),
-            ],
-        },
+        "provider_template": provider_template,
+        "template_refusal": template_refusal,
     }
 
 
@@ -1353,6 +1468,7 @@ def stage_index(stage: Optional[str]) -> int:
     return _stage_index(stage)
 
 
+@school_scoped
 def lookup_outreach(school_id: str, key: str) -> Optional[dict[str, Any]]:
     """Read one ledger row, or ``None`` when the ledger is unavailable."""
     if not key:
@@ -1363,6 +1479,7 @@ def lookup_outreach(school_id: str, key: str) -> Optional[dict[str, Any]]:
         return None
 
 
+@school_scoped
 def _fetch_ledger_by_key(school_id: str, key: str) -> Optional[dict[str, Any]]:
     conn = _connect()
     try:
@@ -1385,6 +1502,7 @@ def _fetch_ledger_by_key(school_id: str, key: str) -> Optional[dict[str, Any]]:
         conn.close()
 
 
+@school_scoped
 def _claim_ledger(school_id: str, *, batch_id: str, student_id: int,
                   outreach_key: str, channel: str, stage: str,
                   effective_days: float, absence_dates: list[str],
@@ -1453,6 +1571,7 @@ def _claim_ledger(school_id: str, *, batch_id: str, student_id: int,
     return False, existing
 
 
+@school_scoped
 def _claim_ledger_batch(
     school_id: str, *, batch_id: str, items: list[dict[str, Any]],
 ) -> tuple[bool, list[dict[str, Any]], Optional[str]]:
@@ -1540,6 +1659,7 @@ def _claim_ledger_batch(
         conn.close()
 
 
+@school_scoped
 def _attach_approval(school_id: str, key: str, approval_id: str) -> None:
     conn = _connect()
     try:
@@ -1554,6 +1674,7 @@ def _attach_approval(school_id: str, key: str, approval_id: str) -> None:
         conn.close()
 
 
+@school_scoped
 def _set_status_by_key(school_id: str, key: str, status: str, *,
                        outbox_id: Optional[int] = None,
                        approval_id: Optional[str] = None,
@@ -1591,6 +1712,10 @@ def _outreach_keys(payload: dict[str, Any]) -> list[str]:
     return [key] if key else []
 
 
+# Phase C2: mark_outreach_* take no school_id parameter (payload-derived
+# sid); they delegate to @_set_status_by_key(sid, ...) below/above, which
+# is @school_scoped — the tenant scope comes from that decorated helper,
+# not from a new parameter threaded in here.
 def mark_outreach_sent(payload: dict[str, Any], action_id: str,
                        outbox_id: int,
                        provider_message_id: Optional[str] = None) -> int:
@@ -1652,11 +1777,17 @@ def school_for_provider_message(provider_message_id: str) -> Optional[str]:
     A webhook receipt must never trust a body-supplied ``school_id``: the
     provider id is the only fact the signature actually vouches for. Returns
     ``None`` when the id is unknown to every school.
+
+    Genuinely cross-tenant discovery on the system connection — the
+    tenant is the *result* of this lookup, so no school scope can be set
+    before it. Returns only the owning ``school_id``; callers then apply
+    the receipt under ``tenant_scope`` of that school (see
+    :func:`record_delivery_receipt`'s ``@school_scoped``).
     """
     key = str(provider_message_id or "").strip()
     if not key:
         return None
-    conn = _connect()
+    conn = system_connect()
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -1670,6 +1801,7 @@ def school_for_provider_message(provider_message_id: str) -> Optional[str]:
     return str(row[0])[:64] if row and row[0] else None
 
 
+@school_scoped
 def record_delivery_receipt(
     school_id: str, provider_message_id: str, status: str, *,
     occurred_at: Any = None, actor: str = "whatsapp_receipt",
@@ -1785,6 +1917,7 @@ def _preview_item(issue: dict[str, Any], *, channel: str, language: str,
     }
 
 
+@school_scoped
 def stage_attendance_outreach(
     school_id: str = "default", *,
     approval_store: Any,
@@ -1908,7 +2041,25 @@ def stage_attendance_outreach(
                 now_utc=now_utc, known_names=known_names,
                 priority=priority_norm,
             )
-            if channel_status["configured"]:
+            template_refusal = (item.get("notice") or {}).get("template_refusal")
+            item["template_refusal"] = template_refusal
+            if (channel_status["configured"] and chan == "whatsapp"
+                    and (template_refusal
+                         or not (item.get("notice") or {}).get(
+                             "provider_template"))):
+                # No approved Meta template = no staging, not free text.
+                refusal = template_refusal or {
+                    "code": "WHATSAPP_TEMPLATE_NOT_APPROVED",
+                    "detail": "No APPROVED WhatsApp template was resolved; "
+                              "nothing was staged or sent.",
+                }
+                item["status"] = "REFUSED"
+                item["reason_code"] = str(
+                    refusal.get("code")
+                    or "WHATSAPP_TEMPLATE_NOT_APPROVED")
+                item["detail"] = refusal.get("detail")
+                counts["refused"] += 1
+            elif channel_status["configured"]:
                 item["status"] = issue["outreach_status"]
                 if item["status"] == "ELIGIBLE":
                     counts["staged"] += 1
@@ -1943,6 +2094,7 @@ def stage_attendance_outreach(
         if not channel_status["configured"]:
             outcome["refusal_code"] = "CHANNEL_NOT_CONFIGURED"
             outcome["detail"] = channel_status["detail"]
+        _apply_template_refusal(outcome, items)
         audit_log.record(
             audit_log.EVENT_APPROVAL, action="attendance.outreach.stage",
             outcome=outcome["status"], actor=actor, school_id=sid,
@@ -1950,6 +2102,8 @@ def stage_attendance_outreach(
                     "count": len(items), "counts": counts,
                     "suppressed_cases": suppressed_refs,
                     "blocked_codes": sorted(blocked_codes),
+                    "template_refused": len(
+                        _template_refusal_events(items)),
                     "dry_run": preview_only,
                     "batch_label": batch_label},
         )
@@ -2001,6 +2155,26 @@ def stage_attendance_outreach(
                 now_utc=now_utc, priority=priority_norm,
                 known_student_names=known_names,
             )
+            if chan == "whatsapp" and not notice.get("provider_template"):
+                # No approved Meta template: refuse before the ledger claim,
+                # so no approval, no ledger row and no free-text fallback.
+                refusal = notice.get("template_refusal") or {
+                    "code": "WHATSAPP_TEMPLATE_NOT_APPROVED",
+                    "detail": "No APPROVED WhatsApp template was resolved; "
+                              "nothing was staged or sent.",
+                }
+                counts["refused"] += 1
+                items.append({
+                    "student_ids": student_ids,
+                    "student_names": [item["student_name"] for item in unit],
+                    "status": "REFUSED",
+                    "reason_code": str(
+                        refusal.get("code")
+                        or "WHATSAPP_TEMPLATE_NOT_APPROVED"),
+                    "detail": refusal.get("detail"),
+                    "template_refusal": refusal,
+                })
+                continue
             try:
                 claimed, _ledger_rows_out, duplicate_key = _claim_ledger_batch(
                     sid, batch_id=batch_id, items=ledger_items)
@@ -2089,7 +2263,8 @@ def stage_attendance_outreach(
                 "human approval — nothing sent."
             )
             try:
-                approval_id = approval_store.stage(ACTION, CATEGORY, reason, payload)
+                approval_id = approval_store.stage(
+                    ACTION, CATEGORY, reason, payload, created_by=actor)
             except Exception as exc:
                 mark_outreach_failed(payload, f"{type(exc).__name__}: {exc}")
                 counts["error"] += 1
@@ -2218,6 +2393,25 @@ def stage_attendance_outreach(
             now_utc=now_utc, priority=priority_norm,
             known_student_names=known_names,
         )
+        if chan == "whatsapp" and not notice.get("provider_template"):
+            # No approved Meta template: refuse before the ledger claim, so no
+            # approval, no ledger row and no free-text fallback.
+            refusal = notice.get("template_refusal") or {
+                "code": "WHATSAPP_TEMPLATE_NOT_APPROVED",
+                "detail": "No APPROVED WhatsApp template was resolved; "
+                          "nothing was staged or sent.",
+            }
+            counts["refused"] += 1
+            items.append({
+                "student_id": issue["student_id"],
+                "student_name": issue["student_name"],
+                "status": "REFUSED",
+                "reason_code": str(
+                    refusal.get("code") or "WHATSAPP_TEMPLATE_NOT_APPROVED"),
+                "detail": refusal.get("detail"),
+                "template_refusal": refusal,
+            })
+            continue
         try:
             claimed, ledger_row = _claim_ledger(
                 sid, batch_id=batch_id, student_id=int(issue["student_id"]),
@@ -2323,7 +2517,7 @@ def stage_attendance_outreach(
         )
         try:
             approval_id = approval_store.stage(
-                ACTION, CATEGORY, reason, payload)
+                ACTION, CATEGORY, reason, payload, created_by=actor)
         except Exception as exc:
             mark_outreach_failed(payload, f"{type(exc).__name__}: {exc}")
             counts["error"] += 1
@@ -2382,9 +2576,10 @@ def stage_attendance_outreach(
                 "batch_label": batch_label, "counts": counts,
                 "suppressed_cases": suppressed_refs,
                 "blocked_codes": sorted(blocked_codes),
+                "template_refused": len(_template_refusal_events(items)),
                 "force": bool(force)},
     )
-    return {
+    return _apply_template_refusal({
         "status": "STAGED" if counts["staged"] else "NO_STAGE",
         "batch_id": batch_id,
         "school_id": sid,
@@ -2395,13 +2590,14 @@ def stage_attendance_outreach(
         "count": len(items),
         "counts": counts,
         "items": items,
-    }
+    }, items)
 
 
 # ---------------------------------------------------------------------------
 # Read
 # ---------------------------------------------------------------------------
 
+@school_scoped
 def list_outreach(school_id: str = "default", *, status: Optional[str] = None,
                   student_id: Optional[int] = None,
                   batch_id: Optional[str] = None,

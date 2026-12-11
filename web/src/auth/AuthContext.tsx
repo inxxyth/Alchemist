@@ -1,18 +1,35 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { ApiError, api, clearSession } from "../api/client";
 import type { MeResponse } from "../api/types";
-import { branding, translate } from "../lib/branding";
+import { AccessDenied } from "../components/AccessDenied";
+import {
+  branding,
+  canAccess,
+  homePathFor,
+  translate,
+  type AccessRule,
+} from "../lib/branding";
 
-interface AuthContextValue {
+export interface AuthContextValue {
   user: MeResponse | null;
   loading: boolean;
   error: unknown;
+  /**
+   * Effective RBAC scopes from `/me`, or null while the backend has not
+   * shipped the field yet. Null means readers must use the legacy
+   * `permissions` fallback; an empty array means "signed in, no keys".
+   */
+  scopes: string[] | null;
+  permVersion: number | null;
+  roles: string[];
   signInWithKey: (key: string) => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+/** Exported for the route-denial test; production reads it via `useAuth`. */
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 let bootstrapPromise: Promise<MeResponse | null> | null = null;
 
@@ -52,14 +69,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
+  function expireSession() {
+    bootstrapPromise = null;
+    clearSession();
+    setUser(null);
+  }
+
   useEffect(() => {
-    const expire = () => {
-      bootstrapPromise = null;
-      clearSession();
-      setUser(null);
-    };
-    window.addEventListener("msoe:auth-expired", expire);
-    return () => window.removeEventListener("msoe:auth-expired", expire);
+    window.addEventListener("msoe:auth-expired", expireSession);
+    return () => window.removeEventListener("msoe:auth-expired", expireSession);
+    // expireSession closes over stable setters and module state only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -78,6 +98,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
+
+  // A role change bumps `perm_version`; refetching `/me` whenever the window
+  // regains focus keeps navigation, routes and buttons inside the current
+  // house without a reload. A 401 here signs the tab out like any other call.
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      void api
+        .me()
+        .then((fresh) => {
+          if (!active) return;
+          setError(null);
+          setUser(fresh);
+        })
+        .catch((problem) => {
+          if (!active) return;
+          if (problem instanceof ApiError && problem.status === 401) {
+            bootstrapPromise = null;
+            clearSession();
+            setUser(null);
+          } else {
+            setError(problem);
+          }
+        });
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+    // A new sign-in is the only reason to re-register; scope changes arrive
+    // through `refresh` itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.user.person_id]);
 
   async function signInWithKey(key: string): Promise<boolean> {
     setError(null);
@@ -101,8 +159,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }
 
+  const scopes = user && Array.isArray(user.scopes) ? user.scopes : null;
+  const permVersion = user?.perm_version ?? null;
+  const roles = user?.roles ?? [];
+
   return (
-    <AuthContext.Provider value={{ user, loading, error, signInWithKey, signOut }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        error,
+        scopes,
+        permVersion,
+        roles,
+        signInWithKey,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -116,19 +189,40 @@ export function useAuth(): AuthContextValue {
 
 export function RequirePermission({
   permission,
+  rule,
   children,
 }: {
-  permission: string;
+  /** A `domain:action` scope, e.g. "clinic:read". */
+  permission?: string;
+  /** Full gate with legacy fallback and any-approver rules. */
+  rule?: AccessRule;
   children: ReactNode;
 }) {
-  const { user } = useAuth();
-  const allowed = Boolean(user?.permissions.includes(permission));
-  if (allowed) return <>{children}</>;
+  const { user, permVersion } = useAuth();
+  const location = useLocation();
+  const access =
+    rule ??
+    (permission
+      ? {
+          scopes: [permission],
+          // A caller still passing a flat permission keeps the old fallback
+          // until every call site moves to `domain:action`.
+          legacy: permission.includes(":") ? undefined : permission,
+        }
+      : null);
+  if (canAccess(user, access)) return <>{children}</>;
+  const required = [
+    ...(access?.scopes ?? []),
+    ...(access?.anyApprove ? ["domain:approve"] : []),
+  ];
   return (
-    <section className="card access-denied">
-      <h1>{translate(branding.defaultLocale, "accessDenied")}</h1>
-      <p className="muted">{translate(branding.defaultLocale, "accessDeniedDetail")}</p>
-    </section>
+    <AccessDenied
+      required={required}
+      role={user?.user.role}
+      path={location.pathname}
+      homePath={homePathFor(user)}
+      permVersion={permVersion}
+    />
   );
 }
 

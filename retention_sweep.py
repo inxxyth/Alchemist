@@ -40,7 +40,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import psycopg2
 
-from db_config import PG_CONFIG
+import tenant_context
+from db_config import pg_connect
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -143,6 +144,10 @@ def main() -> int:
         return 2
 
     school_id = (args.school_id or "").strip() or None
+    # Phase C: a single-tenant sweep runs under that tenant's GUC.  A
+    # cross-tenant sweep stays unset — permissive mode allows it, strict
+    # mode denies it by design (run it with the migrator credentials).
+    tenant_context.set_tenant(school_id or "")
     mode = "APPLY" if args.apply else "DRY-RUN"
     print(f"retention_sweep mode={mode}  horizon_days={days}  env={RETENTION_ENV}  "
           f"school_id={school_id or '*'}")
@@ -154,7 +159,7 @@ def main() -> int:
         )
         return 2
 
-    conn = psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    conn = pg_connect()
     deleted_total = 0
     try:
         with conn.cursor() as cur:

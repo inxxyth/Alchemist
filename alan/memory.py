@@ -21,7 +21,8 @@ import psycopg2.extras
 
 import audit_log
 
-from .ddl import PG_CONFIG
+from db_config import pg_connect
+from tenant_context import school_scoped
 
 PG_CONNECT_TIMEOUT = 5
 
@@ -89,7 +90,9 @@ def validate_preference(key: Any, value: Any) -> tuple[str, Any]:
 
 
 def _connect():
-    return psycopg2.connect(**PG_CONFIG, connect_timeout=PG_CONNECT_TIMEOUT)
+    """Query connection (Phase C3): runtime role + tenant GUC from
+    ``tenant_context`` (@school_scoped on school entry points, else ambient)."""
+    return pg_connect(connect_timeout=PG_CONNECT_TIMEOUT)
 
 
 def _record(row: dict[str, Any]) -> dict[str, Any]:
@@ -107,6 +110,7 @@ def _record(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@school_scoped
 def list_memories(school_id: str, actor: str) -> list[dict[str, Any]]:
     conn = _connect()
     try:
@@ -123,6 +127,7 @@ def list_memories(school_id: str, actor: str) -> list[dict[str, Any]]:
         conn.close()
 
 
+@school_scoped
 def upsert_memory(school_id: str, actor: str, key: Any,
                   value: Any) -> dict[str, Any]:
     clean_key, clean_value = validate_preference(key, value)
@@ -158,6 +163,7 @@ def upsert_memory(school_id: str, actor: str, key: Any,
     return _record(row)
 
 
+@school_scoped
 def delete_memory(school_id: str, actor: str, key: Any) -> bool:
     clean_key = str(key or "").strip()[:MAX_KEY_CHARS]
     conn = _connect()
@@ -184,6 +190,7 @@ def delete_memory(school_id: str, actor: str, key: Any) -> bool:
     return deleted
 
 
+@school_scoped
 def clear_memories(school_id: str, actor: str) -> int:
     conn = _connect()
     try:

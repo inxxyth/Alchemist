@@ -8,6 +8,7 @@ deterministic planner for the rest of its life.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from dataclasses import dataclass
@@ -800,12 +801,16 @@ class LLMPlanner:
     def __init__(self, llm: Any, deterministic: DeterministicPlanner,
                  timeout_fn: Callable[[], float],
                  permissions: Optional[frozenset[str]] = None,
-                 context: str = "") -> None:
+                 context: str = "",
+                 school_id: str = "") -> None:
         self.llm = llm
         self.deterministic = deterministic
         self._timeout_fn = timeout_fn
         self.permissions = frozenset(permissions or ())
         self.context = str(context or "")[:2000]
+        # Tenant scope for the central PII choke. Call sites that have a
+        # ToolContext pass its school_id; the LLM client does the scrub.
+        self.school_id = str(school_id or "")[:64]
 
     def _catalogue(self) -> list[dict[str, Any]]:
         if not self.permissions:
@@ -821,6 +826,23 @@ class LLMPlanner:
             return max(0.5, min(20.0, float(self._timeout_fn())))
         except Exception:
             return 1.0
+
+    def _school_id(self, ctx: Any = None) -> str:
+        """Tenant scope for the PII choke: the run's context, else the ctor."""
+        value = getattr(ctx, "school_id", "") if ctx is not None else ""
+        return str(value or self.school_id or "")[:64]
+
+    @staticmethod
+    def _accepts_school_id(fn: Any) -> bool:
+        try:
+            signature = inspect.signature(fn)
+        except (TypeError, ValueError):
+            return False
+        return (
+            "school_id" in signature.parameters
+            or any(param.kind == inspect.Parameter.VAR_KEYWORD
+                   for param in signature.parameters.values())
+        )
 
     def _history_text(self, history: list[dict[str, Any]]) -> str:
         lines: list[str] = []
@@ -944,6 +966,15 @@ class LLMPlanner:
         # catalogue. It still returns NO_EVIDENCE if no tool fits.
         if fallback.done and self.deterministic.intent != "unknown":
             return fallback
+        # The client scrubs the prompt at the network boundary. Passing the
+        # run's school_id makes that scrub roster-aware for this tenant, which
+        # is what removes historical student names from the planner prompt.
+        school_id = self._school_id(ctx)
+        school_kwargs = (
+            {"school_id": school_id}
+            if school_id and self._accepts_school_id(self.llm.chat_json)
+            else {}
+        )
         try:
             raw = self.llm.chat_json(
                 "You are the MSOE AgentRun planner. Plan read/propose steps only.",
@@ -958,6 +989,7 @@ class LLMPlanner:
                 timeout=self._timeout(),
                 raise_on_error=True,
                 allow_fallback_model=False,
+                **school_kwargs,
             )
         except Exception as exc:
             brief = self._brief_decision(

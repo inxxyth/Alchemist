@@ -295,9 +295,11 @@ class FakeApprovalStore:
     def __init__(self):
         self.calls = []
 
-    def stage(self, action, category, reason, payload):
+    def stage(self, action, category, reason, payload, *,
+              domain=None, created_by=None):
         self.calls.append({"action": action, "category": category,
-                           "reason": reason, "payload": payload})
+                           "reason": reason, "payload": payload,
+                           "domain": domain, "created_by": created_by})
         return "ACT-00123"
 
 
