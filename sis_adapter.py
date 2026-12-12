@@ -726,10 +726,10 @@ def sync_attendance(rows: Iterable[dict[str, Any]],
                 continue
             cur.execute(
                 """
-                INSERT INTO attendance_logs (school_id, student_id, attendance_date, status)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO attendance_logs (school_id, student_id, attendance_date, status, source)
+                VALUES (%s, %s, %s, %s, 'sis')
                 ON CONFLICT (student_id, attendance_date) DO UPDATE
-                SET status = EXCLUDED.status
+                SET status = EXCLUDED.status, source = 'sis'
                 """,
                 (m["school_id"], pk, m["attendance_date"], m["status"]),
             )

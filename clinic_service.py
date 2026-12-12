@@ -2058,10 +2058,11 @@ def apply_attendance_effect(payload: dict[str, Any],
                 """
                 INSERT INTO attendance_logs (
                     school_id, student_id, attendance_date, status,
-                    minutes_present, notes
-                ) VALUES (%s,%s,%s,%s,%s,%s)
+                    minutes_present, notes, source
+                ) VALUES (%s,%s,%s,%s,%s,%s,'clinic')
                 ON CONFLICT (student_id, attendance_date) DO UPDATE SET
                     status = EXCLUDED.status,
+                    source = 'clinic',
                     minutes_present = CASE %s
                         WHEN 'medical_excused' THEN COALESCE(attendance_logs.minutes_present, 0)
                         WHEN 'partial_day' THEN GREATEST(COALESCE(attendance_logs.minutes_present, 0), EXCLUDED.minutes_present)

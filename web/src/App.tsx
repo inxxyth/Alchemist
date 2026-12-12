@@ -17,9 +17,11 @@ import { Connectors } from "./pages/Connectors";
 import { Curriculum } from "./pages/Curriculum";
 import { Dashboard } from "./pages/Dashboard";
 import { Grading } from "./pages/Grading";
+import { MarkBook } from "./pages/MarkBook";
 import { Graph } from "./pages/Graph";
 import { Operations } from "./pages/Operations";
 import { Plugin } from "./pages/Plugin";
+import { Register } from "./pages/Register";
 import { Substitutes } from "./pages/Substitutes";
 import { Templates } from "./pages/Templates";
 
@@ -92,6 +94,14 @@ function Routing() {
             }
           />
           <Route
+            path="register"
+            element={
+              <RequirePermission rule={navAccess["/register"]}>
+                <Register />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="clinic"
             element={
               <RequirePermission rule={navAccess["/clinic"]}>
@@ -112,6 +122,14 @@ function Routing() {
             element={
               <RequirePermission rule={navAccess["/grading"]}>
                 <Grading />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="markbook"
+            element={
+              <RequirePermission rule={navAccess["/markbook"]}>
+                <MarkBook />
               </RequirePermission>
             }
           />

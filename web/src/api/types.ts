@@ -39,6 +39,8 @@ export interface MeResponse {
   perm_version?: number;
   /** Resolved role names from the host mapping. */
   roles?: string[];
+  /** True when a password sign-in used a temporary password that must be changed. */
+  must_change_password?: boolean;
   expires_at: number | null;
   csrf_token?: string | null;
 }

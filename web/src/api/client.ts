@@ -67,7 +67,14 @@ export class ApiError extends Error {
         : undefined;
     const detailMessage =
       typeof wrapper === "string" ? wrapper : nested;
-    super(message ?? detailMessage ?? `Request failed (${status})`);
+    // Password-auth errors may carry the plain-English text as a top-level
+    // `message` (or a raw text body) instead of under `detail`.
+    const topLevelMessage =
+      detail && typeof detail === "object" && "message" in detail
+        ? String((detail as { message: unknown }).message)
+        : undefined;
+    const rawText = typeof detail === "string" && detail ? detail : undefined;
+    super(message ?? detailMessage ?? topLevelMessage ?? rawText ?? `Request failed (${status})`);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
@@ -93,7 +100,15 @@ export function clearSession(): void {
 }
 
 function notifyAuthExpired(status: number, path: string): void {
-  if (status !== 401 || path.includes("/auth/session")) return;
+  // Password login/change 401s are credential errors (wrong password, wrong
+  // current password), not an expired session — signing the tab out for a
+  // typo'd current password would lose the change-password card entirely.
+  if (
+    status !== 401 ||
+    path.includes("/auth/session") ||
+    path.includes("/auth/password")
+  )
+    return;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("msoe:auth-expired"));
   }
@@ -278,6 +293,280 @@ export async function streamAgentGoalEvents(
   }
 }
 
+/** Morning register (Teacher Sector Spec Step 1, §4). Frozen contract. */
+export type RegisterStatus = "present" | "absent" | "late" | "excused";
+
+export interface RegisterStudent {
+  student_id: number;
+  name: string;
+  grade_level?: number;
+  status: RegisterStatus | null;
+  source?: string | null;
+}
+
+export interface RegisterDiscrepancy {
+  student_id: number;
+  teacher_status: RegisterStatus | null;
+  system_status: RegisterStatus | null;
+}
+
+export interface RegisterResponse {
+  status: string;
+  date: string;
+  editable: boolean;
+  lock_at: string | null;
+  classes: string[];
+  students: RegisterStudent[];
+  marked_count: number;
+  total_count: number;
+  discrepancies: RegisterDiscrepancy[];
+}
+
+export interface RegisterEntry {
+  student_id: number;
+  status: RegisterStatus;
+}
+
+export interface RegisterSaveResponse {
+  status: string;
+  date: string;
+  saved_count: number;
+  skipped: Array<{ student_id: number; reason: string }>;
+  discrepancies: RegisterDiscrepancy[];
+}
+
+/** Daily class update (Teacher Sector Spec Step 3, §6). Frozen contract. */
+export type ClassUpdateChannel = "email" | "whatsapp";
+
+export interface ClassUpdateStageRequest {
+  grade_level: string;
+  bullets: string[];
+  channel: ClassUpdateChannel;
+}
+
+export interface ClassUpdateStageResponse {
+  status: string;
+  approval_id: string;
+  domain: string;
+  channel: ClassUpdateChannel;
+  recipient_count: number;
+  student_count: number;
+  message: string;
+}
+
+/** Mark Book (Teacher Sector Spec Step 2a, §5.1–5.3/§7). Frozen contract. */
+export interface MarkBookMapping {
+  name_column: number | null;
+  id_column: number | null;
+  mark_column_ids: number[];
+}
+
+export interface MarkBookPreviewRequest {
+  filename: string;
+  file_base64: string;
+}
+
+export interface MarkBookPreviewRow {
+  row_index: number;
+  student_name: string;
+  student_id: number | string | null;
+  marks: Record<string, string>;
+}
+
+export interface MarkBookPreviewResponse {
+  status: string;
+  filename: string;
+  headers: string[];
+  suggested_mapping: MarkBookMapping;
+  mapping_applied: boolean;
+  rows: MarkBookPreviewRow[];
+  errors: Array<{ row_index: number; message: string }>;
+}
+
+export interface MarkBookConfirmRow {
+  student_name: string;
+  student_id: number | string | null;
+  marks: Record<string, string>;
+}
+
+export interface MarkBookConfirmRequest {
+  filename: string;
+  headers: string[];
+  mapping: MarkBookMapping;
+  rows: MarkBookConfirmRow[];
+  save_mapping: boolean;
+}
+
+export interface MarkBookConfirmResponse {
+  status: string;
+  created_submissions: number;
+  created_answers: number;
+  skipped: Array<{ student_name: string; reason: string }>;
+  unmatched: Array<
+    string | { student_name?: string; name?: string; reason?: string }
+  >;
+  mapping_saved: boolean;
+}
+
+export interface MarkBookAssessment {
+  assessment_id: number;
+  title: string;
+  max_marks: number | null;
+}
+
+export interface MarkBookCell {
+  score: number | string | null;
+  status: string | null;
+  submission_id: number | null;
+  answer_id: number | null;
+}
+
+export interface MarkBookGridStudent {
+  student_id: number;
+  name: string;
+  cells: Record<string, MarkBookCell>;
+}
+
+export interface MarkBookCheck {
+  code: string;
+  message: string;
+  student_id: number | null;
+  assessment_id: number | null;
+}
+
+export interface MarkBookGridResponse {
+  status: string;
+  grade_level: string | number | null;
+  classes?: string[];
+  assessments: MarkBookAssessment[];
+  students: MarkBookGridStudent[];
+  checks: MarkBookCheck[];
+}
+
+/** Mark Book moderation (Teacher Sector Spec Step 2b, §5.5–5.6). Frozen contract. */
+export type MarkBookModerationReason = "flagged" | "random" | "extreme";
+export type MarkBookExportFormat = "csv" | "xlsx";
+
+export interface MarkBookModerationSampleItem {
+  submission_id: number;
+  answer_id: number;
+  student_id: number;
+  assessment_id: number;
+  score: number | string | null;
+  reason: MarkBookModerationReason | string;
+  student_name?: string | null;
+}
+
+export interface MarkBookModerationCreateRequest {
+  grade_level: string;
+  assessment_ids: number[];
+}
+
+export interface MarkBookModerationCreateResponse {
+  batch_id: string;
+  status: string;
+  seed?: string | number | null;
+  total_submissions: number;
+  sample_size: number;
+  reviewed_count: number;
+  sample: MarkBookModerationSampleItem[];
+}
+
+export interface MarkBookModerationBatch {
+  batch_id: string;
+  status: string;
+  grade_level: string | number | null;
+  created_by?: string | null;
+  total_submissions: number;
+  sample_size: number;
+  reviewed_count: number;
+  created_at?: string | null;
+}
+
+export interface MarkBookModerationListResponse {
+  batches: MarkBookModerationBatch[];
+}
+
+export interface MarkBookModerationItem extends MarkBookModerationSampleItem {
+  reviewer_id?: string | null;
+  decision?: string | null;
+  adjusted_score?: number | string | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
+}
+
+export interface MarkBookModerationDetailResponse extends MarkBookModerationBatch {
+  items: MarkBookModerationItem[];
+}
+
+export interface MarkBookModerationReviewRequest {
+  answer_id: number;
+  decision: "confirm" | "adjust";
+  new_score?: number;
+  note?: string;
+}
+
+export interface MarkBookModerationReviewResponse {
+  status?: string;
+  item?: MarkBookModerationItem;
+  reviewed_count?: number;
+  sample_size?: number;
+  batch_id?: string;
+  [key: string]: unknown;
+}
+
+export interface MarkBookModerationPublishResponse {
+  status: string;
+  approval_ids: string[];
+  count: number;
+}
+
+/**
+ * Download filename for a mark book export. A server-provided
+ * Content-Disposition filename wins; otherwise fall back to a stable
+ * grade-shaped name so the file is recognisable in downloads.
+ */
+export function markBookExportFilename(
+  gradeLevel: string | number | null | undefined,
+  format: MarkBookExportFormat,
+  contentDisposition?: string | null,
+): string {
+  const fromHeader = contentDisposition
+    ?.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i)?.[1]
+    ?.trim();
+  const cleaned = fromHeader
+    ?.replace(/["\\]/g, "")
+    .split(/[\\/]/)
+    .pop()
+    ?.trim();
+  if (cleaned) return cleaned;
+  const grade = String(gradeLevel ?? "")
+    .trim()
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return grade
+    ? `markbook-grade-${grade}.${format}`
+    : `markbook-export.${format}`;
+}
+
+/** Save a Blob as a browser download, revoking the object URL afterwards. */
+export function saveBlobDownload(blob: Blob, filename: string): string {
+  const url = URL.createObjectURL(blob);
+  try {
+    if (typeof document !== "undefined" && document.createElement) {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      document.body?.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return filename;
+}
+
 export const api = {
   hostConfig: async (): Promise<HostConfig> => {
     const host = await request<HostConfig>("/api/v1/host");
@@ -308,6 +597,33 @@ export const api = {
       serviceKey = null;
     }
   },
+  loginWithPassword: async (input: {
+    school_id?: string;
+    person_id: string;
+    password: string;
+  }): Promise<AuthResponse> => {
+    const schoolId = input.school_id?.trim();
+    const auth = await request<AuthResponse>("/api/v1/auth/password", {
+      method: "POST",
+      body: JSON.stringify({
+        ...(schoolId ? { school_id: schoolId } : {}),
+        person_id: input.person_id.trim(),
+        password: input.password,
+      }),
+    });
+    return applyAuth(auth);
+  },
+  changePassword: (input: {
+    current_password: string;
+    new_password: string;
+  }) =>
+    request<Record<string, unknown>>("/api/v1/auth/password/change", {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: input.current_password,
+        new_password: input.new_password,
+      }),
+    }),
   logout: async (): Promise<void> => {
     try {
       await request<Record<string, unknown>>("/api/v1/auth/logout", { method: "POST" });
@@ -709,6 +1025,120 @@ export const api = {
     request<import("./types").GradingAnalytics>(
       `/api/v1/grading/analytics${query(params)}`,
     ),
+  // Morning register. Omitting `date` asks the backend for today (GST).
+  getRegister: (date?: string) =>
+    request<RegisterResponse>(`/api/v1/grading/register${query({ date })}`),
+  saveRegister: (date: string, entries: RegisterEntry[]) =>
+    request<RegisterSaveResponse>("/api/v1/grading/register", {
+      method: "POST",
+      body: JSON.stringify({ date, entries }),
+    }),
+  // Daily class update: stages ONE pending family-domain approval and sends
+  // nothing. Typed 4xx detail/message text surfaces verbatim via ApiError.
+  stageClassUpdate: (body: ClassUpdateStageRequest) =>
+    request<ClassUpdateStageResponse>("/api/v1/grading/class-update/stage", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  // Mark Book import/grid. Preview reads the file only; confirm ingests it.
+  previewMarkBook: (body: MarkBookPreviewRequest) =>
+    request<MarkBookPreviewResponse>(
+      "/api/v1/grading/markbook/import/preview",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  confirmMarkBook: (body: MarkBookConfirmRequest) =>
+    request<MarkBookConfirmResponse>(
+      "/api/v1/grading/markbook/import/confirm",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  getMarkBookGrid: (gradeLevel?: string) =>
+    request<MarkBookGridResponse>(
+      `/api/v1/grading/markbook/grid${query({ grade_level: gradeLevel })}`,
+    ),
+  dismissMarkBookCheck: (body: {
+    code: string;
+    student_id?: number | null;
+    assessment_id?: number | null;
+  }) =>
+    request<Record<string, unknown>>(
+      "/api/v1/grading/markbook/checks/dismiss",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  editMarkBookCell: (body: {
+    submission_id: number;
+    answer_id: number;
+    score: number;
+  }) =>
+    request<Record<string, unknown>>("/api/v1/grading/markbook/cell", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  // Mark Book moderation (Step 2b): sample a batch, review per row, then
+  // request publish — publish still executes only through Approvals.
+  createMarkBookModerationBatch: (body: MarkBookModerationCreateRequest) =>
+    request<MarkBookModerationCreateResponse>(
+      "/api/v1/grading/markbook/moderation/batches",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  listMarkBookModerationBatches: (gradeLevel?: string) =>
+    request<MarkBookModerationListResponse>(
+      `/api/v1/grading/markbook/moderation/batches${query({ grade_level: gradeLevel })}`,
+    ),
+  getMarkBookModerationBatch: (batchId: string | number) =>
+    request<MarkBookModerationDetailResponse>(
+      `/api/v1/grading/markbook/moderation/batches/${encodeURIComponent(String(batchId))}`,
+    ),
+  reviewMarkBookModerationItem: (
+    batchId: string | number,
+    body: MarkBookModerationReviewRequest,
+  ) =>
+    request<MarkBookModerationReviewResponse>(
+      `/api/v1/grading/markbook/moderation/batches/${encodeURIComponent(String(batchId))}/reviews`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  requestMarkBookModerationPublish: (batchId: string | number) =>
+    request<MarkBookModerationPublishResponse>(
+      `/api/v1/grading/markbook/moderation/batches/${encodeURIComponent(String(batchId))}/publish-request`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  /**
+   * Download the mark book export for a grade as a file. Auth matches the
+   * JSON client; a typed plain-English error body still surfaces as ApiError.
+   */
+  downloadMarkBookExport: async (
+    gradeLevel: string,
+    format: MarkBookExportFormat,
+  ): Promise<string> => {
+    const headers = new Headers();
+    if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
+    else if (serviceKey) headers.set("X-API-Key", serviceKey);
+    headers.set("Accept", "*/*");
+    const path = "/api/v1/grading/markbook/export";
+    const response = await fetch(
+      apiUrl(`${path}${query({ grade_level: gradeLevel, format })}`),
+      { headers, credentials: "same-origin" },
+    );
+    if (!response.ok) {
+      notifyAuthExpired(response.status, path);
+      const text = await response.text().catch(() => "");
+      let body: unknown = text || null;
+      if (text) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          body = text;
+        }
+      }
+      throw new ApiError(response.status, body);
+    }
+    const blob = await response.blob();
+    const filename = markBookExportFilename(
+      gradeLevel,
+      format,
+      response.headers?.get?.("content-disposition") ?? null,
+    );
+    return saveBlobDownload(blob, filename);
+  },
 
   // Alan chat (ALAN-1 Day 2)
   chatThreads: () =>

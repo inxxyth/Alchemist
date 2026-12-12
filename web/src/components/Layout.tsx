@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext";
+import { signInErrorMessage, useAuth } from "../auth/AuthContext";
+import { api } from "../api/client";
 import {
   branding,
   canAccess,
@@ -45,10 +46,12 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: "navWork",
     items: [
       { to: "/", labelKey: "dashboard", end: true },
+      { to: "/register", labelKey: "register" },
       { to: "/attendance", labelKey: "attendance" },
       { to: "/clinic", labelKey: "clinic" },
       { to: "/compliance", labelKey: "compliance" },
       { to: "/grading", labelKey: "grading" },
+      { to: "/markbook", labelKey: "markbook" },
       { to: "/curriculum", labelKey: "curriculum" },
       { to: "/substitutes", labelKey: "substitutes" },
       { to: "/artifacts", labelKey: "artifacts" },
@@ -84,6 +87,101 @@ export function visibleNavGroups(
     ...group,
     items: group.items.filter((item) => canAccess(subject, navAccess[item.to])),
   })).filter((group) => group.items.length > 0);
+}
+
+/**
+ * Change the password, then refresh `/me` so `must_change_password` clears.
+ * Extracted so the ordering is testable without a DOM. Throws on failure;
+ * the caller shows the server's plain-English error and the card stays.
+ */
+export async function submitPasswordChange(
+  changePassword: (input: {
+    current_password: string;
+    new_password: string;
+  }) => Promise<unknown>,
+  refreshMe: () => Promise<unknown>,
+  input: { current_password: string; new_password: string },
+): Promise<boolean> {
+  if (!input.current_password || !input.new_password) return false;
+  await changePassword(input);
+  await refreshMe();
+  return true;
+}
+
+/**
+ * Shown after a password sign-in with a temporary password. There is no
+ * dismiss control: the card goes away only when `/me` says the password no
+ * longer needs changing.
+ */
+export function MustChangePasswordCard() {
+  const { mustChangePassword, refreshMe } = useAuth();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  if (!mustChangePassword) return null;
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setProblem(null);
+    try {
+      await submitPasswordChange(
+        (input) => api.changePassword(input),
+        refreshMe,
+        { current_password: currentPassword, new_password: newPassword },
+      );
+      setCurrentPassword("");
+      setNewPassword("");
+    } catch (caught) {
+      setProblem(
+        signInErrorMessage(caught) ??
+          "Your password could not be changed. Check your current password and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="change-password-title">
+      <h2 id="change-password-title">Change your password</h2>
+      <p className="muted">
+        You signed in with a temporary password. Choose a new one to continue —
+        use at least 10 characters.
+      </p>
+      <form className="form-stack" onSubmit={submit}>
+        <label htmlFor="current-password">Current password</label>
+        <input
+          id="current-password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={currentPassword}
+          onChange={(event) => setCurrentPassword(event.target.value)}
+        />
+        <label htmlFor="new-password">New password</label>
+        <input
+          id="new-password"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={newPassword}
+          onChange={(event) => setNewPassword(event.target.value)}
+        />
+        <small className="muted">At least 10 characters.</small>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? "…" : "Change password"}
+        </button>
+      </form>
+      {problem ? (
+        <p className="refusal" role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
 export function Layout() {
@@ -224,6 +322,7 @@ export function Layout() {
           </header>
         ) : null}
         <main id="main" className="main">
+          <MustChangePasswordCard />
           <Outlet />
         </main>
       </div>

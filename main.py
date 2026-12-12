@@ -21,8 +21,10 @@ Run:
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
+import io
 import json
 import re
 import threading as _threading
@@ -172,6 +174,10 @@ _AUTH_EXCHANGE_PATHS = frozenset({
     "/api/v1/auth/gibbon",
     _OIDC_START_PATH,
     _OIDC_CALLBACK_PATH,
+    # Password sign-in: unauthenticated by design (the password is the
+    # credential) and rate-limited like the other exchanges.  Its siblings
+    # /change and /set are NOT here — they require an authenticated session.
+    "/api/v1/auth/password",
 })
 _SERVICE_SESSION_PATH = "/api/v1/auth/session"
 SESSION_COOKIE = "msoe_session"
@@ -241,7 +247,15 @@ _PERMISSION_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/agent/status", "chat"),
 )
 # Browser-session routes that need authentication but no extra permission.
-_SESSION_EXEMPT_PATHS = frozenset({"/api/v1/me", "/api/v1/auth/logout"})
+_SESSION_EXEMPT_PATHS = frozenset({
+    "/api/v1/me", "/api/v1/auth/logout",
+    # Password self-service: any authenticated session may change its own
+    # password; the set endpoint enforces its own principal/rbac:admin rule
+    # in the handler (plain-English refusals), so neither takes the generic
+    # leadership-only route gate.  Authentication itself is still required.
+    "/api/v1/auth/password/change",
+    "/api/v1/auth/password/set",
+})
 # The host identity card is not school content and carries no secret; it stays
 # visible to a least-privilege guest session.
 _SESSION_EXEMPT_PREFIXES: tuple[str, ...] = ("/api/v1/plugin/host",)
@@ -262,6 +276,17 @@ _SCOPE_BY_RULE: dict[str, Any] = {
     "rbac:admin": "rbac:admin",
     "compliance": frozenset({"family:read", "policy:read"}),
     "grading": "grading:read",
+    # Teacher Sector Step 0 (§3.1): assignment management is a
+    # principal/front-office surface (roster:read) that a teacher may also
+    # reach to read back their own rows (grading:read).  The handler
+    # re-checks the manager role for writes either way.
+    "teacher_assignments": frozenset({"roster:read", "grading:read"}),
+    # Teacher Sector Step 3 (§6): the daily class update sits under
+    # /grading for surface cohesion but reads as family comms. Class
+    # teachers hold grading:read (never family:read); front_office/VP
+    # hold family:read (never grading:read). The handler re-checks the
+    # caller set and class scope either way.
+    "daily_class_update": frozenset({"grading:read", "family:read"}),
     "clinic": "clinic:read",
     "family": "family:read",
     "curriculum": "grading:read",
@@ -314,6 +339,23 @@ def _required_permission(path: str) -> Optional[str]:
     if clean_path.startswith("/api/v1/approvals/") and (
             clean_path.endswith("/restage") or clean_path.endswith("/withdraw")):
         return _ANY_PROPOSE_OR_APPROVE
+    # Teacher class assignments (§3.1) sit under /grading for surface
+    # cohesion but are managed by principal/front-office, who do not all
+    # hold grading:read — resolve them before the broader prefix loop.
+    if clean_path.startswith("/api/v1/grading/teacher-assignments"):
+        return "teacher_assignments"
+    # Teacher Sector Step 1 (§4): the morning register lives under
+    # /grading for surface cohesion but is an attendance write, gated by
+    # the attendance rule (attendance:read, satisfied by rank by
+    # attendance:propose holders such as teachers).  Declared before the
+    # broader /grading prefix; the handler re-checks class scope.
+    if clean_path.startswith("/api/v1/grading/register"):
+        return "attendance"
+    # Teacher Sector Step 3 (§6): daily class update staging is a
+    # family-comms propose action on a /grading path; see the
+    # "daily_class_update" scope rule above.
+    if clean_path.startswith("/api/v1/grading/class-update"):
+        return "daily_class_update"
     # Gmail draft creation is an approver-grade family-comms action, not a
     # connector content read: front_office/VP hold family:approve, and a
     # mere content read must never suffice.  Declared before the broader
@@ -892,6 +934,72 @@ def _ensure_oidc_schema() -> None:
         cur.execute(_OIDC_DDL)
 
 
+_PASSWORD_SCHEMA_ENSURED = False
+
+
+def _ensure_password_schema() -> None:
+    """Create ``password_accounts`` on an existing or fresh database.
+
+    Same additive always-run contract as :func:`_ensure_rbac_schema` /
+    :func:`_ensure_oidc_schema`.  Called at boot (before the RLS policy
+    enumeration, so the new school_id table joins the policy set on the
+    same boot) and lazily by the password endpoints for processes that
+    skipped startup.
+    """
+    global _PASSWORD_SCHEMA_ENSURED
+    with get_owner_cursor() as (cur, _conn):
+        cur.execute(_PASSWORD_DDL)
+    _PASSWORD_SCHEMA_ENSURED = True
+
+
+def _ensure_attendance_register_schema() -> None:
+    """Add ``attendance_logs.source`` on an existing or fresh database.
+
+    Teacher Sector Step 1 (§4): additive and always-run like
+    :func:`_ensure_teacher_class_schema`, mirrored in ``schema.sql``.
+    Existing rows take the ``'sis'`` default; the register, SIS sync and
+    clinic writers stamp their provenance explicitly on every write.
+    """
+    with get_owner_cursor() as (cur, _conn):
+        cur.execute(_ATTENDANCE_REGISTER_DDL)
+
+
+def _ensure_teacher_class_schema() -> None:
+    """Create ``teacher_class_assignments`` on an existing or fresh database.
+
+    Same additive always-run contract as :func:`_ensure_rbac_schema`; the
+    boot step calls it before the RLS enumeration so the school_id table
+    joins the policy set on the same boot, and the assignment endpoints
+    call it again defensively.
+    """
+    with get_owner_cursor() as (cur, _conn):
+        cur.execute(_TEACHER_CLASS_DDL)
+
+
+def _ensure_markbook_schema() -> None:
+    """Create the Step 2a Mark Book tables on an existing/fresh database.
+
+    Same additive always-run contract as :func:`_ensure_teacher_class_schema`;
+    the boot step calls it before the RLS enumeration so the school_id
+    tables join the policy set on the same boot, and the engine ensures the
+    same DDL defensively on first use.
+    """
+    with get_owner_cursor() as (cur, _conn):
+        cur.execute(_MARKBOOK_DDL)
+
+
+def _ensure_moderation_schema() -> None:
+    """Create the Step 2b moderation tables on an existing/fresh database.
+
+    Same additive always-run contract as :func:`_ensure_markbook_schema`;
+    the boot step calls it before the RLS enumeration so the school_id
+    tables join the policy set on the same boot, and the engine ensures the
+    same DDL defensively on first use.
+    """
+    with get_owner_cursor() as (cur, _conn):
+        cur.execute(_MODERATION_DDL)
+
+
 def _ensure_schools_schema() -> None:
     """Create the ``schools`` tenant registry on any database.
 
@@ -1131,6 +1239,15 @@ def _startup() -> None:
     except Exception as exc:
         print(f"[startup] OIDC oidc_identities not ensured "
               f"({type(exc).__name__})", flush=True)
+    # Password sign-in accounts.  Additive and always-run, and ensured
+    # BEFORE the RLS boot step below so its school_id enumeration includes
+    # password_accounts on this same boot.  A failure is reported but never
+    # stops boot (the password endpoint then refuses fail-closed).
+    try:
+        _ensure_password_schema()
+    except Exception as exc:
+        print(f"[startup] password_accounts not ensured "
+              f"({type(exc).__name__})", flush=True)
     # Wave O tenant registry.  Additive and always-run so an existing
     # database gains `schools` without re-applying schema.sql; a failure is
     # reported but never stops boot (sandbox lookups then fail safe False).
@@ -1138,6 +1255,42 @@ def _startup() -> None:
         _ensure_schools_schema()
     except Exception as exc:
         print(f"[startup] schools registry not ensured "
+              f"({type(exc).__name__})", flush=True)
+    # Teacher Sector Step 0 — class assignments.  Additive and always-run
+    # so an existing database gains the table without re-applying
+    # schema.sql; ensured before the RLS boot step below for the same
+    # reason as password_accounts.
+    try:
+        _ensure_teacher_class_schema()
+    except Exception as exc:
+        print(f"[startup] teacher_class_assignments not ensured "
+              f"({type(exc).__name__})", flush=True)
+    # Teacher Sector Step 2a — Mark Book mappings/suppressions.  Additive
+    # and always-run so an existing database gains the tables without
+    # re-applying schema.sql; ensured before the RLS boot step below for
+    # the same reason as teacher_class_assignments.
+    try:
+        _ensure_markbook_schema()
+    except Exception as exc:
+        print(f"[startup] markbook tables not ensured "
+              f"({type(exc).__name__})", flush=True)
+    # Teacher Sector Step 2b — moderation batches/reviews.  Additive and
+    # always-run so an existing database gains the tables without
+    # re-applying schema.sql; ensured before the RLS boot step below for
+    # the same reason as markbook tables.
+    try:
+        _ensure_moderation_schema()
+    except Exception as exc:
+        print(f"[startup] moderation tables not ensured "
+              f"({type(exc).__name__})", flush=True)
+    # Teacher Sector Step 1 — attendance_logs.source provenance.  Additive
+    # and always-run so an existing database gains the column without
+    # re-applying schema.sql; the register endpoints ensure it again
+    # defensively.
+    try:
+        _ensure_attendance_register_schema()
+    except Exception as exc:
+        print(f"[startup] attendance_logs.source not ensured "
               f"({type(exc).__name__})", flush=True)
     # RBAC Phase C — tenant RLS policies (mode from MSOE_RLS_MODE, default
     # permissive; "off" here drops them).  Always-run/idempotent like the
@@ -1313,6 +1466,9 @@ ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS release_claimed_at TIMESTA
 -- concurrent first-time approve clicks cannot both dispatch; a claim older
 -- than 15 minutes is stale and reclaimable (crash recovery).
 ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS execution_claimed_at TIMESTAMPTZ;
+-- Teacher Sector Step 0 (§3.4): grading publish proposals expire 7 days
+-- after staging; every other action keeps expires_at NULL in the pilot.
+ALTER TABLE approval_actions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 CREATE SEQUENCE IF NOT EXISTS approval_actions_seq START 1;
 CREATE INDEX IF NOT EXISTS idx_approval_actions_status ON approval_actions (status);
 CREATE INDEX IF NOT EXISTS idx_approval_actions_school  ON approval_actions (school_id);
@@ -1320,6 +1476,8 @@ CREATE INDEX IF NOT EXISTS idx_approval_actions_domain
     ON approval_actions (domain, status);
 CREATE INDEX IF NOT EXISTS idx_approval_actions_release
     ON approval_actions (release_at) WHERE status = 'PENDING_RELEASE';
+CREATE INDEX IF NOT EXISTS idx_approval_actions_expires
+    ON approval_actions (expires_at) WHERE status = 'PENDING_HUMAN_APPROVAL';
 """
 
 # RBAC Phase A1 — additive role assignments.  Applied by the always-run boot
@@ -1357,6 +1515,131 @@ CREATE INDEX IF NOT EXISTS idx_oidc_identities_school
     ON oidc_identities (school_id, person_id);
 """
 
+# Per-person password accounts — password sign-in Phase P1.  The password
+# proves identity only; the role still comes exclusively from
+# role_assignments at login.  Additive and always-run (see
+# _ensure_password_schema) so existing databases gain the table, and the RLS
+# boot enumeration picks it up because it carries school_id.  Only the
+# PBKDF2 hash is stored — never a password.
+_PASSWORD_DDL = """
+CREATE TABLE IF NOT EXISTS password_accounts (
+    school_id       VARCHAR(64)  NOT NULL DEFAULT 'default',
+    person_id       VARCHAR(128) NOT NULL,
+    password_hash   TEXT         NOT NULL,
+    must_change     BOOLEAN      NOT NULL DEFAULT TRUE,
+    failed_attempts INTEGER      NOT NULL DEFAULT 0,
+    locked_until    TIMESTAMPTZ,
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (school_id, person_id)
+);
+"""
+
+# Teacher Sector Step 1 (§4) — morning-register provenance on the day's
+# single attendance_logs row.  Additive and always-run (see
+# _ensure_attendance_register_schema), mirrored in schema.sql.
+_ATTENDANCE_REGISTER_DDL = """
+ALTER TABLE attendance_logs
+    ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'sis';
+"""
+
+# Teacher Sector Step 0 (§3.1) — principal/front-office class assignments.
+# Additive and always-run (see _ensure_teacher_class_schema), mirrored in
+# schema.sql and grading_engine.GRADING_DDL.  The table is the enforcement
+# source for grading class scoping; SIS enrolment cannot seed it today
+# (students carries grade_level only, no class field).
+_TEACHER_CLASS_DDL = """
+CREATE TABLE IF NOT EXISTS teacher_class_assignments (
+    school_id  VARCHAR(64)  NOT NULL DEFAULT 'default',
+    person_id  VARCHAR(128) NOT NULL,
+    class_ref  VARCHAR(128) NOT NULL,
+    scope_kind VARCHAR(16)  NOT NULL DEFAULT 'class',
+    created_by VARCHAR(128) NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (school_id, person_id, class_ref, scope_kind),
+    CONSTRAINT teacher_class_scope_kind_check CHECK (
+        scope_kind IN ('class', 'department'))
+);
+CREATE INDEX IF NOT EXISTS idx_teacher_class_assignments_person
+    ON teacher_class_assignments (school_id, person_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_class_assignments_class
+    ON teacher_class_assignments (school_id, class_ref, scope_kind);
+"""
+
+# Teacher Sector Step 2a (§5.1–§5.3) — Mark Book saved column mappings and
+# per-teacher quiet-check suppressions.  Additive and always-run (see
+# _ensure_markbook_schema), mirrored in schema.sql and
+# grading_engine.GRADING_DDL.  Mappings are teacher-local: keyed by
+# (school_id, person_id, headers_fingerprint), never shared across teachers.
+_MARKBOOK_DDL = """
+CREATE TABLE IF NOT EXISTS markbook_mappings (
+    school_id           VARCHAR(64)  NOT NULL DEFAULT 'default',
+    person_id           VARCHAR(128) NOT NULL,
+    headers_fingerprint VARCHAR(64)  NOT NULL,
+    mapping             JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    headers             JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    created_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (school_id, person_id, headers_fingerprint)
+);
+CREATE TABLE IF NOT EXISTS markbook_check_suppressions (
+    suppression_id BIGINT       PRIMARY KEY GENERATED BY DEFAULT AS IDENTITY,
+    school_id      VARCHAR(64)  NOT NULL DEFAULT 'default',
+    person_id      VARCHAR(128) NOT NULL,
+    check_code     VARCHAR(64)  NOT NULL,
+    student_id     BIGINT,
+    assessment_id  BIGINT,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_markbook_suppressions_person
+    ON markbook_check_suppressions (school_id, person_id, check_code);
+"""
+
+# Teacher Sector Step 2b (§5.5–§5.6) — sampled bulk moderation batches and
+# their per-row review record.  Additive and always-run (see
+# _ensure_moderation_schema), mirrored in schema.sql and
+# grading_engine.GRADING_DDL.
+_MODERATION_DDL = """
+CREATE TABLE IF NOT EXISTS moderation_batches (
+    batch_id           VARCHAR(64)  NOT NULL PRIMARY KEY,
+    school_id          VARCHAR(64)  NOT NULL DEFAULT 'default',
+    grade_level        SMALLINT     NOT NULL,
+    assessment_ids     JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    created_by         VARCHAR(128) NOT NULL,
+    status             VARCHAR(24)  NOT NULL DEFAULT 'COLLECTING',
+    seed               VARCHAR(128) NOT NULL,
+    total_submissions  INTEGER      NOT NULL DEFAULT 0,
+    created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT moderation_batches_status_check CHECK (
+        status IN ('COLLECTING', 'READY', 'PUBLISH_REQUESTED'))
+);
+CREATE INDEX IF NOT EXISTS idx_moderation_batches_school_grade
+    ON moderation_batches (school_id, grade_level, created_at DESC);
+CREATE TABLE IF NOT EXISTS moderation_reviews (
+    batch_id       VARCHAR(64)  NOT NULL,
+    school_id      VARCHAR(64)  NOT NULL DEFAULT 'default',
+    answer_id      BIGINT       NOT NULL,
+    submission_id  BIGINT       NOT NULL,
+    student_id     BIGINT       NOT NULL,
+    assessment_id  BIGINT       NOT NULL,
+    score          NUMERIC(6,2),
+    reason         VARCHAR(16)  NOT NULL,
+    reviewer_id    VARCHAR(128),
+    decision       VARCHAR(16),
+    adjusted_score NUMERIC(6,2),
+    review_note    TEXT         NOT NULL DEFAULT '',
+    reviewed_at    TIMESTAMPTZ,
+    PRIMARY KEY (batch_id, answer_id),
+    CONSTRAINT moderation_reviews_reason_check CHECK (
+        reason IN ('flagged', 'random', 'extreme')),
+    CONSTRAINT moderation_reviews_decision_check CHECK (
+        decision IS NULL OR decision IN ('confirm', 'adjust'))
+);
+CREATE INDEX IF NOT EXISTS idx_moderation_reviews_school_batch
+    ON moderation_reviews (school_id, batch_id);
+"""
+
 # Wave O tenant registry (docs/PROD-READINESS-PLAN.md §4).  One row per
 # provisioned school: the sandbox flag gates every outbound dispatch, the
 # timezone is the school's curfew clock basis, and policy_pack records the
@@ -1383,7 +1666,8 @@ _APPROVAL_COLUMNS = (
     "action_id, school_id, action, category, reason, payload, status, "
     "created_at, resolved_at, resolution, executed_result, rejection_reason, "
     "domain, created_by, approved_by_user_id, approved_by_role, "
-    "release_at, deferred_reason, release_claimed_at, execution_claimed_at"
+    "release_at, deferred_reason, release_claimed_at, execution_claimed_at, "
+    "expires_at"
 )
 
 #: G3 — an EXECUTING claim older than this may be reclaimed by a new approve,
@@ -1417,7 +1701,8 @@ class ApprovalStore:
     def stage(self, action: str, category: str, reason: str,
               payload: dict[str, Any], *,
               domain: Optional[str] = None,
-              created_by: Optional[str] = None) -> str:
+              created_by: Optional[str] = None,
+              expires_at: Any = None) -> str:
         """Stage a new action and return its ACT-XXXXX id.
 
         The domain is stamped from the same pure table execution uses.  An
@@ -1425,6 +1710,11 @@ class ApprovalStore:
         it is never guessed into a wider scope.  ``created_by`` is the person
         who staged it, used by the proposer-withdraw path; a legacy caller that
         supplies neither leaves it NULL and withdrawal stays closed.
+
+        Teacher Sector Step 0 (§3.4): a grading publish proposal expires
+        7 days after staging unless the caller stamps an explicit
+        ``expires_at``.  Every other action keeps ``expires_at NULL`` in
+        the pilot — expiry is not generalised beyond grading publish.
         """
         resolved_domain = rbac_domains.resolve_domain(
             action, payload, stamped=domain)
@@ -1434,6 +1724,8 @@ class ApprovalStore:
             or payload.get("staged_by")
             or ""
         ).strip()[:128] or None
+        if expires_at is None and action == grading_engine.PUBLISH_ACTION:
+            expires_at = datetime.now(timezone.utc) + timedelta(days=7)
         conn = db_config.pg_connect()
         try:
             with conn.cursor() as cur:
@@ -1443,16 +1735,74 @@ class ApprovalStore:
                 cur.execute(
                     "INSERT INTO approval_actions "
                     "(action_id, school_id, action, category, reason, payload, "
-                    " domain, created_by) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    " domain, created_by, expires_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (action_id,
                      str(payload.get("school_id") or "default")[:64],
                      action, category, reason,
                      json.dumps(payload, default=str),
-                     resolved_domain, staged_by),
+                     resolved_domain, staged_by, expires_at),
                 )
             conn.commit()
             return action_id
+        finally:
+            conn.close()
+
+    def expire_overdue(self, school_id: Optional[str] = None
+                       ) -> list[dict[str, Any]]:
+        """Lazily expire pending rows past ``expires_at`` (Step 0 §3.4).
+
+        One conditional UPDATE moves every overdue ``PENDING_HUMAN_APPROVAL``
+        row (optionally tenant-scoped) to ``EXPIRED``; rows already claimed
+        or resolved are untouched, so an expired proposal can never execute
+        and ``force`` cannot resurrect it.  Returns the expired rows for
+        the caller's audit + submission re-stage handling.
+        """
+        conn = db_config.pg_connect()
+        try:
+            with conn.cursor() as cur:
+                if school_id:
+                    cur.execute(
+                        "UPDATE approval_actions SET status = 'EXPIRED', "
+                        "resolution = 'EXPIRED', resolved_at = NOW() "
+                        "WHERE status = 'PENDING_HUMAN_APPROVAL' "
+                        "AND expires_at IS NOT NULL AND expires_at <= NOW() "
+                        "AND school_id = %s "
+                        "RETURNING " + _APPROVAL_COLUMNS,
+                        (str(school_id)[:64],),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE approval_actions SET status = 'EXPIRED', "
+                        "resolution = 'EXPIRED', resolved_at = NOW() "
+                        "WHERE status = 'PENDING_HUMAN_APPROVAL' "
+                        "AND expires_at IS NOT NULL AND expires_at <= NOW() "
+                        "RETURNING " + _APPROVAL_COLUMNS,
+                    )
+                rows = [self._row_to_dict(r, cur) for r in cur.fetchall()]
+            conn.commit()
+            return rows
+        finally:
+            conn.close()
+
+    def expire_if_overdue(self, action_id: str) -> Optional[dict[str, Any]]:
+        """Expire one pending row if overdue; return it, else None."""
+        conn = db_config.pg_connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE approval_actions SET status = 'EXPIRED', "
+                    "resolution = 'EXPIRED', resolved_at = NOW() "
+                    "WHERE action_id = %s "
+                    "AND status = 'PENDING_HUMAN_APPROVAL' "
+                    "AND expires_at IS NOT NULL AND expires_at <= NOW() "
+                    "RETURNING " + _APPROVAL_COLUMNS,
+                    (action_id,),
+                )
+                row = cur.fetchone()
+                expired = self._row_to_dict(row, cur) if row else None
+            conn.commit()
+            return expired
         finally:
             conn.close()
 
@@ -2723,6 +3073,78 @@ class GradingPublishRequest(BaseModel):
     school_id: Optional[str] = None
 
 
+# Teacher Sector Step 2a (§5.1–§5.3) — Mark Book import/grid requests.  The
+# tenant is never taken from these bodies beyond the cross-school guard the
+# other grading requests use; scope always comes from the session.
+class MarkbookPreviewRequest(BaseModel):
+    school_id: Optional[str] = None
+    filename: str = ""
+    file_base64: str = ""
+
+
+class MarkbookMappingRequest(BaseModel):
+    name_column: Optional[int] = None
+    id_column: Optional[int] = None
+    mark_column_ids: list[int] = Field(default_factory=list)
+
+
+class MarkbookConfirmRowRequest(BaseModel):
+    student_name: str = ""
+    student_id: Any = None
+    marks: dict[str, Any] = Field(default_factory=dict)
+    row_index: Optional[int] = None
+
+
+class MarkbookConfirmRequest(BaseModel):
+    school_id: Optional[str] = None
+    filename: str = ""
+    headers: list[Any] = Field(default_factory=list)
+    mapping: MarkbookMappingRequest = Field(
+        default_factory=MarkbookMappingRequest)
+    rows: list[MarkbookConfirmRowRequest] = Field(default_factory=list)
+    save_mapping: bool = False
+    assessment_titles: dict[str, Any] = Field(default_factory=dict)
+
+
+class MarkbookDismissRequest(BaseModel):
+    school_id: Optional[str] = None
+    code: str = ""
+    student_id: Optional[int] = None
+    assessment_id: Optional[int] = None
+
+
+class MarkbookCellRequest(BaseModel):
+    school_id: Optional[str] = None
+    submission_id: int
+    answer_id: int
+    score: float
+
+
+# Teacher Sector Step 2b (§5.5–§5.6) — sampled moderation requests.  The
+# tenant is never taken from these bodies beyond the cross-school guard
+# the other grading requests use; scope and reviewer identity always come
+# from the authenticated session.
+class ModerationBatchCreateRequest(BaseModel):
+    school_id: Optional[str] = None
+    grade_level: Any = None
+    grade: Any = None
+    assessment_ids: list[Any] = Field(default_factory=list)
+    seed: Any = None
+
+
+class ModerationReviewRequest(BaseModel):
+    school_id: Optional[str] = None
+    answer_id: int
+    decision: str = ""
+    new_score: Optional[float] = None
+    note: Optional[str] = None
+    review_note: Optional[str] = None
+
+
+class ModerationPublishRequest(BaseModel):
+    school_id: Optional[str] = None
+
+
 # ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
@@ -2791,12 +3213,14 @@ def _session_payload(claims: dict[str, Any], response: Response, *,
     )
     if assigned:
         claims["role"] = assigned["role"]
-        # Login provenance survives the assignment overlay: an OIDC sign-in
-        # stays "oidc" so /me and the audit row say where the identity came
-        # from, while the role itself is still the assignment's.  Only this
-        # process issues "oidc"; host assertions are overwritten by
-        # verify_assertion before they reach here.
-        if str(claims.get("role_source") or "").strip() != "oidc":
+        # Login provenance survives the assignment overlay: an OIDC or
+        # password sign-in keeps its source so /me and the audit row say
+        # where the identity came from, while the role itself is still the
+        # assignment's.  Only this process issues "oidc"/"password"; host
+        # assertions are overwritten by verify_assertion before they reach
+        # here.
+        if str(claims.get("role_source") or "").strip() not in (
+                "oidc", "password"):
             claims["role_source"] = "session"
     token = HOST_ADAPTER.issue_session(claims)
     session = HOST_ADAPTER.verify_session(token)
@@ -2854,6 +3278,10 @@ def _session_payload(claims: dict[str, Any], response: Response, *,
             session.get("perm_version") or auth_gibbon.DEFAULT_PERM_VERSION
         ),
         "dept_scope": bool(session.get("dept_scope")),
+        # Password sign-in: whether this login used an admin/operator-set
+        # temporary password the person must change.  False for every other
+        # issuance path; /me re-reads the account row for live sessions.
+        "must_change_password": bool(session.get("must_change_password", False)),
     }
 
 
@@ -2941,6 +3369,480 @@ def auth_logout(response: Response) -> dict[str, Any]:
     """Clear the browser session cookie.  Stateless bearer tokens expire by TTL."""
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"status": "OK"}
+
+
+# ---------------------------------------------------------------------------
+# Per-person password sign-in (Phase P1)
+#
+# The password proves identity ONLY.  The session's role comes exclusively
+# from role_assignments (loaded at login, then overlaid per request by the
+# middleware like every other source): no assignment, no session — the same
+# refusal the OIDC callback makes.  Passwords are PBKDF2-HMAC-SHA256 hashes
+# (auth_gibbon.hash_password) in password_accounts; a password, hash, or
+# token never reaches a response body, log line or audit row.
+# ---------------------------------------------------------------------------
+
+_PASSWORD_MIN_LENGTH = 10
+_PASSWORD_MAX_FAILED_ATTEMPTS = 5
+_PASSWORD_LOCK_MINUTES = 15
+_PASSWORD_LOGIN_ACTION = "POST /api/v1/auth/password"
+_PASSWORD_CHANGE_ACTION = "POST /api/v1/auth/password/change"
+_PASSWORD_SET_ACTION = "POST /api/v1/auth/password/set"
+_PASSWORD_SET_ROLES = frozenset({"principal", "headmaster", "admin"})
+
+
+def _password_refusal(status_code: int, code: str, detail: str,
+                      try_next: tuple[str, ...] = ()) -> HTTPException:
+    """A typed password refusal that still reads as plain English (Rule 10)."""
+    return HTTPException(
+        status_code=status_code,
+        detail={
+            "status": "REFUSED",
+            "code": code,
+            "detail": detail,
+            "try_next": list(try_next),
+        },
+    )
+
+
+def _password_generic_login_refusal() -> HTTPException:
+    """The ONE 401 body for unknown account, wrong school and wrong password.
+
+    Identical bytes on every credential failure so the response cannot be
+    used to enumerate which person_ids or schools have accounts.
+    """
+    return _password_refusal(
+        401, "PASSWORD_LOGIN_FAILED",
+        "The person identifier or password was not recognised, so sign-in "
+        "did not continue. Nothing was changed. Check both and try again, "
+        "or ask your administrator to reset your password.",
+        ("Check your person identifier and password and try again",
+         "Ask your administrator to reset your password"),
+    )
+
+
+def _password_audit(action: str, outcome: str, *, actor: str, school_id: str,
+                    detail: Optional[dict[str, Any]] = None) -> None:
+    """Audit one password step.  Person + outcome only — never a password."""
+    payload: dict[str, Any] = {"person_id": str(actor or "anonymous")[:128]}
+    payload.update(detail or {})
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=action,
+        outcome=outcome,
+        actor=str(actor or "anonymous")[:128],
+        school_id=str(school_id or audit_log.UNAUTHENTICATED)[:64],
+        detail=payload,
+    )
+
+
+_DUMMY_PASSWORD_HASH: Optional[str] = None
+
+
+def _dummy_password_hash() -> str:
+    """One throwaway hash so unknown accounts pay a verify like known ones."""
+    global _DUMMY_PASSWORD_HASH
+    if _DUMMY_PASSWORD_HASH is None:
+        _DUMMY_PASSWORD_HASH = auth_gibbon.hash_password(
+            "timing-equalisation-dummy-password")
+    return _DUMMY_PASSWORD_HASH
+
+
+def _load_password_account(school_id: str, person_id: str
+                           ) -> Optional[dict[str, Any]]:
+    """Return the password account for one (school, person), or ``None``.
+
+    Raises on a database failure so callers can fail closed with a 503
+    instead of mistaking an outage for "no such account".  The tenant GUC
+    is stamped from the school being looked up (pre-auth login has no
+    session tenant yet), so strict RLS still scopes the read.
+    """
+    school = str(school_id or "").strip()[:64]
+    person = str(person_id or "").strip()[:128]
+    if not school or not person:
+        return None
+    with get_pg_cursor() as (cur, _conn):
+        db_config.apply_tenant_guc(cur, school)
+        cur.execute(
+            "SELECT password_hash, must_change, failed_attempts, locked_until "
+            "FROM password_accounts WHERE school_id = %s AND person_id = %s",
+            (school, person),
+        )
+        row = cur.fetchone()
+    if not row:
+        return None
+    return {
+        "password_hash": str(row[0] or ""),
+        "must_change": bool(row[1]),
+        "failed_attempts": int(row[2] or 0),
+        "locked_until": row[3],
+    }
+
+
+def _password_unavailable(action: str, *, actor: str, school_id: str,
+                          outcome: str = "password_login_unavailable"
+                          ) -> HTTPException:
+    _password_audit(action, outcome, actor=actor, school_id=school_id)
+    return _password_refusal(
+        503, "PASSWORD_UNAVAILABLE",
+        "Sign-in is unavailable because the school database could not be "
+        "reached, so nothing was checked and no session was created. Try "
+        "again in a moment; if it keeps failing, ask your IT administrator "
+        "to check the database.",
+        ("Try again in a moment",
+         "Ask the IT administrator to check the database status"),
+    )
+
+
+class PasswordLoginRequest(BaseModel):
+    school_id: Optional[str] = Field(
+        None, max_length=64,
+        description="School selector only; defaults to 'default'")
+    person_id: str = Field("", max_length=128,
+                           description="Person identifier from the roster")
+    password: str = Field("", max_length=1024,
+                          description="The person's own password")
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field("", max_length=1024)
+    new_password: str = Field("", max_length=1024)
+
+
+class PasswordSetRequest(BaseModel):
+    person_id: str = Field("", max_length=128,
+                           description="Person whose temporary password is set")
+    temporary_password: str = Field("", max_length=1024)
+
+
+def _register_password_failure(school: str, person: str) -> None:
+    """Count one failed attempt; the fifth locks sign-in for 15 minutes."""
+    with get_pg_cursor() as (cur, _conn):
+        db_config.apply_tenant_guc(cur, school)
+        cur.execute(
+            "UPDATE password_accounts SET "
+            "failed_attempts = CASE WHEN failed_attempts + 1 >= %s "
+            "    THEN 0 ELSE failed_attempts + 1 END, "
+            "locked_until = CASE WHEN failed_attempts + 1 >= %s "
+            "    THEN NOW() + INTERVAL '15 minutes' ELSE locked_until END, "
+            "updated_at = NOW() "
+            "WHERE school_id = %s AND person_id = %s",
+            (_PASSWORD_MAX_FAILED_ATTEMPTS, _PASSWORD_MAX_FAILED_ATTEMPTS,
+             school, person),
+        )
+
+
+def _reset_password_counters(school: str, person: str) -> None:
+    with get_pg_cursor() as (cur, _conn):
+        db_config.apply_tenant_guc(cur, school)
+        cur.execute(
+            "UPDATE password_accounts SET failed_attempts = 0, "
+            "locked_until = NULL, updated_at = NOW() "
+            "WHERE school_id = %s AND person_id = %s",
+            (school, person),
+        )
+
+
+@app.post("/api/v1/auth/password")
+def auth_password_login(body: PasswordLoginRequest, response: Response,
+                        request: Request) -> dict[str, Any]:
+    """Exchange a per-person password for a session sourced ``password``.
+
+    ``school_id`` in the body is a selector only (default ``"default"``);
+    the account row it selects must exist under that school.  Unknown
+    account, wrong school and wrong password all return the identical
+    generic 401 (with a dummy verify for unknown accounts to blunt
+    timing).  Five failures lock the account for 15 minutes (423, even
+    with the correct password).  A correct password with no
+    role_assignments row is refused 403 and issues no session.
+    """
+    school = str(body.school_id or "default").strip()[:64] or "default"
+    person = str(body.person_id or "").strip()[:128]
+    password = str(body.password or "")
+    _tenant_token = tenant_context.set_tenant(school)
+    try:
+        if not _PASSWORD_SCHEMA_ENSURED:
+            _ensure_password_schema()
+        if not person or not password:
+            auth_gibbon.verify_password(password, _dummy_password_hash())
+            _password_audit(_PASSWORD_LOGIN_ACTION, "password_login_failed",
+                            actor=person or "anonymous", school_id=school)
+            raise _password_generic_login_refusal()
+        try:
+            account = _load_password_account(school, person)
+        except Exception as exc:
+            raise _password_unavailable(
+                _PASSWORD_LOGIN_ACTION, actor=person, school_id=school,
+            ) from exc
+        if account is None:
+            auth_gibbon.verify_password(password, _dummy_password_hash())
+            _password_audit(_PASSWORD_LOGIN_ACTION, "password_login_failed",
+                            actor=person, school_id=school)
+            raise _password_generic_login_refusal()
+        locked_until = account["locked_until"]
+        if locked_until is not None:
+            if getattr(locked_until, "tzinfo", None) is None:
+                locked_until = locked_until.replace(tzinfo=timezone.utc)
+            if locked_until > datetime.now(timezone.utc):
+                _password_audit(_PASSWORD_LOGIN_ACTION, "password_login_locked",
+                                actor=person, school_id=school)
+                raise _password_refusal(
+                    423, "PASSWORD_LOCKED",
+                    "This sign-in is temporarily locked after too many "
+                    "failed password attempts, so sign-in did not continue "
+                    "even though the password may be right. Wait about 15 "
+                    "minutes and try again, or ask your administrator to "
+                    "reset your password.",
+                    ("Wait about 15 minutes and try again",
+                     "Ask your administrator to reset your password"),
+                )
+        if not auth_gibbon.verify_password(password, account["password_hash"]):
+            try:
+                _register_password_failure(school, person)
+            except Exception as exc:
+                raise _password_unavailable(
+                    _PASSWORD_LOGIN_ACTION, actor=person, school_id=school,
+                ) from exc
+            _password_audit(_PASSWORD_LOGIN_ACTION, "password_login_failed",
+                            actor=person, school_id=school)
+            raise _password_generic_login_refusal()
+        try:
+            _reset_password_counters(school, person)
+        except Exception as exc:
+            raise _password_unavailable(
+                _PASSWORD_LOGIN_ACTION, actor=person, school_id=school,
+            ) from exc
+        # The password proved identity; the role comes only from the
+        # assignment.  Same fail-closed refusal as OIDC: no assignment,
+        # no session.
+        assignment = _load_role_assignment(person, school)
+        if assignment is None:
+            _password_audit(_PASSWORD_LOGIN_ACTION, "password_login_unassigned",
+                            actor=person, school_id=school)
+            raise _password_refusal(
+                403, "PASSWORD_ROLE_UNASSIGNED",
+                "Sign-in worked, but no role has been assigned to this "
+                "person at this school, so no session was created. Ask "
+                "your principal or IT administrator to assign a role, "
+                "then sign in again.",
+                ("Ask a principal or IT administrator to assign a role",
+                 "Sign in again once the role is assigned"),
+            )
+        claims: dict[str, Any] = {
+            "person_id": person,
+            "role": assignment["role"],
+            "role_source": "password",
+            "school_id": school,
+            "perm_version": assignment["perm_version"],
+            "must_change_password": bool(account["must_change"]),
+        }
+        try:
+            return _session_payload(
+                claims, response, action=_PASSWORD_LOGIN_ACTION)
+        except Exception as exc:
+            raise _password_refusal(
+                503, "PASSWORD_SESSION_UNAVAILABLE",
+                "The password was accepted, but a session could not be "
+                "created because sign-in is not fully configured. Nothing "
+                "was changed. Ask your IT administrator to finish the "
+                "sign-in configuration, then try again.",
+                ("Ask the IT administrator to check sign-in configuration",
+                 "Try again once configuration is complete"),
+            ) from exc
+    finally:
+        tenant_context.reset_tenant(_tenant_token)
+
+
+@app.post("/api/v1/auth/password/change")
+def auth_password_change(body: PasswordChangeRequest,
+                         request: Request) -> dict[str, Any]:
+    """Change the caller's own password.  Requires their signed-in session.
+
+    The current password is re-verified against the account row; the new
+    password must be at least 10 characters.  A successful change clears
+    ``must_change`` (the live ``/me`` row read is what notices, not the
+    stale session claim).
+    """
+    school = str(getattr(request.state, "school_id", "default")
+                 or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128]
+    if getattr(request.state, "auth_kind", "") != "session" or not actor:
+        _password_audit(_PASSWORD_CHANGE_ACTION, "password_change_failed",
+                        actor=actor or "anonymous", school_id=school)
+        raise _password_refusal(
+            403, "PASSWORD_CHANGE_FORBIDDEN",
+            "You must be signed in with your own account before changing "
+            "your password, and nothing was changed. Sign in, then try "
+            "again.",
+            ("Sign in with your own account first",),
+        )
+    if not _PASSWORD_SCHEMA_ENSURED:
+        _ensure_password_schema()
+    try:
+        account = _load_password_account(school, actor)
+    except Exception as exc:
+        raise _password_unavailable(
+            _PASSWORD_CHANGE_ACTION, actor=actor, school_id=school,
+            outcome="password_change_unavailable",
+        ) from exc
+    if account is None:
+        _password_audit(_PASSWORD_CHANGE_ACTION, "password_change_failed",
+                        actor=actor, school_id=school)
+        raise _password_refusal(
+            403, "PASSWORD_NOT_SET",
+            "No password is set for this account, so there is no current "
+            "password to check and nothing was changed. Ask your "
+            "administrator to set a temporary password for you, then sign "
+            "in and change it.",
+            ("Ask your administrator to set a temporary password",
+             "Sign in with the temporary password, then change it here"),
+        )
+    if not auth_gibbon.verify_password(
+            str(body.current_password or ""), account["password_hash"]):
+        _password_audit(_PASSWORD_CHANGE_ACTION, "password_change_failed",
+                        actor=actor, school_id=school)
+        raise _password_refusal(
+            401, "PASSWORD_CURRENT_INCORRECT",
+            "Your current password was not recognised, so your password "
+            "was not changed. Type the password you signed in with and "
+            "try again, or ask your administrator to reset it.",
+            ("Type your current sign-in password and try again",
+             "Ask your administrator to reset your password"),
+        )
+    new_password = str(body.new_password or "")
+    if len(new_password) < _PASSWORD_MIN_LENGTH:
+        _password_audit(_PASSWORD_CHANGE_ACTION, "password_change_failed",
+                        actor=actor, school_id=school)
+        raise _password_refusal(
+            400, "PASSWORD_TOO_SHORT",
+            f"Your new password is shorter than {_PASSWORD_MIN_LENGTH} "
+            "characters, so nothing was changed. Choose a longer password "
+            "and try again.",
+            (f"Use at least {_PASSWORD_MIN_LENGTH} characters",),
+        )
+    try:
+        with get_pg_cursor() as (cur, _conn):
+            db_config.apply_tenant_guc(cur, school)
+            cur.execute(
+                "UPDATE password_accounts SET password_hash = %s, "
+                "must_change = FALSE, failed_attempts = 0, "
+                "locked_until = NULL, updated_at = NOW() "
+                "WHERE school_id = %s AND person_id = %s",
+                (auth_gibbon.hash_password(new_password), school, actor),
+            )
+    except Exception as exc:
+        raise _password_unavailable(
+            _PASSWORD_CHANGE_ACTION, actor=actor, school_id=school,
+            outcome="password_change_unavailable",
+        ) from exc
+    _password_audit(_PASSWORD_CHANGE_ACTION, "password_changed",
+                    actor=actor, school_id=school)
+    return {
+        "status": "OK",
+        "must_change_password": False,
+        "detail": "Your password was changed. Use the new password next "
+                  "time you sign in.",
+    }
+
+
+@app.post("/api/v1/auth/password/set")
+def auth_password_set(body: PasswordSetRequest,
+                      request: Request) -> dict[str, Any]:
+    """Set a temporary password for someone else at the caller's school.
+
+    The caller must hold the principal/headmaster/admin role or the
+    ``rbac:admin`` scope, in a signed-in session; tenant comes from that
+    session only.  Setting your own password here is refused — self-service
+    is ``/password/change``.  The account is created/updated with
+    ``must_change=TRUE`` and any lockout cleared.
+    """
+    school = str(getattr(request.state, "school_id", "default")
+                 or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128]
+    caller_role = str(getattr(request.state, "role", "") or "")
+    scopes = set(getattr(request.state, "scopes", []) or [])
+    target = str(body.person_id or "").strip()[:128]
+
+    def _set_denied(status: int, code: str, detail: str,
+                    try_next: tuple[str, ...]) -> HTTPException:
+        _password_audit(_PASSWORD_SET_ACTION, "password_set_denied",
+                        actor=actor or "anonymous", school_id=school,
+                        detail={"target_person_id": target})
+        return _password_refusal(status, code, detail, try_next)
+
+    if getattr(request.state, "auth_kind", "") != "session" or not actor:
+        raise _set_denied(
+            403, "PASSWORD_SET_FORBIDDEN",
+            "You must be signed in with your own account before setting "
+            "someone's password, and nothing was changed. Sign in, then "
+            "try again.",
+            ("Sign in with your own account first",),
+        )
+    if caller_role not in _PASSWORD_SET_ROLES and "rbac:admin" not in scopes:
+        raise _set_denied(
+            403, "PASSWORD_SET_FORBIDDEN",
+            "Only a principal, headmaster, admin or RBAC administrator "
+            "can set a person's temporary password, and nothing was "
+            "changed. Ask a principal to set it.",
+            ("Ask a principal or RBAC administrator to set the password",),
+        )
+    if not target:
+        raise _set_denied(
+            400, "PERSON_ID_REQUIRED",
+            "A person identifier is required, and nothing was changed. "
+            "Pass the person_id shown in the school roster and try again.",
+            ("Open the roster to copy the person_id",),
+        )
+    if target == actor:
+        raise _set_denied(
+            403, "PASSWORD_SET_SELF_FORBIDDEN",
+            "You cannot set your own password here, and nothing was "
+            "changed. Use the change-password action in your own signed-in "
+            "session instead.",
+            ("Use the change-password action for your own password",),
+        )
+    temporary = str(body.temporary_password or "")
+    if len(temporary) < _PASSWORD_MIN_LENGTH:
+        raise _set_denied(
+            400, "PASSWORD_TOO_SHORT",
+            f"The temporary password is shorter than {_PASSWORD_MIN_LENGTH} "
+            "characters, so nothing was changed. Choose a longer temporary "
+            "password and try again.",
+            (f"Use at least {_PASSWORD_MIN_LENGTH} characters",),
+        )
+    if not _PASSWORD_SCHEMA_ENSURED:
+        _ensure_password_schema()
+    try:
+        with get_pg_cursor() as (cur, _conn):
+            db_config.apply_tenant_guc(cur, school)
+            cur.execute(
+                "INSERT INTO password_accounts "
+                "(school_id, person_id, password_hash, must_change, "
+                " failed_attempts, locked_until, updated_at) "
+                "VALUES (%s, %s, %s, TRUE, 0, NULL, NOW()) "
+                "ON CONFLICT (school_id, person_id) DO UPDATE SET "
+                "password_hash = EXCLUDED.password_hash, "
+                "must_change = TRUE, failed_attempts = 0, "
+                "locked_until = NULL, updated_at = NOW()",
+                (school, target, auth_gibbon.hash_password(temporary)),
+            )
+    except Exception as exc:
+        raise _password_unavailable(
+            _PASSWORD_SET_ACTION, actor=actor, school_id=school,
+            outcome="password_set_unavailable",
+        ) from exc
+    _password_audit(_PASSWORD_SET_ACTION, "password_set",
+                    actor=actor, school_id=school,
+                    detail={"target_person_id": target,
+                            "must_change_password": True})
+    return {
+        "status": "OK",
+        "person_id": target,
+        "school_id": school,
+        "must_change_password": True,
+        "detail": f"A temporary password was set for {target}. They must "
+                  "change it at their next sign-in.",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -3299,6 +4201,22 @@ def whoami(request: Request) -> dict[str, Any]:
         token = getattr(request.state, "session_token", "")
         if token:
             csrf = security.csrf_token(HOST_ADAPTER.signing_secret(), token)
+    # Password sign-in: must_change is read live from the account row (the
+    # signed claim goes stale the moment the person changes password), and
+    # only for password-sourced sessions.  Service keys and legacy
+    # host/OIDC sessions are always False.  A lookup failure falls back to
+    # the signed claim rather than hiding a required change.
+    must_change_password = False
+    if kind != "api_key" and str(role_source or "") == "password":
+        session_person = str((session or {}).get("person_id") or "")
+        session_school = str((session or {}).get("school_id") or "default")
+        try:
+            account = _load_password_account(session_school, session_person)
+            must_change_password = bool(
+                account["must_change"]) if account else False
+        except Exception:
+            must_change_password = bool(
+                (session or {}).get("must_change_password", False))
     # Middleware already applied the assignment overlay once this request; /me
     # reads that state rather than issuing a second lookup, so the response and
     # every route gate agree on the effective role and version.
@@ -3325,6 +4243,7 @@ def whoami(request: Request) -> dict[str, Any]:
         ),
         "expires_at": expires_at,
         "csrf_token": csrf,
+        "must_change_password": must_change_password,
     }
 
 
@@ -3404,6 +4323,72 @@ class RoleAssignmentRequest(BaseModel):
                            description="Person identifier from the host/SIS")
     role: str = Field("", max_length=64,
                       description="Canonical role name (teacher, nurse, ...)")
+
+
+class TeacherClassAssignmentRequest(BaseModel):
+    """Teacher Sector Step 0 (§3.1) assignment body.
+
+    Deliberately carries no ``school_id``: the tenant is always the
+    authenticated caller's own school, so a cross-school assignment is
+    impossible by construction.
+    """
+
+    person_id: str = Field("", max_length=128,
+                           description="Teacher person identifier from the roster")
+    class_ref: str = Field("", max_length=128,
+                           description="Grade token(s) naming the class, e.g. '3' or 'Grade 3'")
+    scope_kind: str = Field("class", max_length=32,
+                            description="class | department")
+
+
+class RegisterEntryRequest(BaseModel):
+    """One child's morning-register mark (Teacher Sector Step 1 §4)."""
+
+    student_id: int = Field(
+        ..., description="Student identifier from the class roster")
+    status: str = Field(
+        "", max_length=16,
+        description="present | absent | late | excused")
+    note: Optional[str] = Field(
+        None, max_length=255,
+        description="Optional register note; empty keeps any existing note")
+
+
+class RegisterRequest(BaseModel):
+    """Morning-register submission body.
+
+    Deliberately carries no ``school_id``: the tenant is always the
+    authenticated caller's own school, so a cross-school mark is
+    impossible by construction.
+    """
+
+    date: Optional[str] = Field(
+        None, max_length=32,
+        description="Register date YYYY-MM-DD; defaults to today (GST)")
+    entries: list[RegisterEntryRequest] = Field(
+        default_factory=list,
+        description="One entry per child being marked")
+
+
+class DailyClassUpdateStageRequest(BaseModel):
+    """Daily class update staging body (Teacher Sector Step 3, §6).
+
+    Deliberately carries no ``school_id``: the tenant is always the
+    authenticated caller's own school. ``consent_policy_slug`` is the
+    WhatsApp consent namespace the send is staged under (resolved
+    server-side from the tenant default when omitted, like attendance
+    staging); it is ignored for email.
+    """
+
+    grade_level: str = Field(
+        ..., min_length=1, max_length=32,
+        description="Grade token naming the class, e.g. '3' or 'Grade 3'")
+    bullets: list[str] = Field(
+        default_factory=list,
+        description="Teacher-selected update bullets (1-10, <=280 chars each)")
+    channel: str = Field(
+        "email", max_length=32, description="email | whatsapp")
+    consent_policy_slug: Optional[str] = Field(default=None, max_length=128)
 
 
 class SandboxToggleRequest(BaseModel):
@@ -3817,6 +4802,98 @@ def _record_domain(record: Optional[dict[str, Any]]) -> Optional[str]:
     return rbac_domains.domain_for_record(record) if record else None
 
 
+def _grading_caller_scope(request: Request) -> grading_engine.CallerScope:
+    """Authenticated grading caller scope from the verified session only."""
+    role = _effective_role(request)
+    session = getattr(request.state, "session", None) or {}
+    dept_marker = bool(
+        role in auth_gibbon.DEPT_SCOPED_ROLES
+        or (isinstance(session, dict) and session.get("dept_scope")))
+    return grading_engine.CallerScope(
+        person_id=str(getattr(request.state, "person_id", "") or ""),
+        role=role,
+        dept_scope=dept_marker,
+    )
+
+
+def _audit_approval_expired(record: dict[str, Any], actor: str,
+                            school_id: str) -> None:
+    expires_at = record.get("expires_at")
+    audit_log.record(
+        audit_log.EVENT_APPROVAL,
+        action="approval.expired",
+        outcome="EXPIRED",
+        actor=actor or str(record.get("created_by") or school_id),
+        school_id=school_id,
+        detail={
+            "action_id": record.get("action_id"),
+            "action": record.get("action"),
+            "created_by": record.get("created_by"),
+            "expires_at": (expires_at.isoformat()
+                           if isinstance(expires_at, datetime)
+                           else expires_at),
+        },
+    )
+    grading_engine.on_approval_resolved(
+        str(record.get("action_id") or ""), "EXPIRED", None)
+
+
+def _expire_overdue_approvals(school_id: str, actor: str) -> None:
+    """Step 0 §3.4 lazy expiry for a tenant's pending queue."""
+    for record in approval_store.expire_overdue(school_id=school_id):
+        _audit_approval_expired(record, actor, school_id)
+
+
+def _expire_record_if_overdue(record: dict[str, Any], actor: str,
+                              school_id: str) -> bool:
+    """Expire one record if overdue; True when this call expired it."""
+    if str(record.get("status") or "") != "PENDING_HUMAN_APPROVAL":
+        return False
+    expired = approval_store.expire_if_overdue(
+        str(record.get("action_id") or ""))
+    if expired is None:
+        return False
+    _audit_approval_expired(expired, actor, school_id)
+    return True
+
+
+def _expiry_fields(record: dict[str, Any]) -> dict[str, Any]:
+    """Queue-badge fields for a pending row (Step 0 §3.4 day-3 reminder)."""
+    expires_at = record.get("expires_at")
+    if not isinstance(expires_at, datetime):
+        return {"days_until_expiry": None, "expiring_soon": False}
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    remaining = expires_at - datetime.now(timezone.utc)
+    days_left = max(0, -(-int(remaining.total_seconds()) // 86400))
+    return {"days_until_expiry": days_left, "expiring_soon": days_left <= 3}
+
+
+def _publish_queue_item_visible(record: dict[str, Any], request: Request,
+                                school_id: str) -> bool:
+    """Pending-queue class filter for grading publish rows (Step 0 §3.5).
+
+    A class-scoped caller does not list publish proposals for classes
+    outside their assignment.  A school with no assignments at all keeps
+    the legacy queue (the execute re-check applies the same rollout
+    guard), so pre-Step-0 schools are not silently emptied.
+    """
+    if str(record.get("action") or "") != grading_engine.PUBLISH_ACTION:
+        return True
+    scope = _grading_caller_scope(request)
+    allowed = grading_engine.resolve_allowed_grades(school_id, scope)
+    if allowed is None:
+        return True
+    if not allowed and not grading_engine.person_has_teacher_assignments(
+            school_id, scope.person_id) \
+            and not grading_engine.school_has_teacher_assignments(school_id):
+        return True
+    payload = record.get("payload") or {}
+    grade = grading_engine.submission_grade_level(
+        school_id, int(payload.get("grading_submission_id") or 0))
+    return grade is not None and grade in allowed
+
+
 @app.get("/api/v1/approvals/pending")
 def list_pending_approvals(request: Request,
                            action: Optional[str] = None,
@@ -3829,6 +4906,11 @@ def list_pending_approvals(request: Request,
     guardrail.assert_no_write("list_pending_approvals")
     caller_school = _reject_cross_school(request, school_id,
                                          "GET /api/v1/approvals/pending")
+    # Step 0 §3.4: overdue grading publish proposals leave the queue here
+    # (audited approval.expired) instead of waiting forever.
+    _expire_overdue_approvals(
+        caller_school,
+        str(getattr(request.state, "person_id", "") or "") or caller_school)
     items = approval_store.list_pending(school_id=caller_school)
     if include_deferred:
         # G1: an approved row waiting for 07:00 GST is visible beside the
@@ -3837,6 +4919,12 @@ def list_pending_approvals(request: Request,
     # A2: a queue is the domains the caller can approve.  An unresolved legacy
     # domain is hidden from non-principals (fail closed); principal sees all.
     items = _filter_approval_records(items, request)
+    # Step 0 §3.5: within the grading domain, a class-scoped caller also
+    # does not list publish proposals outside their assigned classes.
+    items = [
+        item for item in items
+        if _publish_queue_item_visible(item, request, caller_school)
+    ]
     if action:
         items = [item for item in items if item.get("action") == action]
     if outreach_kind:
@@ -3858,6 +4946,8 @@ def list_pending_approvals(request: Request,
         page = items[start:]
     else:
         page = items[start:start + max(1, min(int(limit), 2000))]
+    # Step 0 §3.4: expiry badge fields (day-3 reminder) on the page rows.
+    page = [{**item, **_expiry_fields(item)} for item in page]
     return {
         "status": "OK",
         "count": total,
@@ -3998,10 +5088,20 @@ def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
     payload = record.get("payload") or {}
     action_school = (record.get("school_id") or _caller_school(request)
                      or "default")
+    # Step 0 §3.4: an overdue publish proposal is EXPIRED on read (audited)
+    # rather than looking live in the detail view.
+    if _expire_record_if_overdue(
+            record,
+            str(getattr(request.state, "person_id", "") or "") or action_school,
+            action_school):
+        record = approval_store.get(action_id) or record
+        payload = record.get("payload") or {}
     # GRADING-1: a hard, non-forgeable re-check at approval time. The
     # submission must still exist, belong to the approval's school and be
     # PENDING_APPROVAL (or already published for replay).
-    if record["action"] == grading_engine.PUBLISH_ACTION:
+    if record["action"] == grading_engine.PUBLISH_ACTION \
+            and str(record.get("status") or "") in {
+                "PENDING_HUMAN_APPROVAL", "EXECUTED"}:
         publish_submission = grading_engine.get_submission(
             action_school,
             int(payload.get("grading_submission_id") or 0),
@@ -4031,6 +5131,7 @@ def approval_detail(action_id: str, request: Request) -> dict[str, Any]:
         }
     return {
         **record,
+        **_expiry_fields(record),
         "basis": _approval_basis(record),
         "readiness": readiness,
         "write_target": readiness.get("write_target"),
@@ -4433,6 +5534,155 @@ def _dispatch_campaign(record: dict[str, Any],
     }
 
 
+def _whatsapp_recipient_consented(school_id: str,
+                                  recipient: dict[str, Any]) -> bool:
+    """Consent re-check for one staged recipient's students.
+
+    Consent rows are keyed by school + policy slug (with an optional
+    per-student slug variant); any granted sibling record covers the
+    shared guardian contact this recipient addresses.
+    """
+    student_ids = [sid for sid in (recipient.get("student_ids") or [])
+                   if sid is not None]
+    if not student_ids:
+        return bool(alan_whatsapp.consent_state(
+            school_id, None).get("granted"))
+    return any(
+        bool(alan_whatsapp.consent_state(school_id, sid).get("granted"))
+        for sid in student_ids
+    )
+
+
+def _dispatch_daily_class_update(record: dict[str, Any],
+                                 action_id: str) -> dict[str, Any]:
+    """Send one approved daily class update, one outbox row per guardian.
+
+    Teacher Sector Step 3 (§6), dispatched only after human approval:
+    mirrors the campaign per-recipient pattern (own idempotency key per
+    recipient, no BCC, counts-only result). Email reuses the single
+    approved mail path; WhatsApp reuses the single-recipient Cloud API
+    transport in :mod:`messaging` — plain text, because no template is
+    staged for a daily update (the template registry has no
+    daily-update stage and its variables never carry free text; bullets
+    were name-scanned at staging). WhatsApp consent is re-checked per
+    recipient here so the curfew-release path, which bypasses
+    ``execute_approval``, can never send to an unconsented guardian.
+    """
+    payload = {**(record.get("payload") or {}),
+               "school_id": record.get("school_id")
+                             or (record.get("payload") or {}).get("school_id")
+                             or "default"}
+    recipients = list(payload.get("recipients") or [])
+    campaign_key = str(payload.get("campaign_key") or action_id)
+    channel = "whatsapp" if str(payload.get("channel") or "").strip().lower() \
+        == "whatsapp" else "email"
+    priority = str(payload.get("priority") or "ROUTINE")
+    target = ("whatsappCloud" if channel == "whatsapp"
+              else mail_transport.target(HOST_ADAPTER, "SEND_PARENT_NOTIFICATION"))
+    curfew = curfew_guard.evaluate_curfew_window(priority=priority)
+    if not curfew.get("allowed_now"):
+        return {
+            "executed": False,
+            "failed": True,
+            "deferred": True,
+            "simulated": False,
+            "target": target,
+            "sent": 0,
+            "failed_count": 0,
+            "idempotent_sends": 0,
+            "recipient_count": len(recipients),
+            "campaign_key": campaign_key,
+            "release_at_utc": curfew.get("release_at_utc"),
+            "error": "CURFEW_ACTIVE",
+        }
+    sent = failed = idempotent = uncertain_count = consent_skipped = 0
+    outbox_ids: list[int] = []
+    for recipient in recipients:
+        to = str(recipient.get("to") or "").strip()
+        if not to:
+            failed += 1
+            continue
+        identity = (",".join(str(item) for item in
+                              (recipient.get("student_ids") or [])) or to)
+        recipient_key = hashlib.sha256(
+            f"{campaign_key}:{channel}:{identity}".encode("utf-8")
+        ).hexdigest()[:16]
+        recipient_payload = {
+            "school_id": payload["school_id"],
+            "channel": channel,
+            "to": to,
+            "subject": payload.get("subject") or "",
+            "body": payload.get("body") or "",
+            "language": recipient.get("language") or "en",
+            "campaign_key": campaign_key,
+            "kind": "daily_class_update",
+            "grade_level": payload.get("grade_level"),
+            "student_ids": recipient.get("student_ids") or [],
+            "priority": priority,
+            "basis": {
+                "source": "daily class update",
+                "campaign_key": campaign_key,
+                "routing": recipient.get("routing") or channel,
+            },
+        }
+        if channel == "whatsapp":
+            recipient_payload["consent_policy_slug"] = \
+                payload.get("consent_policy_slug")
+        outbox_row = action_outbox_store.start(
+            action_id, target, recipient_payload,
+            idempotency_key=f"daily_class_update:{action_id}:{recipient_key}")
+        outbox_ids.append(int(outbox_row["id"]))
+        if outbox_row["status"] == "SUCCEEDED":
+            idempotent += 1
+            continue
+        if _blocked_outbox_result(outbox_row, target) is not None:
+            if is_outcome_uncertain(outbox_row):
+                uncertain_count += 1
+            failed += 1
+            continue
+        try:
+            if channel == "whatsapp":
+                if not _whatsapp_recipient_consented(
+                        str(payload["school_id"]), recipient):
+                    action_outbox_store.fail(
+                        outbox_row["id"],
+                        "WHATSAPP_CONSENT_MISSING: no active WhatsApp "
+                        "consent for this recipient")
+                    consent_skipped += 1
+                    failed += 1
+                    continue
+                result = messaging.deliver_whatsapp(
+                    recipient_payload,
+                    approval_id=f"{action_id}:{recipient_key}")
+            else:
+                result = mail_transport.deliver(
+                    recipient_payload,
+                    approval_id=f"{action_id}:{recipient_key}",
+                    host_adapter=HOST_ADAPTER)
+        except Exception as exc:
+            action_outbox_store.fail(
+                outbox_row["id"], f"{type(exc).__name__}: {exc}")
+            failed += 1
+            continue
+        action_outbox_store.succeed(outbox_row["id"], result)
+        sent += 1
+    return {
+        "executed": True,
+        "failed": failed > 0,
+        "simulated": False,
+        "target": target,
+        "sent": sent,
+        "failed_count": failed,
+        "idempotent_sends": idempotent,
+        "recipient_count": len(recipients),
+        "student_count": payload.get("student_count"),
+        "campaign_key": campaign_key,
+        "uncertain_count": uncertain_count,
+        "consent_skipped_count": consent_skipped,
+        "outbox_ids": outbox_ids,
+    }
+
+
 def _dispatch_teams_message(record: dict[str, Any],
                            action_id: str) -> dict[str, Any]:
     """Send one approved Teams message, replay-safely.
@@ -4717,6 +5967,11 @@ def _dispatch_side_effect(record: dict[str, Any],
         return _dispatch_grading_local(record, action_id)
     if action == "SEND_FAMILY_DIGEST":
         return _dispatch_family_digest(record, action_id)
+    if (action == campaign_service.CAMPAIGN_ACTION
+            and str(payload.get("kind") or "") == "daily_class_update"):
+        # Step 3 daily class update: same campaign action/domain, its own
+        # multi-channel dispatch branch (campaign dispatch is email-only).
+        return _dispatch_daily_class_update(record, action_id)
     if action == campaign_service.CAMPAIGN_ACTION:
         return _dispatch_campaign(record, action_id)
     if action == alan_teams.TEAMS_ACTION:
@@ -4914,6 +6169,97 @@ def _execution_conflict(action_id: str,
     )
 
 
+def _enforce_grading_publish_execute_guards(record: dict[str, Any],
+                                            request: Request, *,
+                                            actor: str, role: str,
+                                            school_id: str,
+                                            action_id: str) -> None:
+    """Step 0 §3.3 maker≠checker + §3.2 class re-check for publish execute.
+
+    Maker≠checker compares the authenticated ``person_id`` (``actor``)
+    against the recorded ``created_by`` — never the caller-supplied
+    ``reviewer`` string — and applies to a teacher or dept_head staging
+    their own publish alike; a principal executing someone else's publish
+    is unaffected.  The class re-check re-runs the §3.2 scope at execute
+    time (list filtering alone is never trusted): a class-scoped executor
+    whose assigned grades do not include the submission's student grade
+    is refused.  Untouched schools with no assignment rows at all keep
+    the legacy execute path (see ``_publish_queue_item_visible``).
+    """
+    creator = str(record.get("created_by") or "").strip()
+    if creator and creator == actor:
+        audit_log.record(
+            audit_log.EVENT_APPROVAL,
+            action=record["action"],
+            outcome="MAKER_CHECKER_REFUSED",
+            actor=actor,
+            school_id=school_id,
+            detail={"action_id": action_id, "decision": "approve",
+                    "refusal_code": "MAKER_CHECKER_REFUSED",
+                    "created_by": creator,
+                    "approved_by_role": role},
+        )
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "MAKER_CHECKER_REFUSED",
+                "message": (
+                    "You staged this grading publish, so you cannot also "
+                    "approve it — a second person has to check it first "
+                    "(maker ≠ checker). Nothing was published. Ask another "
+                    "approver, such as a dept head or a principal, to "
+                    "review and publish it."
+                ),
+                "try_next": [
+                    "Ask a dept head or principal to approve the publish",
+                    "Withdraw it and re-stage it if the marks changed",
+                ],
+            },
+        )
+    scope = _grading_caller_scope(request)
+    allowed = grading_engine.resolve_allowed_grades(school_id, scope)
+    if allowed is None:
+        return
+    if not allowed \
+            and not grading_engine.person_has_teacher_assignments(
+                school_id, scope.person_id) \
+            and not grading_engine.school_has_teacher_assignments(school_id):
+        return
+    payload = record.get("payload") or {}
+    submission_id = int(payload.get("grading_submission_id") or 0)
+    grade = grading_engine.submission_grade_level(school_id, submission_id)
+    if grade is None or grade not in allowed:
+        audit_log.record(
+            audit_log.EVENT_APPROVAL,
+            action=record["action"],
+            outcome="CLASS_SCOPE_DENIED",
+            actor=actor,
+            school_id=school_id,
+            detail={"action_id": action_id, "decision": "approve",
+                    "refusal_code": "CLASS_SCOPE_DENIED",
+                    "grading_submission_id": submission_id,
+                    "student_grade_level": grade,
+                    "approved_by_role": role},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "CLASS_SCOPE_DENIED",
+                "message": (
+                    "This grading publish is for a class that is not "
+                    "assigned to you, so it cannot be executed from your "
+                    "session. Nothing was published. Ask a principal or "
+                    "the front office to assign you that class, or ask an "
+                    "approver for that class to publish it."
+                ),
+                "try_next": [
+                    "Ask an approver for that class to publish it",
+                    "Ask a principal or the front office about your class assignment",
+                ],
+            },
+        )
+
+
 def _idempotent_executed_response(action_id: str,
                                   record: dict[str, Any]
                                   ) -> ApprovalExecuteResponse:
@@ -4963,6 +6309,28 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         endpoint=f"POST /api/v1/approvals/{action_id}/execute",
         actor=actor, school_id=action_school,
     )
+
+    # Step 0 §3.4: an overdue grading publish proposal expires here
+    # (audited approval.expired) and never executes — force included.
+    # Re-sending means staging a fresh publish for the submission.
+    if _expire_record_if_overdue(record, actor, action_school):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "APPROVAL_EXPIRED",
+                "message": (
+                    "This proposal has expired, so it cannot be executed. "
+                    "Nothing was published. Re-send it for moderation: "
+                    "stage a fresh grading publish for the submission and "
+                    "a second person can approve that one."
+                ),
+                "try_next": [
+                    "Stage a fresh publish for the submission",
+                    "Ask a dept head or principal to check the new proposal",
+                ],
+                "action_id": action_id,
+            },
+        )
 
     # G3: a fresh EXECUTING row is owned by an in-flight approve — typed 409,
     # never a second dispatch and never a reject underneath it.  A stale
@@ -5093,6 +6461,14 @@ def execute_approval(action_id: str, body: ApprovalDecision,
         )
 
     payload = record.get("payload") or {}
+    # Step 0 §3.3/§3.2: maker≠checker + class re-check at publish execute.
+    # This is the approve path only (the reject branch returned above);
+    # batch execute reaches the same guards because every item runs this
+    # single-action path.
+    if record["action"] == grading_engine.PUBLISH_ACTION:
+        _enforce_grading_publish_execute_guards(
+            record, request, actor=actor, role=role,
+            school_id=action_school, action_id=action_id)
     # Clinic medication safety is a hard gate: force cannot bypass it, and
     # consent is re-checked at approval time (it may have expired since
     # staging). This runs before the generic readiness block.
@@ -5221,6 +6597,59 @@ def execute_approval(action_id: str, body: ApprovalDecision,
                         "consent_policy_slug": consent_slug,
                     },
                 )
+    # Step 3 (§6): a daily class update rides the campaign action, so the
+    # SEND_PARENT_NOTIFICATION consent gate above does not see it. Re-run
+    # the same gate here: a resolvable slug is required (stage refuses
+    # without one; this closes tampered/legacy rows) and every staged
+    # recipient's students must still hold active WhatsApp consent.
+    # `force` cannot bypass it, exactly like the gate above.
+    if (record["action"] == campaign_service.CAMPAIGN_ACTION
+            and str(payload.get("kind") or "") == "daily_class_update"
+            and _staged_notification_channel(payload) == "whatsapp"):
+        def _daily_consent_refusal(code: str, message: str) -> None:
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=record["action"],
+                outcome="BLOCKED",
+                actor=actor,
+                school_id=action_school,
+                detail={"action_id": action_id, "decision": "approve",
+                        "reviewer": body.reviewer,
+                        "api_school_id": caller_school,
+                        "refusal_code": code,
+                        "consent_policy_slug": consent_slug or None,
+                        "force": bool(body.force)},
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "WHATSAPP_CONSENT_REQUIRED",
+                    "refusal_code": code,
+                    "message": message,
+                    "consent_policy_slug": consent_slug or None,
+                },
+            )
+
+        if not consent_slug:
+            _daily_consent_refusal(
+                "CONSENT_POLICY_MISSING",
+                "This daily class update was staged for WhatsApp without "
+                "a consent policy, so the consent gate cannot run. "
+                "Nothing was sent. Re-stage it with a WhatsApp consent "
+                "policy slug and retry.",
+            )
+        unconsented = [
+            recipient for recipient in (payload.get("recipients") or [])
+            if not _whatsapp_recipient_consented(action_school, recipient)
+        ]
+        if unconsented:
+            _daily_consent_refusal(
+                "CONSENT_MISSING",
+                "No active WhatsApp consent record for one or more "
+                "families in this class update. Nothing was sent; "
+                "reconnect consent, or re-stage the update by email.",
+            )
+
     # Day 22 / G1: the curfew is an execution gate for every parent message that
     # declares a priority, not only the WhatsApp path.  A routine message is no
     # longer a 409: the human's approval is durable, the row moves to
@@ -8529,6 +9958,924 @@ def _raise_grading(exc: grading_engine.GradingError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.as_detail())
 
 
+_TEACHER_ASSIGN_ACTION = "POST /api/v1/grading/teacher-assignments"
+_TEACHER_ASSIGN_MANAGER_ROLES: frozenset[str] = frozenset({
+    "principal", "headmaster", "admin", "front_office",
+})
+
+
+def _teacher_assignment_row(row: tuple) -> dict[str, Any]:
+    return {
+        "school_id": str(row[0]),
+        "person_id": str(row[1]),
+        "class_ref": str(row[2]),
+        "scope_kind": str(row[3]),
+        "created_by": str(row[4] or ""),
+        "created_at": (row[5].isoformat() if hasattr(row[5], "isoformat")
+                       else str(row[5] or "")),
+        "updated_at": (row[6].isoformat() if hasattr(row[6], "isoformat")
+                       else str(row[6] or "")),
+    }
+
+
+@app.post("/api/v1/grading/teacher-assignments")
+def assign_teacher_class(body: TeacherClassAssignmentRequest,
+                         request: Request) -> dict[str, Any]:
+    """Upsert one teacher class assignment (Teacher Sector Step 0 §3.1).
+
+    Managed by a principal or the front office.  Tenant comes from the
+    authenticated session only — the body has no ``school_id``, so a
+    cross-school assignment is impossible by construction.  A teacher
+    creating an assignment is refused in plain English and audited.
+    """
+    school_id = str(getattr(request.state, "school_id", "default")
+                    or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128] \
+        or "unknown"
+    caller_role = str(getattr(request.state, "role", "") or "")
+
+    def _deny(status_code: int, code: str, detail: str,
+              try_next: tuple[str, ...], outcome: str,
+              extra: Optional[dict[str, Any]] = None) -> None:
+        audit_log.record(
+            audit_log.EVENT_AUTH,
+            action=_TEACHER_ASSIGN_ACTION,
+            outcome=outcome,
+            actor=actor,
+            school_id=school_id,
+            detail={"session_role": caller_role, **(extra or {})},
+        )
+        raise _rbac_refusal(status_code, code, detail, try_next)
+
+    _require_fresh_perm_version(
+        request, endpoint=_TEACHER_ASSIGN_ACTION,
+        school_id=school_id, actor=actor,
+    )
+    if caller_role not in _TEACHER_ASSIGN_MANAGER_ROLES:
+        _deny(
+            403, "TEACHER_ASSIGNMENT_FORBIDDEN",
+            "Only a principal or the front office can assign teachers to "
+            "classes. Nothing was changed. Ask a principal or the front "
+            "office to make this assignment.",
+            ("Ask a principal to assign the class",
+             "Ask the front office to assign the class"),
+            "teacher_class_assignment_denied",
+        )
+    person_id = str(body.person_id or "").strip()[:128]
+    if not person_id:
+        _deny(
+            400, "PERSON_ID_REQUIRED",
+            "A teacher identifier is required, and nothing was changed. "
+            "Pass the person_id shown in the school roster and try again.",
+            ("Open the roster to copy the person_id",
+             "Ask the school administrator for the teacher identifier"),
+            "teacher_class_assignment_invalid_person",
+        )
+    class_ref = str(body.class_ref or "").strip()[:128]
+    if not class_ref or not grading_engine.parse_teacher_class_ref(class_ref):
+        _deny(
+            400, "INVALID_CLASS_REF",
+            f"'{class_ref[:64]}' does not name a class this school can "
+            "assign. Nothing was changed. Enter the grade for the class "
+            "(for example '3' or 'Grade 3'; for a department, the grades "
+            "it covers such as '3,4') and try again.",
+            ("Use a grade token such as '3' or 'Grade 3'",
+             "Ask the front office which class reference to use"),
+            "teacher_class_assignment_invalid_ref",
+            {"requested_class_ref": class_ref[:64]},
+        )
+    scope_kind = str(body.scope_kind or "class").strip().lower()
+    if scope_kind not in {"class", "department"}:
+        _deny(
+            400, "INVALID_SCOPE_KIND",
+            f"'{scope_kind[:32]}' is not a scope this school can assign. "
+            "Nothing was changed. Use 'class' for one homeroom class or "
+            "'department' for a dept head's department.",
+            ("Use scope_kind 'class' or 'department'",),
+            "teacher_class_assignment_invalid_scope",
+            {"requested_scope_kind": scope_kind[:32]},
+        )
+    try:
+        _ensure_teacher_class_schema()
+        with get_pg_cursor() as (cur, _conn):
+            cur.execute(
+                "INSERT INTO teacher_class_assignments "
+                "(school_id, person_id, class_ref, scope_kind, created_by, "
+                " created_at, updated_at) "
+                "VALUES (%s, %s, %s, %s, %s, NOW(), NOW()) "
+                "ON CONFLICT (school_id, person_id, class_ref, scope_kind) "
+                "DO UPDATE SET created_by = EXCLUDED.created_by, "
+                "    updated_at = NOW() "
+                "RETURNING school_id, person_id, class_ref, scope_kind, "
+                "    created_by, created_at, updated_at",
+                (school_id, person_id, class_ref, scope_kind, actor),
+            )
+            fresh = cur.fetchone()
+        if not fresh:
+            raise RuntimeError("teacher class assignment upsert returned no row")
+    except Exception as exc:
+        audit_log.record(
+            audit_log.EVENT_AUTH,
+            action=_TEACHER_ASSIGN_ACTION,
+            outcome="teacher_class_assignment_failed",
+            actor=actor,
+            school_id=school_id,
+            detail={"person_id": person_id, "error": type(exc).__name__},
+        )
+        raise _rbac_refusal(
+            503, "TEACHER_ASSIGNMENT_UNAVAILABLE",
+            "The class assignment could not be saved because the school "
+            "database is unavailable. Nothing was changed. Try again once "
+            "the database is back.",
+            ("Try again in a moment",
+             "Check the school database status with the system administrator"),
+        ) from exc
+    assignment = _teacher_assignment_row(fresh)
+    audit_log.record(
+        audit_log.EVENT_AUTH,
+        action=_TEACHER_ASSIGN_ACTION,
+        outcome="teacher_class_assigned",
+        actor=actor,
+        school_id=school_id,
+        detail={"person_id": person_id, "class_ref": class_ref,
+                "scope_kind": scope_kind},
+    )
+    return {
+        "status": "OK",
+        "assignment": assignment,
+        "message": (
+            f"{person_id} is now assigned to class {class_ref} "
+            f"({scope_kind}) at this school."
+        ),
+    }
+
+
+@app.get("/api/v1/grading/teacher-assignments")
+def list_teacher_classes(request: Request,
+                         person_id: Optional[str] = None) -> dict[str, Any]:
+    """List class assignments for the caller's school (Step 0 §3.1).
+
+    Tenant from the session only.  Managers (principal/front-office) see
+    the school's assignments; a class-scoped teacher sees only their own.
+    """
+    school_id = str(getattr(request.state, "school_id", "default")
+                    or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128] \
+        or "unknown"
+    caller_role = str(getattr(request.state, "role", "") or "")
+    _ensure_teacher_class_schema()
+    columns = ("school_id, person_id, class_ref, scope_kind, created_by, "
+               "created_at, updated_at")
+    with get_pg_cursor() as (cur, _conn):
+        if caller_role in _TEACHER_ASSIGN_MANAGER_ROLES:
+            if person_id:
+                cur.execute(
+                    f"SELECT {columns} FROM teacher_class_assignments "
+                    "WHERE school_id = %s AND person_id = %s "
+                    "ORDER BY person_id, class_ref, scope_kind",
+                    (school_id, str(person_id)[:128]),
+                )
+            else:
+                cur.execute(
+                    f"SELECT {columns} FROM teacher_class_assignments "
+                    "WHERE school_id = %s "
+                    "ORDER BY person_id, class_ref, scope_kind",
+                    (school_id,),
+                )
+        elif caller_role in grading_engine.CLASS_SCOPED_ROLES:
+            cur.execute(
+                f"SELECT {columns} FROM teacher_class_assignments "
+                "WHERE school_id = %s AND person_id = %s "
+                "ORDER BY class_ref, scope_kind",
+                (school_id, actor),
+            )
+        else:
+            audit_log.record(
+                audit_log.EVENT_AUTH,
+                action="GET /api/v1/grading/teacher-assignments",
+                outcome="teacher_class_list_denied",
+                actor=actor,
+                school_id=school_id,
+                detail={"session_role": caller_role},
+            )
+            raise _rbac_refusal(
+                403, "TEACHER_ASSIGNMENT_FORBIDDEN",
+                "Class assignments are managed by a principal or the front "
+                "office. Nothing was shown. Ask a principal or the front "
+                "office if you need your class assignment.",
+                ("Ask a principal or the front office",),
+            )
+        rows = [_teacher_assignment_row(row) for row in cur.fetchall()]
+    return {"status": "OK", "school_id": school_id, "count": len(rows),
+            "assignments": rows}
+
+
+# ---------------------------------------------------------------------------
+# Teacher Sector Step 1 (§4) — morning register.
+#
+# One attendance_logs row per student+date is the system of record; a
+# teacher write upserts that row and stamps source='teacher_register'.
+# A mark that disagrees with a prior SIS/clinic row is recorded AND
+# returned as a discrepancy (flagged to the front office via the audit
+# detail), never silently overwritten.  The office lock is the
+# school-set time MSOE_REGISTER_LOCK_TIME (HH:MM GST, read per request;
+# default 23:59 GST — end of day).  Once locked, the whole submission
+# is refused with a typed plain-English refusal meaning the front
+# office makes the correction; nothing is partially saved.
+# ---------------------------------------------------------------------------
+
+_REGISTER_ACTION_GET = "GET /api/v1/grading/register"
+_REGISTER_ACTION_POST = "POST /api/v1/grading/register"
+_REGISTER_LOCK_ENV = "MSOE_REGISTER_LOCK_TIME"
+_REGISTER_STATUSES = frozenset({"present", "absent", "late", "excused"})
+_REGISTER_UNRESTRICTED_ROLES: frozenset[str] = frozenset({
+    "principal", "headmaster", "admin", "front_office",
+})
+
+
+class _RegisterLocked(Exception):
+    """The office lock passed between the pre-check and the write txn."""
+
+
+def _register_lock_clock() -> tuple[int, int]:
+    """Office-lock time of day (GST) from the school setting, else 23:59."""
+    raw = str(os.environ.get(_REGISTER_LOCK_ENV) or "").strip()
+    try:
+        hour_text, minute_text = raw.split(":")
+        hour, minute = int(hour_text), int(minute_text)
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            return hour, minute
+    except (TypeError, ValueError):
+        pass
+    return 23, 59
+
+
+def _register_lock_at(day: date) -> datetime:
+    hour, minute = _register_lock_clock()
+    return datetime(day.year, day.month, day.day, hour, minute,
+                    tzinfo=curfew_guard.GST)
+
+
+def _register_editable(day: date,
+                       now_gst: Optional[datetime] = None) -> bool:
+    """True while ``day``'s register is still open (today, before lock)."""
+    now = now_gst or datetime.now(curfew_guard.GST)
+    return day <= now.date() and now < _register_lock_at(day)
+
+
+def _register_audit(endpoint: str, outcome: str, school_id: str,
+                    actor: str, detail: Optional[dict[str, Any]] = None) -> None:
+    audit_log.record(
+        audit_log.EVENT_SIDE_EFFECT,
+        action=endpoint,
+        outcome=outcome,
+        actor=actor,
+        school_id=school_id,
+        detail=detail or {},
+    )
+
+
+def _parse_register_date(raw: Any, *, endpoint: str, school_id: str,
+                         actor: str) -> date:
+    text = str(raw or "").strip()
+    if not text:
+        return datetime.now(curfew_guard.GST).date()
+    parsed: Optional[date] = None
+    if len(text) == 10:
+        try:
+            parsed = date.fromisoformat(text)
+        except ValueError:
+            parsed = None
+    if parsed is None:
+        _register_audit(endpoint, "register_date_invalid", school_id, actor,
+                        {"requested_date": text[:32]})
+        raise _rbac_refusal(
+            400, "REGISTER_DATE_INVALID",
+            f"'{text[:32]}' is not a register date. Nothing was changed. "
+            "Use a date like 2026-12-12 (today, GST) and try again.",
+            ("Use today's date in YYYY-MM-DD form",),
+        )
+    return parsed
+
+
+def _register_scope(request: Request, school_id: str, actor: str,
+                    endpoint: str) -> Optional[set[int]]:
+    """Grades this caller may register, or None for the whole school.
+
+    Principal/front-office callers register any grade.  Teacher and
+    dept_head callers are scoped by their Step 0
+    ``teacher_class_assignments`` rows (fail-closed: no usable row
+    means the empty set).  Any other role is refused in plain English.
+    """
+    role = _effective_role(request)
+    if role in _REGISTER_UNRESTRICTED_ROLES:
+        return None
+    if role in grading_engine.CLASS_SCOPED_ROLES:
+        _ensure_teacher_class_schema()
+        allowed = grading_engine.resolve_allowed_grades(
+            school_id, _grading_caller_scope(request))
+        return set(allowed or set())
+    _register_audit(endpoint, "register_forbidden_role", school_id, actor,
+                    {"session_role": role})
+    raise _rbac_refusal(
+        403, "REGISTER_FORBIDDEN",
+        "Only a class teacher, a department head, the front office or a "
+        "principal can take the morning register. Nothing was shown or "
+        "saved. Ask your class teacher or the front office for today's "
+        "register.",
+        ("Ask the front office to take the register",
+         "Ask a principal if you need register access"),
+    )
+
+
+@app.get("/api/v1/grading/register")
+def get_morning_register(request: Request,
+                         date: Optional[str] = None) -> dict[str, Any]:
+    """Today's (or ``?date=``) class register for the caller (§4).
+
+    Tenant and class scope come from the authenticated session only.
+    Each student carries the day's existing attendance status/source
+    (both null when unmarked); existing SIS/clinic rows the teacher
+    has not yet confirmed surface as discrepancies with
+    ``teacher_status`` null.
+    """
+    school_id = str(getattr(request.state, "school_id", "default")
+                    or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128] \
+        or "unknown"
+    _ensure_attendance_register_schema()
+    allowed = _register_scope(request, school_id, actor, _REGISTER_ACTION_GET)
+    reg_date = _parse_register_date(date, endpoint=_REGISTER_ACTION_GET,
+                                    school_id=school_id, actor=actor)
+    now_gst = datetime.now(curfew_guard.GST)
+    lock_at = _register_lock_at(reg_date).isoformat()
+    students: list[dict[str, Any]] = []
+    discrepancies: list[dict[str, Any]] = []
+    marked = 0
+    grades_present: set[int] = set()
+    if allowed is None or allowed:
+        with get_pg_cursor() as (cur, _conn):
+            scope_sql = ""
+            params: list[Any] = [reg_date, school_id]
+            if allowed:
+                scope_sql = " AND s.grade_level = ANY(%s)"
+                params.append(sorted(allowed))
+            cur.execute(
+                "SELECT s.student_id, s.first_name, s.last_name, "
+                "       s.grade_level, a.status, a.source "
+                "FROM students s "
+                "LEFT JOIN attendance_logs a "
+                "  ON a.student_id = s.student_id "
+                " AND a.attendance_date = %s "
+                f"WHERE s.school_id = %s AND s.is_active{scope_sql} "
+                "ORDER BY s.grade_level, s.last_name, s.first_name, "
+                "         s.student_id",
+                params,
+            )
+            rows = cur.fetchall()
+        for row in rows:
+            status = str(row[4]) if row[4] is not None else None
+            source = str(row[5]) if row[5] is not None else None
+            grade_level = int(row[3])
+            grades_present.add(grade_level)
+            students.append({
+                "student_id": int(row[0]),
+                "name": f"{row[1]} {row[2]}".strip(),
+                "grade_level": grade_level,
+                "status": status,
+                "source": source,
+            })
+            if status is not None:
+                marked += 1
+                if source != "teacher_register":
+                    discrepancies.append({
+                        "student_id": int(row[0]),
+                        "teacher_status": None,
+                        "system_status": status,
+                    })
+    class_grades = grades_present if allowed is None else set(allowed or set())
+    return {
+        "status": "OK",
+        "date": reg_date.isoformat(),
+        "editable": _register_editable(reg_date, now_gst),
+        "lock_at": lock_at,
+        "classes": [str(grade) for grade in sorted(class_grades)],
+        "students": students,
+        "marked_count": marked,
+        "total_count": len(students),
+        "discrepancies": discrepancies,
+    }
+
+
+@app.post("/api/v1/grading/register")
+def post_morning_register(body: RegisterRequest,
+                          request: Request) -> dict[str, Any]:
+    """Submit the morning register: idempotent upsert, one row/day (§4).
+
+    Out-of-scope or invalid-status entries are skipped with a reason;
+    in-scope entries upsert the day's single row stamped
+    ``source='teacher_register'``.  A save contradicting a prior
+    SIS/clinic status is returned (and audited) as a discrepancy for
+    the front office.  Once the register locks, the whole submission
+    is refused — nothing is partially saved.
+    """
+    school_id = str(getattr(request.state, "school_id", "default")
+                    or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128] \
+        or "unknown"
+    _require_fresh_perm_version(
+        request, endpoint=_REGISTER_ACTION_POST,
+        school_id=school_id, actor=actor,
+    )
+    _ensure_attendance_register_schema()
+    allowed = _register_scope(request, school_id, actor, _REGISTER_ACTION_POST)
+    reg_date = _parse_register_date(body.date, endpoint=_REGISTER_ACTION_POST,
+                                    school_id=school_id, actor=actor)
+    today = datetime.now(curfew_guard.GST).date()
+    if reg_date > today:
+        _register_audit(_REGISTER_ACTION_POST, "register_date_in_future",
+                        school_id, actor, {"date": reg_date.isoformat()})
+        raise _rbac_refusal(
+            400, "REGISTER_DATE_IN_FUTURE",
+            f"The register date {reg_date.isoformat()} is in the future. "
+            "Nothing was saved. Take today's register, or pick today or "
+            "an earlier date.",
+            ("Use today's date", "Ask the front office if the date is wrong"),
+        )
+    lock_at = _register_lock_at(reg_date)
+    if not _register_editable(reg_date):
+        _register_audit(_REGISTER_ACTION_POST, "register_locked",
+                        school_id, actor,
+                        {"date": reg_date.isoformat(),
+                         "lock_at": lock_at.isoformat(),
+                         "saved_count": 0, "discrepancy_count": 0})
+        raise _rbac_refusal(
+            409, "REGISTER_LOCKED",
+            f"The register for {reg_date.isoformat()} locked at "
+            f"{lock_at.isoformat()}. Nothing was saved. Ask the front "
+            "office to make the correction — once locked, the register "
+            "is the school's legal record for the day.",
+            ("Ask the front office to correct the register",),
+        )
+
+    # One mark per child per submission: a repeated student_id keeps the
+    # last entry, so saved_count counts children, not lines.
+    entries_by_student: dict[int, RegisterEntryRequest] = {}
+    for entry in body.entries or []:
+        entries_by_student[int(entry.student_id)] = entry
+
+    saved = 0
+    skipped: list[dict[str, Any]] = []
+    discrepancies: list[dict[str, Any]] = []
+    try:
+        with get_pg_cursor() as (cur, _conn):
+            if not _register_editable(reg_date):
+                raise _RegisterLocked()
+            if allowed is None:
+                cur.execute(
+                    "SELECT student_id FROM students "
+                    "WHERE school_id = %s AND is_active", (school_id,))
+            elif allowed:
+                cur.execute(
+                    "SELECT student_id FROM students "
+                    "WHERE school_id = %s AND is_active "
+                    "AND grade_level = ANY(%s)",
+                    (school_id, sorted(allowed)))
+            else:
+                cur.execute(
+                    "SELECT student_id FROM students WHERE FALSE")
+            in_scope = {int(row[0]) for row in cur.fetchall()}
+            for student_id, entry in entries_by_student.items():
+                if student_id not in in_scope:
+                    skipped.append({"student_id": student_id,
+                                    "reason": "out_of_scope"})
+                    continue
+                status = str(entry.status or "").strip().lower()
+                if status not in _REGISTER_STATUSES:
+                    skipped.append({"student_id": student_id,
+                                    "reason": "invalid_status"})
+                    continue
+                note_text = str(entry.note or "").strip()[:255] or None
+                cur.execute(
+                    "SELECT status, source FROM attendance_logs "
+                    "WHERE student_id = %s AND attendance_date = %s "
+                    "FOR UPDATE", (student_id, reg_date))
+                prior = cur.fetchone()
+                cur.execute(
+                    "INSERT INTO attendance_logs "
+                    "(school_id, student_id, attendance_date, status, "
+                    " source, notes) "
+                    "VALUES (%s, %s, %s, %s, 'teacher_register', %s) "
+                    "ON CONFLICT (student_id, attendance_date) DO UPDATE SET "
+                    "status = EXCLUDED.status, "
+                    "source = 'teacher_register', "
+                    "school_id = EXCLUDED.school_id, "
+                    "notes = CASE WHEN EXCLUDED.notes IS NOT NULL "
+                    "THEN EXCLUDED.notes ELSE attendance_logs.notes END",
+                    (school_id, student_id, reg_date, status, note_text),
+                )
+                saved += 1
+                if prior is not None:
+                    prior_status = str(prior[0])
+                    prior_source = str(prior[1] or "sis")
+                    if (prior_source != "teacher_register"
+                            and prior_status != status):
+                        discrepancies.append({
+                            "student_id": student_id,
+                            "teacher_status": status,
+                            "system_status": prior_status,
+                        })
+    except _RegisterLocked:
+        _register_audit(_REGISTER_ACTION_POST, "register_locked",
+                        school_id, actor,
+                        {"date": reg_date.isoformat(),
+                         "lock_at": lock_at.isoformat(),
+                         "saved_count": 0, "discrepancy_count": 0})
+        raise _rbac_refusal(
+            409, "REGISTER_LOCKED",
+            f"The register for {reg_date.isoformat()} locked at "
+            f"{lock_at.isoformat()}. Nothing was saved. Ask the front "
+            "office to make the correction — once locked, the register "
+            "is the school's legal record for the day.",
+            ("Ask the front office to correct the register",),
+        ) from None
+    except Exception as exc:
+        _register_audit(_REGISTER_ACTION_POST, "teacher_register_failed",
+                        school_id, actor,
+                        {"date": reg_date.isoformat(),
+                         "error": type(exc).__name__})
+        raise _rbac_refusal(
+            503, "REGISTER_UNAVAILABLE",
+            "The register could not be saved because the school database "
+            "is unavailable. Nothing was changed. Try again once the "
+            "database is back.",
+            ("Try again in a moment",
+             "Check the school database status with the administrator"),
+        ) from exc
+    _register_audit(
+        _REGISTER_ACTION_POST, "teacher_register_saved", school_id, actor,
+        {
+            "date": reg_date.isoformat(),
+            "saved_count": saved,
+            "skipped_count": len(skipped),
+            "discrepancy_count": len(discrepancies),
+            "discrepancy_student_ids": [d["student_id"]
+                                        for d in discrepancies],
+        },
+    )
+    return {
+        "status": "OK",
+        "date": reg_date.isoformat(),
+        "saved_count": saved,
+        "skipped": skipped,
+        "discrepancies": discrepancies,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Teacher Sector Step 3 (§6) — daily class update.
+#
+# One message type: the teacher selects today's bullets, the school
+# approves, and the existing approved dispatch sends it on the official
+# channel only — never a personal channel, never a direct send. Staging
+# creates exactly one family-domain approval (SEND_CAMPAIGN action, so
+# the campaign preflight's multi-recipient checks apply) and sends
+# nothing. Execution reuses execute_approval's family:approve scope,
+# WhatsApp consent and curfew-defer gates, then
+# _dispatch_daily_class_update's per-recipient outbox rows.
+#
+# WhatsApp template choice: no provider_template is staged. The
+# template registry (alan/whatsapp_templates.py) has no daily-update
+# stage and its allowlisted variables deliberately never carry free
+# text, so bullets cannot ride a template variable without weakening
+# that invariant. The send therefore uses the existing plain-text
+# WhatsApp path (messaging.deliver_whatsapp with no template staged,
+# as SEND_FAMILY_DIGEST does). A future daily-update Meta template
+# would be a registry addition, not a staging workaround.
+#
+# Maker≠checker: spec §3.3 scopes it to grading publish, and §10 puts
+# generalising it beyond grading publish explicitly out of the pilot,
+# so it is not enforced here. ``created_by`` is still stamped at stage;
+# the staging teacher is blocked at execute by the family:approve
+# scope gate (teachers hold none), which is the §6 "human approves"
+# rule. Spec §6 limits are qualitative; the numeric pilot limits
+# (1-10 bullets, <=280 chars after trim) are the frozen contract.
+# ---------------------------------------------------------------------------
+
+_DAILY_UPDATE_ACTION = "POST /api/v1/grading/class-update/stage"
+_DAILY_UPDATE_KIND = "daily_class_update"
+_DAILY_UPDATE_MAX_BULLETS = 10
+_DAILY_UPDATE_MAX_BULLET_CHARS = 280
+_DAILY_UPDATE_UNRESTRICTED_ROLES: frozenset[str] = frozenset({
+    "principal", "headmaster", "admin", "front_office", "vice_principal",
+})
+_DAILY_UPDATE_SCOPED_ROLES: frozenset[str] = frozenset({
+    "teacher", "dept_head",
+})
+
+
+@app.post("/api/v1/grading/class-update/stage")
+def stage_daily_class_update(body: DailyClassUpdateStageRequest,
+                             request: Request) -> dict[str, Any]:
+    """Stage one daily class update for human approval. Nothing sends."""
+    school_id = str(getattr(request.state, "school_id", "default")
+                    or "default")[:64]
+    actor = str(getattr(request.state, "person_id", "") or "").strip()[:128] \
+        or "unknown"
+    role = _effective_role(request)
+
+    def _refuse(status_code: int, code: str, message: str,
+                try_next: tuple[str, ...],
+                extra: Optional[dict[str, Any]] = None) -> None:
+        audit_log.record(
+            audit_log.EVENT_APPROVAL,
+            action=_DAILY_UPDATE_ACTION,
+            outcome="REFUSED",
+            actor=actor,
+            school_id=school_id,
+            detail={"refusal_code": code, "session_role": role,
+                    **(extra or {})},
+        )
+        raise _rbac_refusal(status_code, code, message, try_next)
+
+    _require_fresh_perm_version(
+        request, endpoint=_DAILY_UPDATE_ACTION,
+        school_id=school_id, actor=actor,
+    )
+    if role not in _DAILY_UPDATE_UNRESTRICTED_ROLES \
+            and role not in _DAILY_UPDATE_SCOPED_ROLES:
+        _refuse(
+            403, "DAILY_UPDATE_FORBIDDEN",
+            "Only a class teacher, a department head, the front office, "
+            "a vice principal or a principal can stage a daily class "
+            "update. Nothing was staged or sent. Ask your class teacher "
+            "or the front office to send today's update.",
+            ("Ask the class teacher to stage the update",
+             "Ask the front office for help"),
+        )
+    grades = grading_engine.parse_teacher_class_ref(body.grade_level)
+    if len(grades) != 1:
+        _refuse(
+            400, "INVALID_GRADE_LEVEL",
+            f"'{str(body.grade_level or '')[:32]}' does not name one "
+            "class grade. Nothing was staged or sent. Enter the grade "
+            "for the class (for example '3' or 'Grade 3') and try again.",
+            ("Use a grade token such as '3' or 'Grade 3'",),
+            {"requested_grade_level": str(body.grade_level or "")[:32]},
+        )
+    grade = next(iter(grades))
+    channel = str(body.channel or "").strip().lower()
+    if channel not in {"email", "whatsapp"}:
+        _refuse(
+            400, "INVALID_CHANNEL",
+            f"'{channel[:32]}' is not a channel a daily class update "
+            "can use. Nothing was staged or sent. Stage it as email "
+            "or WhatsApp on the school's official channel.",
+            ("Stage the update by email", "Stage the update by WhatsApp"),
+            {"requested_channel": channel[:32]},
+        )
+    bullets = [str(item or "").strip() for item in (body.bullets or [])]
+    if not bullets or len(bullets) > _DAILY_UPDATE_MAX_BULLETS \
+            or any(not item for item in bullets):
+        _refuse(
+            400, "DAILY_UPDATE_BULLETS_INVALID",
+            f"A daily class update needs 1 to {_DAILY_UPDATE_MAX_BULLETS} "
+            "bullets, each with text. Nothing was staged or sent. Add "
+            "today's bullets (one line each) and try again.",
+            ("Select today's bullets from the update screen",),
+            {"bullet_count": len(bullets)},
+        )
+    if any(len(item) > _DAILY_UPDATE_MAX_BULLET_CHARS for item in bullets):
+        _refuse(
+            400, "DAILY_UPDATE_BULLETS_INVALID",
+            f"One bullet is longer than {_DAILY_UPDATE_MAX_BULLET_CHARS} "
+            "characters. Nothing was staged or sent. Shorten that "
+            "bullet to one line and try again.",
+            ("Shorten the long bullet",),
+            {"bullet_count": len(bullets)},
+        )
+    if role in _DAILY_UPDATE_SCOPED_ROLES:
+        _ensure_teacher_class_schema()
+        allowed = grading_engine.resolve_allowed_grades(
+            school_id, _grading_caller_scope(request))
+        if grade not in (allowed or set()):
+            _refuse(
+                403, "CLASS_SCOPE_DENIED",
+                f"Grade {grade} is not a class assigned to you, so this "
+                "daily class update cannot be staged from your session. "
+                "Nothing was staged or sent. Ask a principal or the "
+                "front office to assign you that class, or ask the "
+                "class teacher to stage the update.",
+                ("Ask the class teacher to stage the update",
+                 "Ask a principal or the front office about your class assignment"),
+                {"requested_grade_level": str(grade)},
+            )
+    try:
+        with get_pg_cursor() as (cur, _conn):
+            cur.execute(
+                "SELECT student_id, first_name, last_name, parent_email, "
+                "parent_phone FROM students "
+                "WHERE school_id = %s AND grade_level = %s AND is_active "
+                "ORDER BY student_id",
+                (school_id, grade),
+            )
+            students = cur.fetchall()
+    except Exception as exc:
+        _refuse(
+            503, "DAILY_UPDATE_UNAVAILABLE",
+            "The class roster could not be read because the school "
+            "database is unavailable. Nothing was staged or sent. "
+            "Try again once the database is back.",
+            ("Try again in a moment",),
+            {"error": type(exc).__name__},
+        )
+    # Privacy/template safety: a class update goes to every family, so
+    # no bullet may name a student in this class/grade (first, last or
+    # full name). The refusal carries only the bullet position.
+    name_candidates: list[str] = []
+    for _sid, first, last, _email, _phone in students:
+        for candidate in (f"{first or ''} {last or ''}".strip(),
+                          str(first or "").strip(),
+                          str(last or "").strip()):
+            if len(candidate) >= 2 and candidate.lower() not in name_candidates:
+                name_candidates.append(candidate.lower())
+    for index, bullet in enumerate(bullets):
+        named = any(
+            re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])",
+                      bullet, re.IGNORECASE)
+            for name in name_candidates
+        )
+        if named:
+            _refuse(
+                400, "DAILY_UPDATE_STUDENT_NAMED",
+                "One of the bullets names a student in this class. "
+                "Nothing was staged or sent: a class update goes to "
+                "every family, so remove individual student names and "
+                "stage a general class message instead.",
+                ("Remove the student's name from the bullet",
+                 "Message that family individually through the office"),
+                {"bullet_index": index},
+            )
+        if pii_guard.redact_free_text(bullet)[1] > 0:
+            _refuse(
+                400, "DAILY_UPDATE_BULLET_PII",
+                "One of the bullets looks like it contains an email "
+                "address, phone number or Emirates ID. Nothing was "
+                "staged or sent. Remove those contact details and "
+                "stage the update again.",
+                ("Remove contact details from the bullet",),
+                {"bullet_index": index},
+            )
+    consent_policy_slug: Optional[str] = None
+    if channel == "whatsapp":
+        consent_policy_slug = _resolve_whatsapp_consent_policy(
+            school_id, body.consent_policy_slug)
+        if not consent_policy_slug:
+            message = (
+                "WhatsApp class updates need a consent policy slug, "
+                "but none was supplied and this tenant has no "
+                "configured default. Nothing was staged or sent. "
+                "Send consent_policy_slug in the request, or ask an "
+                "administrator to configure the tenant default "
+                f"({_WHATSAPP_CONSENT_POLICY_ENV})."
+            )
+            audit_log.record(
+                audit_log.EVENT_APPROVAL,
+                action=_DAILY_UPDATE_ACTION,
+                outcome="REFUSED",
+                actor=actor,
+                school_id=school_id,
+                detail={
+                    "channel": "whatsapp",
+                    "refusal_code": "WHATSAPP_CONSENT_POLICY_MISSING",
+                    "code": "WHATSAPP_CONSENT_POLICY_REQUIRED",
+                    "grade_level": str(grade),
+                    "approvals_written": 0,
+                    "outbox_written": 0,
+                },
+            )
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "WHATSAPP_CONSENT_POLICY_REQUIRED",
+                    "refusal_code": "CONSENT_POLICY_MISSING",
+                    "message": message,
+                    "detail": message,
+                    "channel": "whatsapp",
+                    "consent_policy_slug": None,
+                    "next_steps": [
+                        "Send consent_policy_slug with the staging request",
+                        "Ask an administrator to configure the tenant default",
+                    ],
+                },
+            )
+    # Guardian recipients: one per usable contact on the chosen channel;
+    # siblings sharing a contact are one recipient covering every child.
+    recipients_by_contact: dict[str, dict[str, Any]] = {}
+    student_count = 0
+    for student_id, _first, _last, parent_email, parent_phone in students:
+        if channel == "email":
+            contact = str(parent_email or "").strip()
+            if "@" not in contact or " " in contact \
+                    or "." not in contact.rsplit("@", 1)[-1]:
+                continue
+            dedup_key = contact.lower()
+        else:
+            contact = str(parent_phone or "").strip()
+            digits = re.sub(r"[^0-9]", "", contact)
+            if not 8 <= len(digits) <= 15:
+                continue
+            dedup_key = digits
+        student_count += 1
+        recipient = recipients_by_contact.get(dedup_key)
+        if recipient is None:
+            recipient = {
+                "to": contact,
+                "language": "en",
+                "routing": channel,
+                "student_ids": [],
+                "family_id": dedup_key,
+                "merged_siblings": 0,
+            }
+            recipients_by_contact[dedup_key] = recipient
+        recipient["student_ids"].append(int(student_id))
+        recipient["merged_siblings"] = len(recipient["student_ids"]) - 1
+    recipients = list(recipients_by_contact.values())
+    if not recipients:
+        _refuse(
+            409, "DAILY_UPDATE_NO_RECIPIENTS",
+            f"No family in Grade {grade} has a usable "
+            f"{'email address' if channel == 'email' else 'WhatsApp phone number'} "
+            "on file, so there is nobody to send this update to. "
+            "Nothing was staged or sent. Ask the front office to "
+            "complete guardian contacts for this class.",
+            ("Ask the front office to complete guardian contacts",),
+            {"requested_grade_level": str(grade), "channel": channel},
+        )
+    subject = f"Daily class update — Grade {grade}"
+    body_text = "\n".join([subject, "", *[f"• {item}" for item in bullets]])
+    campaign_key = "daily_class_update_" + hashlib.sha256(
+        f"{school_id}:{grade}:{actor}:{time.time_ns()}".encode("utf-8")
+    ).hexdigest()[:12]
+    payload: dict[str, Any] = {
+        "school_id": school_id,
+        "channel": channel,
+        "kind": _DAILY_UPDATE_KIND,
+        "grade_level": str(grade),
+        "bullets": bullets,
+        "subject": subject,
+        "body": body_text,
+        "recipients": recipients,
+        "recipient_count": len(recipients),
+        "student_count": student_count,
+        "campaign_key": campaign_key,
+        "priority": "ROUTINE",
+        "basis": {
+            "source": "daily class update",
+            "grade_level": str(grade),
+            "channel": channel,
+            "bullet_count": len(bullets),
+        },
+    }
+    if channel == "whatsapp":
+        payload["consent_policy_slug"] = consent_policy_slug
+    approval_id = approval_store.stage(
+        campaign_service.CAMPAIGN_ACTION, "WRITE",
+        (f"Daily class update for Grade {grade} on {channel} to "
+         f"{len(recipients)} guardian(s) covering {student_count} "
+         "student(s); awaiting human approval — nothing sent."),
+        payload, domain="family", created_by=actor,
+    )
+    audit_log.record(
+        audit_log.EVENT_APPROVAL,
+        action=_DAILY_UPDATE_ACTION,
+        outcome="STAGED",
+        actor=actor,
+        school_id=school_id,
+        detail={
+            "approval_id": approval_id,
+            "domain": "family",
+            "channel": channel,
+            "grade_level": str(grade),
+            "bullet_count": len(bullets),
+            "recipient_count": len(recipients),
+            "student_count": student_count,
+            "campaign_key": campaign_key,
+            "approvals_written": 1,
+            "outbox_written": 0,
+        },
+    )
+    return {
+        "status": "OK",
+        "approval_id": approval_id,
+        "domain": "family",
+        "channel": channel,
+        "recipient_count": len(recipients),
+        "student_count": student_count,
+        "message": "waiting for approval — nothing sent yet",
+    }
+
+
 @app.post("/api/v1/grading/assessments", status_code=201)
 def grading_assessment_create(body: GradingAssessmentRequest,
                               request: Request) -> dict[str, Any]:
@@ -8560,7 +10907,8 @@ def grading_assessment_list(request: Request, subject: Optional[str] = None,
                             limit: int = 100) -> dict[str, Any]:
     school_id = _caller_school(request)
     rows = grading_engine.list_assessments(
-        school_id, subject=subject, status=status, limit=limit)
+        school_id, subject=subject, status=status, limit=limit,
+        caller_scope=_grading_caller_scope(request))
     return {"status": "OK", "school_id": school_id, "count": len(rows),
             "assessments": rows}
 
@@ -8568,11 +10916,13 @@ def grading_assessment_list(request: Request, subject: Optional[str] = None,
 @app.get("/api/v1/grading/assessments/{assessment_id}")
 def grading_assessment_detail(assessment_id: int, request: Request) -> dict[str, Any]:
     school_id = _caller_school(request)
-    assessment = grading_engine.get_assessment(school_id, assessment_id)
+    assessment = grading_engine.get_assessment(
+        school_id, assessment_id, caller_scope=_grading_caller_scope(request))
     if assessment is None:
         raise HTTPException(status_code=404, detail="Assessment not found")
     submissions = grading_engine.list_submissions(
-        school_id, assessment_id=assessment_id, limit=500)
+        school_id, assessment_id=assessment_id, limit=500,
+        caller_scope=_grading_caller_scope(request))
     return {"status": "OK", "school_id": school_id,
             "assessment": assessment,
             "submission_count": len(submissions),
@@ -8619,7 +10969,8 @@ def grading_submission_list(assessment_id: int, request: Request,
                             limit: int = 100) -> dict[str, Any]:
     school_id = _caller_school(request)
     rows = grading_engine.list_submissions(
-        school_id, assessment_id=assessment_id, status=status, limit=limit)
+        school_id, assessment_id=assessment_id, status=status, limit=limit,
+        caller_scope=_grading_caller_scope(request))
     return {"status": "OK", "school_id": school_id, "count": len(rows),
             "submissions": rows}
 
@@ -8628,7 +10979,12 @@ def grading_submission_list(assessment_id: int, request: Request,
 def grading_submission_detail(submission_id: int,
                               request: Request) -> dict[str, Any]:
     school_id = _caller_school(request)
-    submission = grading_engine.get_submission(school_id, submission_id)
+    try:
+        submission = grading_engine.get_submission(
+            school_id, submission_id,
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
     if submission is None:
         raise HTTPException(status_code=404, detail="Submission not found")
     return {"status": "OK", "school_id": school_id, "submission": submission}
@@ -8659,7 +11015,8 @@ def grading_submission_review(submission_id: int,
         submission = grading_engine.review_answer(
             school_id, submission_id, body.answer_id,
             reviewer=_grading_actor(request), decision=body.decision,
-            new_score=body.new_score, reason=body.reason)
+            new_score=body.new_score, reason=body.reason,
+            caller_scope=_grading_caller_scope(request))
     except grading_engine.GradingError as exc:
         _raise_grading(exc)
     return {"status": "REVIEWED", "school_id": school_id,
@@ -8676,7 +11033,8 @@ def grading_submission_publish(submission_id: int,
     try:
         result = grading_engine.publish_submission(
             school_id, submission_id, actor=_grading_actor(request),
-            approval_store=approval_store)
+            approval_store=approval_store,
+            caller_scope=_grading_caller_scope(request))
     except grading_engine.GradingError as exc:
         _raise_grading(exc)
     return {"school_id": school_id, **result}
@@ -8686,7 +11044,9 @@ def grading_submission_publish(submission_id: int,
 def grading_queue(request: Request, status: str = "NEEDS_REVIEW",
                   limit: int = 100) -> dict[str, Any]:
     school_id = _caller_school(request)
-    rows = grading_engine.grading_queue(school_id, status=status, limit=limit)
+    rows = grading_engine.grading_queue(
+        school_id, status=status, limit=limit,
+        caller_scope=_grading_caller_scope(request))
     return {"status": "OK", "school_id": school_id, "count": len(rows),
             "queue": rows}
 
@@ -8696,6 +11056,269 @@ def grading_analytics(request: Request,
                       assessment_id: Optional[int] = None) -> dict[str, Any]:
     school_id = _caller_school(request)
     return grading_engine.analytics(school_id, assessment_id=assessment_id)
+
+
+# Teacher Sector Step 2a (§5.1–§5.3) — Mark Book import + grid.  Preview is
+# stateless parsing; confirm ingests draft submissions through the existing
+# grading model inside the caller's Step 0 class scope.  Nothing here
+# publishes or sends: publish remains the staged approval path.
+
+@app.post("/api/v1/grading/markbook/import/preview")
+def grading_markbook_preview(body: MarkbookPreviewRequest,
+                             request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/markbook/import/preview")
+    try:
+        return grading_engine.preview_markbook_import(
+            school_id, filename=body.filename,
+            file_base64=body.file_base64,
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.post("/api/v1/grading/markbook/import/confirm")
+def grading_markbook_confirm(body: MarkbookConfirmRequest,
+                             request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/markbook/import/confirm")
+    try:
+        return grading_engine.confirm_markbook_import(
+            school_id, filename=body.filename,
+            mapping=body.mapping.model_dump(),
+            rows=[row.model_dump() for row in body.rows],
+            save_mapping=body.save_mapping,
+            assessment_titles=body.assessment_titles,
+            headers=body.headers,
+            actor=_grading_actor(request),
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.get("/api/v1/grading/markbook/grid")
+def grading_markbook_grid(request: Request,
+                          grade_level: str) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    return grading_engine.get_markbook_grid(
+        school_id, grade_level=grade_level,
+        caller_scope=_grading_caller_scope(request))
+
+
+@app.post("/api/v1/grading/markbook/checks/dismiss")
+def grading_markbook_dismiss(body: MarkbookDismissRequest,
+                             request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/markbook/checks/dismiss")
+    try:
+        return grading_engine.dismiss_markbook_check(
+            school_id, code=body.code, student_id=body.student_id,
+            assessment_id=body.assessment_id,
+            actor=_grading_actor(request),
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.put("/api/v1/grading/markbook/cell")
+def grading_markbook_cell(body: MarkbookCellRequest,
+                          request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "PUT /api/v1/grading/markbook/cell")
+    try:
+        submission = grading_engine.update_markbook_cell(
+            school_id, submission_id=body.submission_id,
+            answer_id=body.answer_id, score=body.score,
+            actor=_grading_actor(request),
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    edited = next(
+        (a for a in (submission.get("answers") or [])
+         if int(a.get("answer_id") or 0) == int(body.answer_id)), None)
+    return {"status": "OK", "school_id": school_id,
+            "submission_id": int(body.submission_id),
+            "answer_id": int(body.answer_id),
+            "score": (edited.get("score") if edited else body.score),
+            "submission": submission}
+
+
+# Teacher Sector Step 2b (§5.5–§5.6) — sampled bulk moderation, batch
+# publish-request and markbook export.  All routes sit under the grading
+# route gate (grading:read); the stricter reviewer/publish roles are
+# enforced in the handlers below from the authenticated session scope,
+# beyond that gate.  Nothing here publishes directly: publish-request
+# only stages approvals for the existing execute/batch paths.
+
+_MARKBOOK_EXPORT_FIELDS = (
+    "student_id", "student_name", "assessment_title", "score", "max_marks",
+    "status")
+
+
+def _markbook_export_csv_value(value: Any) -> Any:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        number = float(value)
+        return str(int(number)) if number.is_integer() else repr(number)
+    return value
+
+
+@app.post("/api/v1/grading/markbook/moderation/batches")
+def grading_moderation_batch_create(body: ModerationBatchCreateRequest,
+                                    request: Request) -> dict[str, Any]:
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/markbook/moderation/batches")
+    grade_level = body.grade_level if body.grade_level is not None \
+        else body.grade
+    try:
+        return grading_engine.create_moderation_batch(
+            school_id, grade_level=grade_level,
+            assessment_ids=body.assessment_ids,
+            caller_scope=_grading_caller_scope(request),
+            actor=_grading_actor(request), seed=body.seed)
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.get("/api/v1/grading/markbook/moderation/batches")
+def grading_moderation_batch_list(request: Request,
+                                  grade_level: Optional[str] = None
+                                  ) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        return grading_engine.list_moderation_batches(
+            school_id, grade_level=grade_level,
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.get("/api/v1/grading/markbook/moderation/batches/{batch_id}")
+def grading_moderation_batch_detail(batch_id: str,
+                                    request: Request) -> dict[str, Any]:
+    school_id = _caller_school(request)
+    try:
+        return grading_engine.get_moderation_batch(
+            school_id, batch_id,
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.post("/api/v1/grading/markbook/moderation/batches/{batch_id}/reviews")
+def grading_moderation_batch_review(batch_id: str,
+                                    body: ModerationReviewRequest,
+                                    request: Request) -> dict[str, Any]:
+    # Beyond the grading:read route gate, the engine enforces from the
+    # authenticated scope that the reviewer is not the batch maker and
+    # holds dept_head/principal/headmaster/admin (§5.5 maker≠checker).
+    school_id = _reject_cross_school(
+        request, body.school_id,
+        "POST /api/v1/grading/markbook/moderation/batches/{id}/reviews")
+    try:
+        return grading_engine.review_moderation_item(
+            school_id, batch_id, answer_id=body.answer_id,
+            decision=body.decision, new_score=body.new_score,
+            note=body.note if body.note is not None else body.review_note,
+            caller_scope=_grading_caller_scope(request),
+            actor=_grading_actor(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.post(
+    "/api/v1/grading/markbook/moderation/batches/{batch_id}/publish-request")
+def grading_moderation_batch_publish_request(
+        batch_id: str, request: Request,
+        body: Optional[ModerationPublishRequest] = None) -> dict[str, Any]:
+    # Creator-or-principal and sample-complete are enforced in the engine
+    # from the authenticated scope; staging stamps payload.batch_id so
+    # POST /api/v1/approvals/execute-batch selects this batch.
+    school_id = _reject_cross_school(
+        request, body.school_id if body is not None else None,
+        "POST /api/v1/grading/markbook/moderation/batches/{id}/publish-request")
+    try:
+        return grading_engine.request_moderation_publish(
+            school_id, batch_id,
+            caller_scope=_grading_caller_scope(request),
+            actor=_grading_actor(request), approval_store=approval_store)
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+
+
+@app.get("/api/v1/grading/markbook/export")
+def grading_markbook_export(request: Request, grade_level: str,
+                            format: str = "csv") -> Response:
+    """Published-only SIS-ready export (§5.6 exit path).
+
+    XLSX is written directly with openpyxl to BytesIO rather than via
+    ``alan.artifact_service.render_xlsx``: that renderer writes a
+    templated workbook to disk (Data + Evidence sheets, spec-hash
+    footer) for Alan artifacts, while an export download needs exactly
+    the grade-shaped header row on the first sheet.
+    """
+    school_id = _caller_school(request)
+    fmt = str(format or "csv").strip().lower()
+    if fmt not in {"csv", "xlsx"}:
+        raise HTTPException(status_code=422, detail={
+            "code": "INVALID_EXPORT_FORMAT",
+            "message": ("Export format must be csv or xlsx. Choose one "
+                        "of those and download again."),
+        })
+    try:
+        result = grading_engine.export_markbook(
+            school_id, grade_level=grade_level,
+            caller_scope=_grading_caller_scope(request))
+    except grading_engine.GradingError as exc:
+        _raise_grading(exc)
+    rows = result.get("rows") or []
+    grade_token = re.sub(r"[^A-Za-z0-9_-]+", "-",
+                         str(result.get("grade_level") or "grade")).strip("-") \
+        or "grade"
+    filename = f"markbook-{grade_token}.{fmt}"
+    disposition = f'attachment; filename="{filename}"'
+    if fmt == "csv":
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer)
+        writer.writerow(_MARKBOOK_EXPORT_FIELDS)
+        for row in rows:
+            writer.writerow([
+                row.get("student_id"), row.get("student_name"),
+                row.get("assessment_title"),
+                _markbook_export_csv_value(row.get("score")),
+                _markbook_export_csv_value(row.get("max_marks")),
+                row.get("status"),
+            ])
+        return Response(content=buffer.getvalue(), media_type="text/csv",
+                        headers={"Content-Disposition": disposition})
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Markbook"
+    sheet.append(list(_MARKBOOK_EXPORT_FIELDS))
+    for row in rows:
+        sheet.append([
+            row.get("student_id"), row.get("student_name"),
+            row.get("assessment_title"), row.get("score"),
+            row.get("max_marks"), row.get("status"),
+        ])
+    sheet.freeze_panes = "A2"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return Response(
+        content=buffer.getvalue(),
+        media_type=("application/vnd.openxmlformats-officedocument."
+                    "spreadsheetml.sheet"),
+        headers={"Content-Disposition": disposition})
 
 
 # ---------------------------------------------------------------------------

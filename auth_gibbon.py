@@ -175,9 +175,12 @@ CLOCK_SKEW_S = 60
 DEFAULT_SESSION_TTL_S = 1800
 MAX_SESSION_TTL_S = 86400
 #: Where the session's role provenance may come from.  ``oidc`` joins the host
-#: launch path (docs/PROD-READINESS-PLAN.md §1); an unrecognised source still
+#: launch path (docs/PROD-READINESS-PLAN.md §1) and ``password`` is the
+#: per-person password sign-in (the password proves identity only; the role
+#: still comes from role_assignments); an unrecognised source still
 #: degrades to the least-privilege ``default``, never to a stronger role.
-ROLE_SOURCES: frozenset[str] = frozenset({"host", "session", "oidc", "default"})
+ROLE_SOURCES: frozenset[str] = frozenset(
+    {"host", "session", "oidc", "password", "default"})
 
 _B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _LOCK = threading.Lock()
@@ -557,6 +560,60 @@ def verify_assertion(
     return claims
 
 
+#: Per-person password hashing (stdlib only, no new dependency): PBKDF2-HMAC-
+#: SHA256 stored PHC-style as ``pbkdf2_sha256$<iter>$<b64 salt>$<b64 hash>``.
+#: The iteration count travels with the stored string so it can be raised
+#: later without a flag day; verification parses it (bounded, so a tampered
+#: stored string cannot turn sign-in into a denial of service).
+PASSWORD_HASH_SCHEME = "pbkdf2_sha256"
+PASSWORD_HASH_ITERATIONS = 600_000
+_PASSWORD_SALT_BYTES = 16
+_PASSWORD_DIGEST_BYTES = 32
+_PASSWORD_MAX_ITERATIONS = 2_000_000
+
+
+def hash_password(password: str) -> str:
+    """Hash one password for storage; the salt is fresh randomness per call."""
+    salt = os.urandom(_PASSWORD_SALT_BYTES)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", str(password).encode("utf-8"), salt,
+        PASSWORD_HASH_ITERATIONS, dklen=_PASSWORD_DIGEST_BYTES,
+    )
+    return "$".join((
+        PASSWORD_HASH_SCHEME,
+        str(PASSWORD_HASH_ITERATIONS),
+        base64.b64encode(salt).decode("ascii"),
+        base64.b64encode(digest).decode("ascii"),
+    ))
+
+
+def verify_password(password: str, stored: Any) -> bool:
+    """Constant-time check of ``password`` against a stored PHC-style hash.
+
+    Any malformed stored value (wrong scheme, unparsable iteration count,
+    bad base64, empty parts) is simply ``False`` — never an exception the
+    caller could distinguish from a wrong password.
+    """
+    if not isinstance(stored, str) or not stored:
+        return False
+    parts = stored.split("$")
+    if len(parts) != 4 or parts[0] != PASSWORD_HASH_SCHEME:
+        return False
+    try:
+        iterations = int(parts[1])
+        salt = base64.b64decode(parts[2], validate=True)
+        expected = base64.b64decode(parts[3], validate=True)
+    except Exception:
+        return False
+    if not (1 <= iterations <= _PASSWORD_MAX_ITERATIONS) or not salt or not expected:
+        return False
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", str(password or "").encode("utf-8"), salt,
+        iterations, dklen=len(expected),
+    )
+    return hmac.compare_digest(digest, expected)
+
+
 def _session_ttl() -> int:
     try:
         value = int(os.environ.get("MSOE_SESSION_TTL_S", str(DEFAULT_SESSION_TTL_S)))
@@ -604,6 +661,11 @@ def issue_session(
         "scopes": list(scopes_for_role(role)),
         "perm_version": perm_version,
         "dept_scope": role in DEPT_SCOPED_ROLES,
+        # Password sign-in only: the account row is authoritative and /me
+        # re-reads it, but the claim at issue time keeps the exchange
+        # response and the signed session honest.  Legacy sessions simply
+        # default to False on verify.
+        "must_change_password": bool(claims.get("must_change_password", False)),
         "iat": current,
         "exp": current + ttl,
         "nonce": os.urandom(16).hex(),
@@ -653,4 +715,6 @@ def verify_session(
         perm_version = DEFAULT_PERM_VERSION
     claims["perm_version"] = max(1, perm_version)
     claims["dept_scope"] = claims["role"] in DEPT_SCOPED_ROLES
+    claims["must_change_password"] = bool(
+        claims.get("must_change_password", False))
     return claims

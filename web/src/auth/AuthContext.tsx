@@ -24,8 +24,53 @@ export interface AuthContextValue {
   scopes: string[] | null;
   permVersion: number | null;
   roles: string[];
+  mustChangePassword: boolean;
   signInWithKey: (key: string) => Promise<boolean>;
+  signInWithPassword: (input: {
+    school_id?: string;
+    person_id: string;
+    password: string;
+  }) => Promise<boolean>;
+  refreshMe: () => Promise<MeResponse | null>;
   signOut: () => Promise<void>;
+}
+
+export interface PasswordSignInInput {
+  school_id?: string;
+  person_id: string;
+  password: string;
+}
+
+/**
+ * Submit helpers extracted from `SignIn` so the wiring (trimming, the
+ * `default` school, refusing an empty submission) is testable without a DOM.
+ */
+export async function submitPasswordSignIn(
+  signInWithPassword: AuthContextValue["signInWithPassword"],
+  input: PasswordSignInInput,
+): Promise<boolean> {
+  const personId = input.person_id.trim();
+  if (!personId || !input.password) return false;
+  return signInWithPassword({
+    school_id: input.school_id?.trim() || "default",
+    person_id: personId,
+    password: input.password,
+  });
+}
+
+export async function submitServiceKeySignIn(
+  signInWithKey: AuthContextValue["signInWithKey"],
+  key: string,
+): Promise<boolean> {
+  if (!key.trim()) return false;
+  return signInWithKey(key);
+}
+
+/** Plain-English server error text for inline display, if the server sent any. */
+export function signInErrorMessage(error: unknown): string | null {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return null;
 }
 
 /** Exported for the route-denial test; production reads it via `useAuth`. */
@@ -149,6 +194,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function signInWithPassword(
+    input: PasswordSignInInput,
+  ): Promise<boolean> {
+    setError(null);
+    try {
+      await api.loginWithPassword({
+        school_id: input.school_id?.trim() || undefined,
+        person_id: input.person_id.trim(),
+        password: input.password,
+      });
+      setUser(await api.me());
+      return true;
+    } catch (problem) {
+      setError(problem);
+      return false;
+    }
+  }
+
+  async function refreshMe(): Promise<MeResponse | null> {
+    try {
+      const fresh = await api.me();
+      setUser(fresh);
+      return fresh;
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 401) {
+        bootstrapPromise = null;
+        clearSession();
+        setUser(null);
+        return null;
+      }
+      throw problem;
+    }
+  }
+
   async function signOut(): Promise<void> {
     try {
       await api.logout();
@@ -162,6 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const scopes = user && Array.isArray(user.scopes) ? user.scopes : null;
   const permVersion = user?.perm_version ?? null;
   const roles = user?.roles ?? [];
+  const mustChangePassword = user?.must_change_password ?? false;
 
   return (
     <AuthContext.Provider
@@ -172,7 +252,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         scopes,
         permVersion,
         roles,
+        mustChangePassword,
         signInWithKey,
+        signInWithPassword,
+        refreshMe,
         signOut,
       }}
     >
@@ -226,22 +309,44 @@ export function RequirePermission({
   );
 }
 
-export function SignIn() {
-  const { signInWithKey, error } = useAuth();
+export type SignInMode = "service" | "password";
+
+export function SignIn(props: { initialMode?: SignInMode }) {
+  const { signInWithKey, signInWithPassword, error } = useAuth();
+  const [mode, setMode] = useState<SignInMode>(props.initialMode ?? "service");
   const [key, setKey] = useState("");
+  const [schoolId, setSchoolId] = useState("default");
+  const [personId, setPersonId] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const t = (keyName: Parameters<typeof translate>[1]) =>
     translate(branding.defaultLocale, keyName);
 
+  function switchMode(next: SignInMode) {
+    setMode(next);
+    setFailed(false);
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setFailed(false);
-    const ok = await signInWithKey(key);
+    const ok =
+      mode === "password"
+        ? await submitPasswordSignIn(signInWithPassword, {
+            school_id: schoolId,
+            person_id: personId,
+            password,
+          })
+        : await submitServiceKeySignIn(signInWithKey, key);
     setFailed(!ok);
     setBusy(false);
   }
+
+  // Service-key mode keeps its original generic failure text. Password mode
+  // shows the server's plain-English reason (invalid, no role, locked).
+  const passwordError = mode === "password" ? signInErrorMessage(error) : null;
 
   return (
     <main className="signin">
@@ -258,25 +363,78 @@ export function SignIn() {
         <p className="signin-demo">
           Synthetic demo data only — no real student, parent or staff records.
         </p>
-        <form className="form-stack" onSubmit={submit}>
-          <label htmlFor="service-key">{t("serviceKey")}</label>
-          <input
-            id="service-key"
-            type="password"
-            autoComplete="off"
-            required
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-          />
-          <small className="muted">{t("serviceKeyHint")}</small>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "…" : t("signIn")}
+        <div className="page-actions" role="group" aria-label="Sign-in method">
+          <button
+            type="button"
+            className={mode === "service" ? "btn btn-primary" : "btn btn-ghost"}
+            aria-pressed={mode === "service"}
+            onClick={() => switchMode("service")}
+          >
+            {t("serviceKey")}
           </button>
-        </form>
+          <button
+            type="button"
+            className={mode === "password" ? "btn btn-primary" : "btn btn-ghost"}
+            aria-pressed={mode === "password"}
+            onClick={() => switchMode("password")}
+          >
+            Password
+          </button>
+        </div>
+        {mode === "service" ? (
+          <form className="form-stack" onSubmit={submit}>
+            <label htmlFor="service-key">{t("serviceKey")}</label>
+            <input
+              id="service-key"
+              type="password"
+              autoComplete="off"
+              required
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+            />
+            <small className="muted">{t("serviceKeyHint")}</small>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? "…" : t("signIn")}
+            </button>
+          </form>
+        ) : (
+          <form className="form-stack" onSubmit={submit}>
+            <label htmlFor="school-id">School ID</label>
+            <input
+              id="school-id"
+              type="text"
+              autoComplete="organization"
+              value={schoolId}
+              onChange={(event) => setSchoolId(event.target.value)}
+            />
+            <label htmlFor="person-id">Person ID</label>
+            <input
+              id="person-id"
+              type="text"
+              autoComplete="username"
+              required
+              value={personId}
+              onChange={(event) => setPersonId(event.target.value)}
+            />
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? "…" : t("signIn")}
+            </button>
+          </form>
+        )}
         {failed ? (
           <p className="refusal" role="alert">
-            {t("signInFailed")}
-            {error instanceof ApiError ? ` (${error.status})` : ""}
+            {mode === "password"
+              ? (passwordError ?? t("signInFailed"))
+              : `${t("signInFailed")}${error instanceof ApiError ? ` (${error.status})` : ""}`}
           </p>
         ) : null}
       </section>

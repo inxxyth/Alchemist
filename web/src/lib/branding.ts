@@ -39,6 +39,8 @@ const en = {
   dashboard: "Dashboard",
   agent: "Agent",
   attendance: "Attendance",
+  register: "Morning register",
+  markbook: "My Mark Book",
   clinic: "Clinic",
   compliance: "Compliance",
   grading: "Grading desk",
@@ -744,6 +746,8 @@ const ar: Record<MessageKey, string> = {
   dashboard: "لوحة المعلومات",
   agent: "العميل الذكي",
   attendance: "الحضور",
+  register: "سجل الحضور الصباحي",
+  markbook: "دفتر العلامات",
   clinic: "العيادة",
   compliance: "الامتثال",
   grading: "مكتب التصحيح",
@@ -1625,12 +1629,14 @@ export const navAccess: Record<string, AccessRule> = {
   // Leadership overview; policy read is the principal/head key per the plan.
   "/": { scopes: ["policy:read"], legacy: "dashboard" },
   "/attendance": { scopes: ["attendance:read"], legacy: "approvals" },
+  "/register": { scopes: ["attendance:read"], legacy: "approvals" },
   "/clinic": { scopes: ["clinic:read"], legacy: "clinic" },
   "/compliance": {
     scopes: ["family:read", "policy:read"],
     legacy: "compliance",
   },
   "/grading": { scopes: ["grading:read"], legacy: "curriculum" },
+  "/markbook": { scopes: ["grading:read"], legacy: "curriculum" },
   "/curriculum": {
     scopes: ["grading:read", "policy:read"],
     legacy: "curriculum",
