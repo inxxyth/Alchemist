@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Alan — School Operating Layer · Synthetic Demo</title>
+  <meta name="description" content="Synthetic front-end demo of Alan, the proactive K-12 school operating agent." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <rect x="2" y="2" width="36" height="36" rx="11" fill="#e05a3a"/>
+          <path d="M12 28.5 20 10l8 18.5h-4.6L20 20.8l-3.4 7.7Z" fill="#fff8ef"/>
+          <circle cx="20" cy="30.5" r="2" fill="#fff8ef"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">ALAN</span>
+          <span class="brand-sub">School operating layer</span>
+        </div>
+      </div>
+
+      <div class="school-chip">
+        <span class="school-dot"></span>
+        <div>
+          <div class="school-name">Al Noor International School</div>
+          <div class="school-meta">Dubai · British / IB · 1,180 students</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav" aria-label="Primary"></nav>
+
+      <div class="sidebar-foot">
+        <div class="sidebar-note">Synthetic demo data only.<br />No real student records.</div>
+        <div class="sidebar-version">Blueprint v1.0 · Plan-only preview</div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-btn" id="menuBtn" aria-label="Toggle navigation">☰</button>
+          <div class="topbar-title" id="topbarTitle">Today</div>
+          <div class="topbar-date">Monday, 14 December 2026 · Term 1, Week 11</div>
+        </div>
+        <div class="topbar-right">
+          <span class="demo-badge" title="All people, numbers and records in this demo are synthetic">Synthetic demo</span>
+          <label class="role-select" for="roleSelect">
+            <span>Viewing as</span>
+            <select id="roleSelect" aria-label="Switch role"></select>
+          </label>
+        </div>
+      </header>
+
+      <div class="legacy-note-wrap">
+        <div class="legacy-note" role="note">
+          <span class="legacy-note-badge" aria-hidden="true">✦ Improved</span>
+          <p>
+            <span class="legacy-note-old">The demo you saw in the video is now legacy.</span>
+            <span class="legacy-note-new">This is the improved UI and product prototype.</span>
+          </p>
+        </div>
+      </div>
+
+      <main class="content" id="content">
+        <!-- ============================= TODAY ============================= -->
+        <section class="view" id="view-today" data-view="today">
+          <div class="brief-hero" id="briefHero"></div>
+
+          <div class="sentinels-wrap">
+            <div class="section-head">
+              <h2>Sentinels</h2>
+              <span class="section-sub">Read-only watchers · priority scored · quiet hours 18:00–06:30</span>
+            </div>
+            <div class="sentinels" id="sentinels"></div>
+          </div>
+
+          <div class="section-head">
+            <h2>Needs you</h2>
+            <span class="section-sub">Live snapshot · every item links to evidence</span>
+          </div>
+          <div class="grid-3" id="priorityGrid"></div>
+
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head">
+                <h3>What can wait</h3>
+                <span class="pill pill-quiet">Bundled</span>
+              </div>
+              <div id="canWait"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>This week's rhythm</h3>
+                <span class="pill pill-quiet">School calendar</span>
+              </div>
+              <div id="rhythm"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= ASK ============================= -->
+        <section class="view" id="view-ask" data-view="ask" hidden>
+          <div class="page-intro">
+            <h1>Ask Alan</h1>
+            <p>Role-scoped conversation across SIS, LMS, clinic, timetable and finance. Numbers come from deterministic queries; every claim carries an evidence link.</p>
+          </div>
+          <div class="chat-shell card">
+            <div class="chat-log" id="chatLog" aria-live="polite"></div>
+            <div class="chat-chips" id="askChips"></div>
+            <form class="chat-form" id="askForm">
+              <input id="askInput" type="text" placeholder="Ask about attendance, grades, admissions, consents, staffing…" autocomplete="off" />
+              <button type="submit" class="btn btn-primary">Send</button>
+            </form>
+            <div class="chat-foot">Synthetic responses · scope: <span id="askScope">Principal · whole school</span> · no writes without approval</div>
+          </div>
+        </section>
+
+        <!-- ============================= INVESTIGATION ============================= -->
+        <section class="view" id="view-investigation" data-view="investigation" hidden>
+          <div class="page-intro split-intro">
+            <div>
+              <div class="eyebrow">Investigation · Term 1 · Whole school scope</div>
+              <h1>Why did Grade 8 attendance and grades drop?</h1>
+              <p>Started by the Principal at 06:31 · 2 min 14 s · 7 sources · evidence grades shown</p>
+            </div>
+            <div class="intro-actions">
+              <span class="pill pill-ok">Evidence coverage 100%</span>
+              <span class="pill pill-warn">2 data-quality caveats</span>
+              <button class="btn btn-ghost" id="subscribeBtn">Subscribe to follow-up</button>
+            </div>
+          </div>
+
+          <div class="headline-card card">
+            <div class="headline-tag">Headline · evidence grade B</div>
+            <h2>Most of the drop is concentrated in <strong>8B attendance</strong> and the <strong>Math Unit 5 assessment</strong> — fix two data-quality gaps before any judgement.</h2>
+            <p class="muted">Grade 8 attendance fell 7.3 points and the weighted average fell 7.3 points against the same period last year. Controls (Grade 7 and Grade 9) stayed flat. No holiday, Ramadan or transport effect falls inside the window.</p>
+          </div>
+
+          <div class="grid-4 kpi-row">
+            <div class="kpi card">
+              <span class="kpi-label">Grade 8 attendance</span>
+              <div class="kpi-value">86.8%</div>
+              <div class="kpi-delta down">▼ 7.3 pts vs last year</div>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">Weighted grade average</span>
+              <div class="kpi-value">69.1</div>
+              <div class="kpi-delta down">▼ 7.3 pts vs last year</div>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">8B attendance</span>
+              <div class="kpi-value">79.2%</div>
+              <div class="kpi-delta down">▼ 15.3 pts · 78% of decline</div>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">8B clinic visits</span>
+              <div class="kpi-value">14</div>
+              <div class="kpi-delta neutral">Flu-like · 6 school days · 0 in 7B</div>
+            </div>
+          </div>
+
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head">
+                <h3>Driver decomposition</h3>
+                <span class="pill pill-quiet">Controls applied</span>
+              </div>
+              <div class="bars" id="driverBars"></div>
+              <div class="footnote">Comparators: Grade 7 and Grade 9 (flat attendance: 93.8% / 94.0%), previous year same weeks, other subjects.</div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>8B vs control 7B · weekly attendance</h3>
+                <span class="pill pill-quiet">% present</span>
+              </div>
+              <svg class="trend-svg" viewBox="0 0 520 220" role="img" aria-label="Weekly attendance chart">
+                <g stroke="#e6e0d4" stroke-width="1">
+                  <line x1="40" y1="30" x2="500" y2="30"/>
+                  <line x1="40" y1="75" x2="500" y2="75"/>
+                  <line x1="40" y1="120" x2="500" y2="120"/>
+                  <line x1="40" y1="165" x2="500" y2="165"/>
+                </g>
+                <g fill="#8b958e" font-size="10" font-family="Inter, sans-serif">
+                  <text x="8" y="34">100</text>
+                  <text x="8" y="79">90</text>
+                  <text x="8" y="124">80</text>
+                  <text x="8" y="169">70</text>
+                  <text x="40" y="197">W1</text>
+                  <text x="112" y="197">W3</text>
+                  <text x="184" y="197">W5</text>
+                  <text x="256" y="197">W7</text>
+                  <text x="328" y="197">W9</text>
+                  <text x="400" y="197">W11</text>
+                </g>
+                <polyline fill="none" stroke="#9aa8a2" stroke-width="2" stroke-dasharray="5 4" points="48,42 90,40 132,44 174,42 216,43 258,41 300,45 342,44 384,42 426,43 468,44"/>
+                <polyline fill="none" stroke="#e05a3a" stroke-width="3" points="48,41 90,43 132,46 174,44 216,48 258,62 300,82 342,106 384,118 426,112 468,108"/>
+                <circle cx="468" cy="108" r="5" fill="#e05a3a"/>
+                <g fill="#5d6a64" font-size="10" font-family="Inter, sans-serif">
+                  <text x="388" y="24">Grade 7 control (93.8%)</text>
+                  <text x="358" y="148" fill="#b8442a">8B attendance (79.2%)</text>
+                </g>
+                <rect x="258" y="26" width="100" height="158" fill="#e05a3a" opacity="0.06"/>
+                <text x="262" y="178" fill="#b8442a" font-size="9" font-family="Inter, sans-serif">illness + cover window</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="card gap-top">
+            <div class="card-head">
+              <h3>Hypotheses tested</h3>
+              <span class="pill pill-quiet">Evidence grades A–C</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr><th>Hypothesis</th><th>What the data shows</th><th>Evidence grade</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Data quality</strong></td>
+                    <td>2 sections unmarked on 3 days (24 sessions); 8B/8C Math grade book unpublished until week 4</td>
+                    <td><span class="grade grade-a">A</span></td>
+                    <td><span class="pill pill-warn">Fix first</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>8B illness cluster</strong></td>
+                    <td>14 flu-like clinic visits in 8B across 6 school days (weeks 6–7); 0 in 7B</td>
+                    <td><span class="grade grade-b">B</span></td>
+                    <td><span class="pill pill-hot">Likely driver</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Math Unit 5 assessment / rubric</strong></td>
+                    <td>Math −10.1 pts; Unit 5 explains 61% of the drop; 8A (same lead teacher) averaged 75.2 vs 64.1 in 8B/8C</td>
+                    <td><span class="grade grade-c">C</span></td>
+                    <td><span class="pill pill-warn">Moderation needed</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Cover continuity</strong></td>
+                    <td>3 cover teachers for 8B Math during weeks 6–8; overlaps illness window</td>
+                    <td><span class="grade grade-b">B</span></td>
+                    <td><span class="pill pill-warn">Contributor</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>School-wide factor</strong></td>
+                    <td>Grade 7 and 9 attendance flat; English and Science stable</td>
+                    <td><span class="grade grade-a">A</span></td>
+                    <td><span class="pill pill-ok">Ruled out</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Calendar / transport</strong></td>
+                    <td>No holiday or Ramadan window inside weeks 6–9; transport on-time normal</td>
+                    <td><span class="grade grade-a">A</span></td>
+                    <td><span class="pill pill-ok">Ruled out</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card gap-top">
+            <div class="card-head">
+              <h3>Data-quality caveats</h3>
+              <span class="pill pill-warn">Must fix before judgement</span>
+            </div>
+            <ul class="caveat-list">
+              <li><strong>Unmarked attendance:</strong> 8B and 8C have no marks for 3 days (24 sessions). Attendance is understated by an estimated 0.6–1.1 pts and cannot be final for those sections.</li>
+              <li><strong>Unpublished grade book:</strong> 8B/8C Math Unit 5 was not published until week 4; the LMS was 3 weeks stale for moderation checks.</li>
+            </ul>
+          </div>
+
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head">
+                <h3>Evidence ledger</h3>
+                <span class="pill pill-quiet">Replayable</span>
+              </div>
+              <div class="table-wrap">
+                <table class="table table-compact">
+                  <thead>
+                    <tr><th>Metric</th><th>Value</th><th>Source</th><th>ID</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>attendance_rate · G8</td><td>94.1% → 86.8%</td><td>iSAMS</td><td><code>EV-1042</code></td></tr>
+                    <tr><td>attendance_rate · 8B</td><td>94.5% → 79.2%</td><td>iSAMS</td><td><code>EV-1043</code></td></tr>
+                    <tr><td>weighted_avg · G8</td><td>76.4 → 69.1</td><td>iSAMS + ManageBac</td><td><code>EV-1051</code></td></tr>
+                    <tr><td>unit5_avg · Math 8B/8C</td><td>64.1 · 8A 75.2</td><td>ManageBac</td><td><code>EV-1058</code></td></tr>
+                    <tr><td>clinic_visits · 8B</td><td>14 (flu-like)</td><td>Clinic</td><td><code>EV-1063</code></td></tr>
+                    <tr><td>cover_lessons · 8B Math</td><td>3</td><td>iSAMS timetable</td><td><code>EV-1064</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="footnote">Open any number in the live product to see query, source scope, as-of time and access check.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Recommended actions</h3>
+                <span class="pill pill-quiet" id="stagedBadge">Staged: 0 of 5</span>
+              </div>
+              <div id="investigationActions"></div>
+              <div class="action-row">
+                <button class="btn btn-primary" id="stageAllBtn">Stage all for approval</button>
+                <button class="btn btn-ghost" id="openApprovalsBtn">Open approvals</button>
+              </div>
+              <div class="footnote">All actions stop at <strong>The Gate</strong>. Nothing is sent or written until a named human approves.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= WORK QUEUE ============================= -->
+        <section class="view" id="view-work" data-view="work" hidden>
+          <div class="page-intro">
+            <h1>Work Queue</h1>
+            <p>Shared tasks between staff and Alan. Handoffs keep context and evidence; no orphan tasks; family anti-fatigue blocks duplicate parent contact.</p>
+          </div>
+          <div class="stat-strip" id="workStats"></div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Open work · Grade 8 review + daily operations</h3>
+              <span class="pill pill-quiet">Due dates in GST</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table" id="workTable">
+                <thead>
+                  <tr><th>Task</th><th>Owner</th><th>Source</th><th>Due</th><th>Status</th></tr>
+                </thead>
+                <tbody id="workBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head"><h3>Coordination graph</h3><span class="pill pill-quiet">Who is waiting on whom</span></div>
+              <div id="coordination"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Decision log</h3><span class="pill pill-quiet">Captured from meetings</span></div>
+              <div id="decisionLog"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= APPROVALS ============================= -->
+        <section class="view" id="view-approvals" data-view="approvals" hidden>
+          <div class="page-intro">
+            <h1>Approvals</h1>
+            <p>Every external send or school-record write stops here. Approval cards show action, destination, content, recipients, evidence, policy checks and a recommendation.</p>
+          </div>
+          <div class="gate-banner card">
+            <div>
+              <strong>The Gate</strong>
+              <span class="muted"> · no approval token → no execution · replay-safe outbox · immutable audit</span>
+            </div>
+            <div class="gate-flags">
+              <span class="pill pill-ok">Consent ✓</span>
+              <span class="pill pill-ok">Curfew ✓</span>
+              <span class="pill pill-ok">PII scrub ✓</span>
+              <span class="pill pill-quiet">Content-hash bound</span>
+            </div>
+          </div>
+          <div class="approval-summary" id="approvalSummary"></div>
+          <div id="approvalList" class="approval-list"></div>
+        </section>
+
+        <!-- ============================= SKILLS ============================= -->
+        <section class="view" id="view-skills" data-view="skills" hidden>
+          <div class="page-intro split-intro">
+            <div>
+              <h1>Skill Library</h1>
+              <p>Versioned, evaluated workflow packages — the school's compounding institutional memory. Skills never widen permissions or bypass The Gate.</p>
+            </div>
+            <div class="intro-actions">
+              <span class="pill pill-ok">10 P0 skills live</span>
+              <span class="pill pill-warn">1 suggestion from repeated work</span>
+            </div>
+          </div>
+          <div id="skillSuggest"></div>
+          <div class="section-head">
+            <h2>Library</h2>
+            <span class="section-sub">Click a skill to inspect procedure, guardrails and evals</span>
+          </div>
+          <div class="grid-3" id="skillGrid"></div>
+        </section>
+
+        <!-- ============================= GRAPH ============================= -->
+        <section class="view" id="view-graph" data-view="graph" hidden>
+          <div class="page-intro">
+            <h1>School Knowledge Graph</h1>
+            <p>Temporal, source-linked, ACL-filtered. The SIS stays the source of truth; the graph stores links, context and evidence, never a remembered child profile.</p>
+          </div>
+          <div class="graph-layout">
+            <div class="card graph-canvas">
+              <div class="card-head"><h3>Grade 8 · attendance &amp; outcomes subgraph</h3><span class="pill pill-quiet">Synthetic</span></div>
+              <svg id="graphSvg" viewBox="0 0 780 520" role="img" aria-label="Knowledge graph of Grade 8 attendance and grades"></svg>
+              <div class="graph-legend">
+                <span><i class="dot dot-cohort"></i>Cohort</span>
+                <span><i class="dot dot-risk"></i>Signal / driver</span>
+                <span><i class="dot dot-policy"></i>Policy</span>
+                <span><i class="dot dot-evidence"></i>Evidence</span>
+              </div>
+            </div>
+            <aside class="card graph-info" id="graphInfo"></aside>
+          </div>
+        </section>
+
+        <!-- ============================= MEMORY ============================= -->
+        <section class="view" id="view-memory" data-view="memory" hidden>
+          <div class="page-intro">
+            <h1>Memory</h1>
+            <p>Five stores, provenance on everything, ACL-aware retrieval. Student facts are never memorised — Alan stores how to find and compute them.</p>
+          </div>
+          <div class="memory-rule card">
+            <div class="rule-mark">!</div>
+            <div>
+              <strong>Hard rule: student facts are never remembered.</strong>
+              <p class="muted">The SIS/LMS is the source of truth. Derived views are recomputed on read with a citation and as-of time. Memory stores school conventions, staff preferences, workflow lessons and where to look.</p>
+            </div>
+          </div>
+          <div class="grid-5" id="memoryStores"></div>
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head"><h3>What Alan knows about you</h3><span class="pill pill-quiet">Staff profile · private</span></div>
+              <div id="userMemory"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Learning journey</h3><span class="pill pill-quiet">Editable · audited</span></div>
+              <div id="journey"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= MATRIX ============================= -->
+        <section class="view" id="view-matrix" data-view="matrix" hidden>
+          <div class="page-intro">
+            <h1>Access Matrix</h1>
+            <p>Role + attribute + relationship-based access. The agent's authority is the intersection of the caller's role, the skill scope, the data ACL and the approval policy — never more.</p>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Role × data domain</h3>
+              <div class="legend-inline">
+                <span><b class="code c-f">F</b> full</span>
+                <span><b class="code c-c">C</b> cohort</span>
+                <span><b class="code c-a">A</b> aggregate</span>
+                <span><b class="code c-m">M</b> masked</span>
+                <span><b class="code c-n">N</b> none</span>
+                <span><b class="code c-dr">DR</b> draft</span>
+                <span><b class="code c-ap">AP</b> approve</span>
+                <span><b class="code c-au">AU</b> audit</span>
+                <span><b class="code c-cf">CF</b> config</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table matrix-table" id="matrixTable"></table>
+            </div>
+            <div class="footnote">Highlighted row = current viewing role. Click any cell for its obligation note. Full per-field matrix is policy-as-code and tested in CI.</div>
+          </div>
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head"><h3>Cell detail</h3><span class="pill pill-quiet" id="cellBadge">Select a cell</span></div>
+              <div id="cellInfo" class="cell-info">Click a cell in the matrix to see the access rule and obligations.</div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Autonomy ladder</h3><span class="pill pill-quiet">Per role × action class</span></div>
+              <div class="ladder" id="ladder"></div>
+            </div>
+          </div>
+          <div class="card gap-top">
+            <div class="card-head"><h3>Approval authority (examples)</h3><span class="pill pill-quiet">Named humans only</span></div>
+            <div class="table-wrap">
+              <table class="table table-compact">
+                <thead><tr><th>Action</th><th>Who can approve</th><th>Class</th><th>Notes</th></tr></thead>
+                <tbody>
+                  <tr><td>Attendance letters / parent notice</td><td>Attendance Officer · Head of Year · Principal</td><td>L3</td><td>Consent + curfew checked per family</td></tr>
+                  <tr><td>Clinic notice / medication write</td><td>School Nurse</td><td>L3</td><td>Medication gaps are hard gates</td></tr>
+                  <tr><td>Grade publication / report release</td><td>Teacher moderation + Head of Academic</td><td>L5</td><td>Two-key approval; evidence required</td></tr>
+                  <tr><td>Fee reminder / escalation</td><td>Bursar (+ Principal for escalation)</td><td>L3 / L5</td><td>Family anti-fatigue checked</td></tr>
+                  <tr><td>Safeguarding referral</td><td>Designated Safeguarding Lead</td><td>Human decision</td><td>Agent prepares evidence only</td></tr>
+                  <tr><td>Role / permission change</td><td>IT Admin + Principal</td><td>L5</td><td>Two-key + recertification + audit</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card gap-top">
+            <div class="card-head"><h3>Enforced at four layers</h3><span class="pill pill-quiet">Model never sees raw tables</span></div>
+            <div class="grid-4">
+              <div class="mini-card"><strong>1 · Identity</strong><span>SSO, MFA, SCIM; scoped service identities owned by a role.</span></div>
+              <div class="mini-card"><strong>2 · Policy-as-code</strong><span>Every API/tool call returns allow/deny + obligations; CI tests every matrix cell.</span></div>
+              <div class="mini-card"><strong>3 · Data</strong><span>Row-level security, governed views, field masks, encrypted D4 fields, ACL-tagged retrieval.</span></div>
+              <div class="mini-card"><strong>4 · Tool gateway</strong><span>Actor context injected outside the model; write tools require a signed approval token.</span></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================= CONNECTORS ============================= -->
+        <section class="view" id="view-connectors" data-view="connectors" hidden>
+          <div class="page-intro">
+            <h1>Connectors &amp; Data Health</h1>
+            <p>Read-first integration fabric. Certified connectors, a universal API adapter, a read-only DB/CDC bridge, file drops, and supervised browser automation as a last resort.</p>
+          </div>
+          <div class="connector-ladder card">
+            <div class="ladder-steps">
+              <span class="step-dot active">1</span><span>Certified</span>
+              <span class="arrow">→</span>
+              <span class="step-dot">2</span><span>API</span>
+              <span class="arrow">→</span>
+              <span class="step-dot">3</span><span>DB / CDC</span>
+              <span class="arrow">→</span>
+              <span class="step-dot">4</span><span>File drop</span>
+              <span class="arrow">→</span>
+              <span class="step-dot">5</span><span>Supervised RPA</span>
+            </div>
+            <span class="pill pill-quiet">Writes always through The Gate</span>
+          </div>
+          <div class="grid-3" id="connectorGrid"></div>
+        </section>
+
+        <!-- ============================= ROI ============================= -->
+        <section class="view" id="view-roi" data-view="roi" hidden>
+          <div class="page-intro">
+            <h1>ROI &amp; Plan</h1>
+            <p>Every value claim is measured by the ROI Ledger — not a marketing estimate. Synthetic pilot numbers shown for illustration.</p>
+          </div>
+          <div class="grid-4 kpi-row" id="roiStats"></div>
+          <div class="grid-2 gap-top">
+            <div class="card">
+              <div class="card-head"><h3>Illustrative pilot value</h3><span class="pill pill-quiet">Term 1 · synthetic</span></div>
+              <div id="roiBars"></div>
+              <div class="footnote">Break-even: AED 70,000 ÷ AED 110 loaded cost ≈ 636 h/year ≈ 13 admin hours/week across the school.</div>
+            </div>
+            <div class="card price-card">
+              <div class="eyebrow">Foundation · per school / year</div>
+              <div class="price">AED 70,000</div>
+              <p class="muted">≈ AED 5,833 / month · less than a part-time admin role</p>
+              <ul class="check-list">
+                <li>All seven surfaces + role workspaces</li>
+                <li>2 certified SIS/LMS connectors + Microsoft 365 or Google Workspace</li>
+                <li>P0 skill library, The Gate, proactive briefs &amp; sentinels</li>
+                <li>100 active staff fair use · onboarding · monthly ROI report</li>
+              </ul>
+              <div class="price-foot">Group from AED 250k/yr · Enterprise from AED 180k/school/yr · Pilot AED 15–25k (credited)</div>
+            </div>
+          </div>
+          <div class="card gap-top">
+            <div class="card-head"><h3>Delivery phases</h3><span class="pill pill-quiet">Plan only</span></div>
+            <div class="phase-row" id="phaseRow"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="drawer-backdrop" id="drawer" hidden>
+    <div class="drawer-panel" id="drawerPanel" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
