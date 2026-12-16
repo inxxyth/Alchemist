@@ -34,7 +34,7 @@ export interface TemplateListResponse {
 export const TEMPLATE_KINDS = ["DOCX", "XLSX", "PPTX", "PDF"] as const;
 
 export const TEMPLATE_EMPTY =
-  "No school template yet. Alan uses the shipped template contract.";
+  "No school template yet. Veylora uses the shipped template contract.";
 
 export const TEMPLATE_UNAVAILABLE =
   "The template registry is unavailable. Nothing was changed.";

@@ -86,7 +86,7 @@ export function TeamsStagedCard() {
             ))}
           </ul>
           <p className="muted">{t("teamsStagedDetail")}</p>
-          <Link className="btn btn-ghost" to="/approvals">
+          <Link className="btn btn-ghost" to="/chat">
             {t("whatsappOpenApprovals")}
           </Link>
         </>

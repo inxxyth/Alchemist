@@ -10,12 +10,12 @@ async function signIn(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 }
 
 test("a goal opens the continuous workspace with a threadline", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await page.getByRole("button", { name: "Cowork", exact: true }).click();
   await page
     .getByRole("textbox", { name: "How can I help you today?" })
@@ -37,7 +37,7 @@ test("the work panel exposes activity, files and evidence as drawers", async ({
   page,
 }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await page
     .getByRole("textbox", { name: "How can I help you today?" })
     .fill("How many students are in Grade 8?");

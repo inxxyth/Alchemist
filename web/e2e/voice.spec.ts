@@ -11,8 +11,8 @@ async function openThread(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   const composer = page.getByTestId("agent-composer");
   await composer.getByRole("textbox").fill("How many students are in Grade 9?");
   await composer.getByRole("button", { name: "Send", exact: true }).click();

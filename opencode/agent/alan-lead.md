@@ -1,7 +1,6 @@
 ---
 description: "Orchestrates Alan/Alchemist work end to end: plans, delegates, integrates, verifies, and owns the release gate."
 mode: primary
-steps: 24
 color: "#2a78d6"
 permissions:
   - action: edit

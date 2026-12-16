@@ -84,17 +84,12 @@ const WORKBENCH_DETAIL_KEYS: Record<string, MessageKey> = {
   "/connectors": "connectorsSubtitle",
 };
 
+// Deep purge (2026-12-12): the workbench now lists only Alan's own
+// surviving surfaces; links to deleted standalone pages were removed.
 const WORKBENCH_GROUPS: { labelKey: MessageKey; paths: string[] }[] = [
   {
     labelKey: "navWork",
-    paths: [
-      "/", "/agent", "/attendance", "/clinic", "/compliance", "/grading",
-      "/curriculum", "/substitutes", "/executive", "/sinker", "/artifacts",
-    ],
-  },
-  {
-    labelKey: "navTrust",
-    paths: ["/approvals", "/audit", "/graph"],
+    paths: ["/artifacts", "/operations"],
   },
   {
     labelKey: "navSettings",

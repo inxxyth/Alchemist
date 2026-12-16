@@ -280,12 +280,10 @@ export async function streamAgentGoalEvents(
 
 export const api = {
   hostConfig: async (): Promise<HostConfig> => {
-    const host = await request<HostConfig>("/api/v1/host");
-    const primary = host.theme?.primary;
-    if (primary) {
-      document.documentElement.style.setProperty("--accent", primary);
-    }
-    return host;
+    // The Stillwater palette owns --accent. The host's theme colour is still
+    // returned to the caller, but it no longer repaints the app (it used to
+    // force the whole site to the manifest's brand colour).
+    return request<HostConfig>("/api/v1/host");
   },
   exchangeLaunch: async (
     assertion: string,

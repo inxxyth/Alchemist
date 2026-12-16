@@ -76,7 +76,7 @@ export interface ArtifactEditResponse {
 }
 
 export const ARTIFACT_EMPTY =
-  "No artifact has been generated yet. Ask Alan to render a lesson deck, rubric or worksheet.";
+  "No artifact has been generated yet. Ask Veylora to render a lesson deck, rubric or worksheet.";
 
 export const ARTIFACT_UNAVAILABLE =
   "The artifact registry is unavailable. Nothing was downloaded.";

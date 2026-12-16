@@ -147,7 +147,7 @@ describe("plugin tabs", () => {
   it("defaults to Overview first", () => {
     expect(DEFAULT_TAB).toBe("overview");
     expect(PLUGIN_TABS[0].id).toBe("overview");
-    expect(PLUGIN_TABS.map((tab) => tab.label)).toEqual(["Overview", "Alan", "Workbench"]);
+    expect(PLUGIN_TABS.map((tab) => tab.label)).toEqual(["Overview", "Veylora", "Workbench"]);
   });
 
   it("drops Workbench from the standalone chat surface", () => {

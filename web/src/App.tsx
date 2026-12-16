@@ -5,22 +5,19 @@ import { Layout } from "./components/Layout";
 import { LocaleProvider } from "./components/LocaleProvider";
 import { UiModeProvider } from "./components/UiModeProvider";
 import { HostBridgeProvider } from "./components/plugin/HostBridge";
-import { Audit, Approvals } from "./pages/Approvals";
 import { Artifacts } from "./pages/Artifacts";
-import { Attendance } from "./pages/Attendance";
+import { Approvals } from "./pages/Approvals";
 import { Chat } from "./pages/Chat";
-import { Clinic } from "./pages/Clinic";
-import { Compliance } from "./pages/Compliance";
 import { Connectors } from "./pages/Connectors";
-import { Curriculum } from "./pages/Curriculum";
-import { Dashboard } from "./pages/Dashboard";
-import { Grading } from "./pages/Grading";
-import { Graph } from "./pages/Graph";
 import { Operations } from "./pages/Operations";
 import { Plugin } from "./pages/Plugin";
-import { Substitutes } from "./pages/Substitutes";
 import { Templates } from "./pages/Templates";
 
+// Deep purge (owner decision, 2026-12-12): Alan is the product. The
+// standalone school-ops screens (Dashboard/Attendance/Clinic/Grading/…)
+// are gone; the SPA keeps only Alan's own surfaces — plugin shell, chat,
+// operations, artifacts, connectors and templates — over the same
+// engine in main.py that Alan's tools call.
 function Routing() {
   return (
     <BrowserRouter basename={appBase()}>
@@ -29,8 +26,8 @@ function Routing() {
           <Route
             index
             element={
-              <RequirePermission permission="dashboard">
-                <Dashboard />
+              <RequirePermission permission="chat">
+                <Plugin />
               </RequirePermission>
             }
           />
@@ -59,66 +56,18 @@ function Routing() {
             }
           />
           <Route
+            path="approvals"
+            element={
+              <RequirePermission permission="chat">
+                <Approvals />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="artifacts"
             element={
               <RequirePermission permission="chat">
                 <Artifacts />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="attendance"
-            element={
-              <RequirePermission permission="approvals">
-                <Attendance />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="clinic"
-            element={
-              <RequirePermission permission="clinic">
-                <Clinic />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="compliance"
-            element={
-              <RequirePermission permission="compliance">
-                <Compliance />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="grading"
-            element={
-              <RequirePermission permission="curriculum">
-                <Grading />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="curriculum"
-            element={
-              <RequirePermission permission="curriculum">
-                <Curriculum />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="substitutes"
-            element={
-              <RequirePermission permission="substitutes">
-                <Substitutes />
-              </RequirePermission>
-            }
-          />
-          <Route
-            path="approvals"
-            element={
-              <RequirePermission permission="approvals">
-                <Approvals />
               </RequirePermission>
             }
           />
@@ -139,22 +88,13 @@ function Routing() {
             }
           />
           <Route
-            path="audit"
+            path="*"
             element={
-              <RequirePermission permission="audit">
-                <Audit />
+              <RequirePermission permission="chat">
+                <Plugin />
               </RequirePermission>
             }
           />
-          <Route
-            path="graph"
-            element={
-              <RequirePermission permission="graph">
-                <Graph />
-              </RequirePermission>
-            }
-          />
-          <Route path="*" element={<Dashboard />} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -11,12 +11,12 @@ async function signIn(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 }
 
 async function openPlugin(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/plugin$/);
   await expect(page.getByTestId("alan-plugin")).toBeVisible();
 }
@@ -25,7 +25,7 @@ test("agent home renders the composer and no external action control", async ({
   page,
 }) => {
   await openPlugin(page);
-  await expect(page.getByRole("main", { name: "Alan agent home" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Veylora agent home" })).toBeVisible();
   await expect(page.getByTestId("agent-composer")).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "How can I help you today?" }),
@@ -44,7 +44,7 @@ test("agent home renders the composer and no external action control", async ({
   await expect(page.getByText(/clinic\.episode\.|grading\.submission\./)).toHaveCount(0);
   await expect(
     page
-      .getByRole("main", { name: "Alan agent home" })
+      .getByRole("main", { name: "Veylora agent home" })
       .getByRole("button", { name: /approve|execute|send email|send notice/i }),
   ).toHaveCount(0);
 });
@@ -77,6 +77,6 @@ test("home stays within 360 px and mirrors in Arabic", async ({ page }) => {
 
   await page.getByRole("button", { name: "Switch language" }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect(page.getByRole("main", { name: "الصفحة الرئيسية لآلان" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "الصفحة الرئيسية لفيلورا" })).toBeVisible();
   await expect(page.getByTestId("agent-composer")).toBeVisible();
 });

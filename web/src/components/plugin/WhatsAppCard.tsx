@@ -126,7 +126,7 @@ export function WhatsAppCard() {
                     {draftApprovalId(data.draft)}
                   </p>
                 ) : null}
-                <Link className="btn btn-ghost" to="/approvals">
+                <Link className="btn btn-ghost" to="/chat">
                   {t("whatsappOpenApprovals")}
                 </Link>
               </>

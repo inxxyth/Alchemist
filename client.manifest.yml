@@ -27,7 +27,7 @@ branding:
   tagline: "School operations"          # VITE_PRODUCT_TAGLINE
   logo_url: ""                          # VITE_LOGO_URL (empty = initials mark)
   colors:
-    primary: "#ff2e88"                  # VITE_BRAND_PRIMARY
+    primary: "#3d6fd6"                  # VITE_BRAND_PRIMARY
   locales: ["en", "ar"]
   default_locale: "en"                  # VITE_LOCALE (en | ar)
 
@@ -77,5 +77,5 @@ host:
     "School Nurse": "nurse"
     "Lead Nurse": "nurse"
   theme:
-    primary: "#ff2e88"
+    primary: "#3d6fd6"
     mode: "synthetic"

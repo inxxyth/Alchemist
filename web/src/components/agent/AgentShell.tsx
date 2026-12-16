@@ -39,6 +39,7 @@ import {
   initialGoalEventState,
 } from "../../lib/agentEvents";
 import { WORKBENCH_LINKS } from "../../lib/plugin";
+import { AlanMark } from "../AlanMark";
 import { useLocale } from "../LocaleProvider";
 import { InlineArtifacts } from "../chat/InlineArtifacts";
 import { MessageBubble } from "../chat/MessageBubble";
@@ -64,7 +65,7 @@ function runningRun(run: ChatRun | null): boolean {
 }
 
 function titleFromGoal(goal: AgentGoal | null): string {
-  return goal ? shortGoal(goal.goal_text, 110) : "Alan";
+  return goal ? shortGoal(goal.goal_text, 110) : "Veylora";
 }
 
 export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
@@ -385,18 +386,6 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
       data-testid={variant === "plugin" ? "alan-plugin" : "alan-chat"}
     >
       <header className="alan-agent-chrome">
-        <button
-          type="button"
-          className="alan-agent-wordmark"
-          onClick={newGoal}
-          aria-label="Alan home"
-        >
-          <span className="alan-agent-mark" aria-hidden="true">⚗</span>
-          <span className="alan-agent-wordmark-copy">
-            <span>Alan</span>
-            <small>by Alchemist</small>
-          </span>
-        </button>
         <div className="alan-agent-chrome-actions">
           <button
             type="button"
@@ -446,9 +435,8 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
       {!activeThreadId ? (
         <div className="alan-agent-home-layout">
           <main className="alan-agent-home" aria-label={t("agentHomeAria")}>
-            <p className="alan-agent-home-eyebrow">Alan · School operations</p>
+            <p className="alan-agent-home-eyebrow">Veylora · School operations</p>
           <div className="alan-agent-greeting">
-            <span className="alan-agent-mark alan-agent-mark-large" aria-hidden="true">⚗</span>
             <h1>{greeting}</h1>
           </div>
           <p className="alan-agent-context">
@@ -520,7 +508,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
                       ? t("caughtLive")
                       : t("agentActivity")}
                 </p>
-                <h1>{threadTitle ?? (goal ? titleFromGoal(goal) : "Alan")}</h1>
+                <h1>{threadTitle ?? (goal ? titleFromGoal(goal) : "Veylora")}</h1>
                 {goal?.waiting_reason ? (
                   <p className="alan-agent-waiting" role="status">
                     {goal.waiting_reason}
@@ -553,7 +541,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
             >
               {chat.messages.length === 0 ? (
                 <div className="alan-agent-empty">
-                  <span className="alan-agent-mark" aria-hidden="true">⚗</span>
+                  <span className="alan-agent-mark" aria-hidden="true"><AlanMark size={26} /></span>
                   <p>{t("agentAskIntro")}</p>
                 </div>
               ) : (
@@ -569,7 +557,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
             />
             {latestRun?.refusal_reason ? (
               <p className="alan-agent-note" role="status">
-                Alan stopped: {latestRun.refusal_reason}
+                Veylora stopped: {latestRun.refusal_reason}
               </p>
             ) : null}
 
@@ -631,7 +619,7 @@ export function AgentShell({ variant }: { variant: "plugin" | "chat" }) {
               </button>
             </header>
             <p className="muted">
-              Existing school pages remain available. Alan is the agent surface;
+              Existing school pages remain available. Veylora is the agent surface;
               these are the underlying desks.
             </p>
             <ul className="alan-workbench-links">

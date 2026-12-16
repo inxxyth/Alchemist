@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 });
 
 test("the artifact viewer shows real counts, citations and a working download", async ({
@@ -122,7 +122,7 @@ test("the artifact viewer shows real counts, citations and a working download", 
 });
 
 test("the artifact page is reachable from the Workbench drawer", async ({ page }) => {
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await page.getByRole("button", { name: "Workbench" }).click();
   const workbench = page.getByRole("dialog", { name: "Workbench" });
   const link = workbench.getByRole("link", { name: "Artifacts" });

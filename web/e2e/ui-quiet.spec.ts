@@ -10,12 +10,12 @@ async function signIn(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 }
 
 test("the home has one composer and no exposed tool trace", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await expect(page.getByTestId("agent-composer")).toHaveCount(1);
   await expect(page.locator("code")).toHaveCount(0);
   await expect(page.getByTestId("agent-threadline")).toHaveCount(0);
@@ -26,7 +26,7 @@ test("the home has one composer and no exposed tool trace", async ({ page }) => 
 
 test("the agent home fits 360 px", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(page.getByTestId("agent-composer")).toBeVisible();
   const overflow = await page.evaluate(() => ({

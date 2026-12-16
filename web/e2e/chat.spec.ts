@@ -10,7 +10,7 @@ async function signIn(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 }
 
 async function openChat(page: Page): Promise<void> {

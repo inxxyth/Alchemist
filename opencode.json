@@ -43,6 +43,18 @@
     { "action": "tool.use", "resource": "shell:rm -rf *", "effect": "deny" },
     { "action": "tool.use", "resource": "edit:.env*", "effect": "deny" }
   ],
+  "mcp": {
+    "servers": {
+      "postiz": {
+        "type": "remote",
+        "url": "https://mcp.postiz.com/mcp-oauth-dynamic"
+      },
+      "buffer": {
+        "type": "remote",
+        "url": "https://mcp.buffer.com/mcp"
+      }
+    }
+  },
   "watcher": {
     "ignore": [
       "my-video/**",

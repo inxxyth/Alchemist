@@ -33,9 +33,10 @@ export const branding: {
  */
 const en = {
   // Navigation (the 13 Workbench page bodies stay out of scope).
-  plugin: "Alan",
+  plugin: "Veylora",
   chat: "Chat",
   artifacts: "Artifacts",
+  operations: "Operations",
   dashboard: "Dashboard",
   agent: "Agent",
   attendance: "Attendance",
@@ -58,7 +59,7 @@ const en = {
   accessDenied: "Not available for your role",
   accessDeniedDetail:
     "Ask a school administrator to grant the required permission.",
-  signInTitle: "Sign in to Alan",
+  signInTitle: "Sign in to Veylora",
   signInDetail:
     "Open this dashboard from your school system for single sign-on, or enter a service key for local development.",
   serviceKey: "Service API key",
@@ -78,6 +79,9 @@ const en = {
   uiExpert: "Expert",
   uiModeAria: "Detail level",
   uiModeHelp: "Simple hides technical detail until you ask for it.",
+  themeAria: "Appearance",
+  themeLight: "Day",
+  themeDark: "Night",
   technicalDetails: "Technical details",
   showAllSignals: "Show all signals",
   overviewSignals: "Signals",
@@ -87,14 +91,14 @@ const en = {
   approvalSummary: "Approval outcomes",
 
   // Plugin shell.
-  pluginTitle: "Alchemist · Alan",
+  pluginTitle: "Alchemist · Veylora",
   humanApprovalRequired: "Human approval required",
-  alanSections: "Alan sections",
+  alanSections: "Veylora sections",
   tabOverview: "Overview",
-  tabAlan: "Alan",
+  tabAlan: "Veylora",
   tabWorkbench: "Workbench",
   alanGuardrail:
-    "Alan reads, explains, renders and proposes — nothing is sent without human approval.",
+    "Veylora reads, explains, renders and proposes — nothing is sent without human approval.",
   conversationsHeading: "Conversations",
   conversationsAria: "Conversations",
   newConversation: "New conversation",
@@ -134,7 +138,7 @@ const en = {
   subagentSteps: "{count} step(s)",
   proposalHeading: "Approval required",
   proposalBody:
-    "Alan prepared this proposal. Nothing is sent or saved until a named human approves it.",
+    "Veylora prepared this proposal. Nothing is sent or saved until a named human approves it.",
   proposalAction: "Action {id}",
   proposalLink: "Open the approval inbox",
   artifactsHeading: "Files from this answer",
@@ -175,7 +179,7 @@ const en = {
     "Your own Gmail and Google Calendar: connect, revoke, health and a read-only inbox preview.",
   connectorSettingsAria: "Connector settings",
   connectorReadOnlyNote:
-    "Read and draft only. Alan never sends from this page; sending stays behind an approval.",
+    "Read and draft only. Veylora never sends from this page; sending stays behind an approval.",
   connectorGmail: "Gmail",
   connectorCalendar: "Google Calendar",
   connectorStatusFixture: "Fixture (synthetic)",
@@ -213,7 +217,7 @@ const en = {
   whatsappTitle: "WhatsApp Business",
   whatsappAria: "WhatsApp inbound, draft and delivery receipts",
   whatsappReadOnly:
-    "Read-only: Alan cannot send, draft or approve from this card. Sending stays behind the approval gate.",
+    "Read-only: Veylora cannot send, draft or approve from this card. Sending stays behind the approval gate.",
   whatsappTransportReady: "Cloud API configured",
   whatsappTransportBlocked: "Cloud API not configured",
   whatsappOfficialOnly:
@@ -255,7 +259,7 @@ const en = {
   teamsStagedAria: "Messages staged for Teams approval",
   teamsStagedEmpty: "No Teams message is staged.",
   teamsStagedDetail:
-    "Nothing has been sent. Approval happens on the approvals page; Alan cannot send.",
+    "Nothing has been sent. Approval happens on the approvals page; Veylora cannot send.",
   teamsNothingSent: "Nothing sent yet",
   teamsAwaitingApproval: "Awaiting approval",
   teamsChannelFallback: "Teams channel",
@@ -276,7 +280,7 @@ const en = {
   teamsChannelContextBlocked: "Channel unavailable: {reason}",
   teamsNotesTitle: "Notes from a shared transcript",
   teamsNotesHelp:
-    "Paste the transcript the organiser shared. Alan proposes; a human decides.",
+    "Paste the transcript the organiser shared. Veylora proposes; a human decides.",
   teamsNotesPlaceholder: "Paste the shared transcript…",
   teamsNotesParse: "Read transcript",
   teamsNotesEmpty: "No action or decision line was found.",
@@ -293,7 +297,7 @@ const en = {
   teamsEvidenceAria: "Brief evidence sources",
 
   // Overview.
-  overviewAria: "Alan overview",
+  overviewAria: "Veylora overview",
   greeting: "Good morning. Here is what needs you today.",
   overviewAsOf: "As of {as_of} · computed from live rows",
   packLabel: "pack {pack}",
@@ -336,11 +340,40 @@ const en = {
   needsYou: "Needs you",
   waiting: "{count} waiting",
   approvalsBody:
-    "A named human approves or rejects every external action. Alan cannot approve or execute anything.",
+    "A named human approves or rejects every external action. Veylora cannot approve or execute anything.",
   nothingStaged: "Nothing is staged yet.",
   nothingStagedDetail:
-    "Approvals appear here only after a named human stages the action. Alan cannot approve or execute anything.",
+    "Approvals appear here only after a named human stages the action. Veylora cannot approve or execute anything.",
   openApprovals: "Open approvals",
+  opsUpdated: "Updated {as_of}",
+  opsWatching: "Things Veylora is watching",
+  opsMessages: "Messages",
+  opsConnections: "Connections and data",
+  waitingForYou: "Waiting for you",
+  waitingForYouDetail:
+    "{count} waiting for your decision. Nothing is sent until you approve it.",
+  opsAllClear: "All clear. Nothing is waiting for your decision.",
+  approvalsSubtitle:
+    "Things Veylora prepared for you. Read each one, then approve or reject. Nothing is sent until you approve.",
+  approvalsEmptyTitle: "Nothing is waiting for you",
+  approvalsEmptyDetail:
+    "When Veylora prepares something that needs a person, it will appear here. Veylora never sends anything on its own.",
+  approvalsLoading: "Loading things waiting for you…",
+  approvalWhy: "Why Veylora prepared this",
+  approvalChecksTitle: "Checks before sending",
+  approvalReady: "Ready — everything checked out.",
+  approvalBlocked:
+    "Not ready yet. Something below needs attention before this can be sent.",
+  approvalApprove: "Approve",
+  approvalReject: "Reject",
+  approvalApproveAnyway: "I understand — approve anyway",
+  approvalWorking: "Working…",
+  approvalDoneApproved: "Approved. Veylora will take it from here.",
+  approvalDoneRejected: "Rejected. Nothing will be sent.",
+  approvalDetailsShow: "See details",
+  approvalDetailsHide: "Hide details",
+  approvalForName: "For {name}",
+  approvalStudent: "Student",
   noOverviewData: "The overview returned no data.",
   loadingOverview: "Loading the overview…",
   events: "events",
@@ -364,18 +397,18 @@ const en = {
   briefNoReason: "no readable source for this brief.",
 
   // Agent-first Alan surface.
-  agentHomeAria: "Alan agent home",
+  agentHomeAria: "Veylora agent home",
   agentComposerPlaceholder: "How can I help you today?",
   agentChat: "Chat",
   agentCowork: "Cowork",
-  agentHigh: "Alan · High",
+  agentHigh: "Veylora · High",
   agentQuick: "Quick",
   agentDeep: "Deep",
   agentReady: "Ready",
   agentUnavailable: "Agentic reasoning unavailable",
   agentPulse: "Pulse",
-  agentActiveWork: "What Alan is doing",
-  agentNoActive: "Nothing is running. Give Alan a problem to solve.",
+  agentActiveWork: "What Veylora is doing",
+  agentNoActive: "Nothing is running. Give Veylora a problem to solve.",
   agentRecent: "Recent goals",
   agentGoals: "Goals",
   agentWorkbench: "Workbench",
@@ -388,16 +421,16 @@ const en = {
   agentOpen: "Open",
   agentGst: "GST",
   agentNoGoals: "No goals yet.",
-  agentAskIntro: "Alan can investigate a problem, use school data and policy, and prepare the work.",
+  agentAskIntro: "Veylora can investigate a problem, use school data and policy, and prepare the work.",
   agentHandoff:
-    "Alan reads, investigates, prepares and proposes. Nothing is sent and no school record changes without a named human approval.",
+    "Veylora reads, investigates, prepares and proposes. Nothing is sent and no school record changes without a named human approval.",
   agentStop: "Stop",
   agentRedirect: "Redirect",
   caughtTitle: "Things I've caught on to",
   caughtLive: "Proactive · live",
   caughtLede:
     "I watch attendance, the clinic and grading. When something needs you, it lands here.",
-  caughtOnLookout: "Alan's on the lookout",
+  caughtOnLookout: "Veylora's on the lookout",
   caughtNothing:
     "Nothing needs you right now. I'll tap you here when something does.",
   caughtWatching:
@@ -412,16 +445,22 @@ const en = {
   caughtRecently: "Caught recently",
   caughtOpening: "Opening…",
   caughtDismiss: "Dismiss",
+  caughtStored: "{count} caught — tap to review",
+  presenceAria: "Veylora today",
+  presenceQuickAsks: "Ask Veylora fast",
+  presenceAskToday: "What needs me today?",
+  presenceAskAbsences: "Any absences to chase?",
+  presenceAskApprovals: "What's waiting for my approval?",
   caughtUnread: "New",
   caughtDisclaimer:
-    "Alan shows the evidence and proposes. Nothing is sent without your approval.",
+    "Veylora shows the evidence and proposes. Nothing is sent without your approval.",
   caughtLoading: "Looking at what changed…",
   caughtError: "I lost the thread for a moment. The school data is still safe.",
   caughtRetry: "Try again",
-  caughtThinking: "Alan is looking into it…",
+  caughtThinking: "Veylora is looking into it…",
 
   // Chat and evidence.
-  askAlan: "Ask Alan",
+  askAlan: "Ask Veylora",
   composerPlaceholder:
     "Ask about the roster, attendance or a policy risk type. Ctrl/Cmd+Enter sends.",
   send: "Send",
@@ -430,7 +469,7 @@ const en = {
     "Push-to-talk is available; voice can never approve anything, and typing always works.",
   voiceConsentTitle: "Voice consent",
   voiceConsentBody:
-    "Alan turns your speech into text and stores the transcript with this conversation. No audio is stored, and you can stop and type instead at any time.",
+    "Veylora turns your speech into text and stores the transcript with this conversation. No audio is stored, and you can stop and type instead at any time.",
   voiceConsentFixture:
     "The live voice stack is not configured ({missing}), so this build uses a synthetic transcript and never opens the microphone.",
   voiceConsentAllow: "Allow voice",
@@ -455,7 +494,7 @@ const en = {
   voiceModeCallAssist: "Call assist",
   voiceIndicatorActive: "active — no audio is recorded",
   voiceEnd: "End",
-  voiceWakeFixture: "Say “Hey Alan” (fixture)",
+  voiceWakeFixture: "Say “Hey Veylora” (fixture)",
   voiceCallFixture: "Suggest from a call line (fixture)",
   voiceHandsFreeNote:
     "Hands-free fixture: needs {missing}. Nothing listens until you start it.",
@@ -472,7 +511,7 @@ const en = {
   speakerYou: "You",
   speakerTool: "Tool",
   speakerSystem: "System",
-  speakerAlan: "Alan",
+  speakerAlan: "Veylora",
   refusalNoEvidence: "No admissible evidence for this question.",
   cancelledByYou: "Stopped by you.",
   tableCaption: "Table",
@@ -631,7 +670,7 @@ const en = {
   artifactPresent: "File is present in the school workspace.",
   artifactAbsent: "The registry row exists, but the file is missing.",
   artifactEmpty:
-    "No artifact has been generated yet. Ask Alan to render a lesson deck, rubric or worksheet.",
+    "No artifact has been generated yet. Ask Veylora to render a lesson deck, rubric or worksheet.",
   artifactUnavailable:
     "The artifact registry is unavailable. Nothing was downloaded.",
 
@@ -671,7 +710,7 @@ const en = {
   templateRolledBack: "Rolled back one version.",
   templateReset: "Using the shipped template.",
   templateEmpty:
-    "No school template yet. Alan uses the shipped template contract.",
+    "No school template yet. Veylora uses the shipped template contract.",
   templateEmptyDetail:
     "Create the first version below; it starts inactive until you activate it.",
   templateLoading: "Loading school templates…",
@@ -694,7 +733,7 @@ const en = {
   // Day 18 — host integration.
   hostTitle: "School integration",
   hostDetail:
-    "Read-only. Alan never changes your school system, and this card cannot send or approve anything.",
+    "Read-only. Veylora never changes your school system, and this card cannot send or approve anything.",
   hostStatusLabel: "Host status",
   hostStatusFixture: "Fixture host",
   hostStatusConfigured: "Configured host",
@@ -707,7 +746,7 @@ const en = {
   hostHostRole: "Host role",
   hostMappedRole: "Mapped role",
   hostRoleUnmapped:
-    "Your school role is not mapped yet. Ask your administrator. Alan stays at least privilege until it is.",
+    "Your school role is not mapped yet. Ask your administrator. Veylora stays at least privilege until it is.",
   hostEmbed: "Embed URL",
   hostAncestors: "Allowed host origins",
   hostFallback: "If your school blocks framing",
@@ -720,16 +759,17 @@ const en = {
   hostReadOnly: "No secret, token or parent contact is shown on this card.",
   hostLaunchRefused: "The school sign-in was refused ({code}).",
   hostLaunchRefusedDetail:
-    "Nothing was opened. Ask your administrator to launch Alan again from the school system.",
+    "Nothing was opened. Ask your administrator to launch Veylora again from the school system.",
   hostClose: "Close",
 } as const;
 
 export type MessageKey = keyof typeof en;
 
 const ar: Record<MessageKey, string> = {
-  plugin: "آلان",
+  plugin: "فيلورا",
   chat: "المحادثة",
   artifacts: "الملفات",
+  operations: "العمليات",
   dashboard: "لوحة المعلومات",
   agent: "العميل الذكي",
   attendance: "الحضور",
@@ -751,7 +791,7 @@ const ar: Record<MessageKey, string> = {
   language: "English",
   accessDenied: "غير متاح لدورك",
   accessDeniedDetail: "اطلب من مسؤول النظام المدرسي منحك الصلاحية المطلوبة.",
-  signInTitle: "تسجيل الدخول إلى Alan",
+  signInTitle: "تسجيل الدخول إلى فيلورا",
   signInDetail:
     "افتح لوحة المعلومات من نظام مدرستك للدخول الموحّد، أو أدخل مفتاح خدمة للتطوير المحلي.",
   serviceKey: "مفتاح خدمة API",
@@ -771,6 +811,9 @@ const ar: Record<MessageKey, string> = {
   uiExpert: "تفصيلي",
   uiModeAria: "مستوى التفاصيل",
   uiModeHelp: "المبسّط يخفي التفاصيل التقنية حتى تطلبها.",
+  themeAria: "المظهر",
+  themeLight: "نهار",
+  themeDark: "ليل",
   technicalDetails: "التفاصيل التقنية",
   showAllSignals: "عرض كل الإشارات",
   overviewSignals: "الإشارات",
@@ -779,14 +822,14 @@ const ar: Record<MessageKey, string> = {
   weekAtAGlance: "لمحة عن الأسبوع",
   approvalSummary: "نتائج الموافقات",
 
-  pluginTitle: "Alchemist · آلان",
+  pluginTitle: "Alchemist · فيلورا",
   humanApprovalRequired: "يلزم اعتماد بشري",
-  alanSections: "أقسام آلان",
+  alanSections: "أقسام فيلورا",
   tabOverview: "نظرة عامة",
-  tabAlan: "آلان",
+  tabAlan: "فيلورا",
   tabWorkbench: "مساحة العمل",
   alanGuardrail:
-    "آلان يقرأ ويشرح ويعرض ويقترح — لا يُرسل شيء دون اعتماد بشري.",
+    "فيلورا يقرأ ويشرح ويعرض ويقترح — لا يُرسل شيء دون اعتماد بشري.",
   conversationsHeading: "المحادثات",
   conversationsAria: "المحادثات",
   newConversation: "محادثة جديدة",
@@ -826,7 +869,7 @@ const ar: Record<MessageKey, string> = {
   subagentSteps: "{count} خطوة",
   proposalHeading: "يلزم اعتماد",
   proposalBody:
-    "أعد آلان هذا المقترح. لا يُرسل أو يُحفظ شيء حتى يعتمده مسؤول محدد بالاسم.",
+    "أعد فيلورا هذا المقترح. لا يُرسل أو يُحفظ شيء حتى يعتمده مسؤول محدد بالاسم.",
   proposalAction: "الإجراء {id}",
   proposalLink: "افتح صندوق الاعتماد",
   artifactsHeading: "ملفات هذه الإجابة",
@@ -864,7 +907,7 @@ const ar: Record<MessageKey, string> = {
     "حساباك الشخصيان في Gmail وGoogle Calendar: اتصال وإلغاء وصحة ومعاينة بريد للقراءة فقط.",
   connectorSettingsAria: "إعدادات الموصلات",
   connectorReadOnlyNote:
-    "قراءة ومسودة فقط. لا يرسل آلان من هذه الصفحة؛ الإرسال يبقى خلف اعتماد.",
+    "قراءة ومسودة فقط. لا يرسل فيلورا من هذه الصفحة؛ الإرسال يبقى خلف اعتماد.",
   connectorGmail: "Gmail",
   connectorCalendar: "تقويم Google",
   connectorStatusFixture: "بيانات تجريبية",
@@ -900,7 +943,7 @@ const ar: Record<MessageKey, string> = {
   whatsappTitle: "WhatsApp للأعمال",
   whatsappAria: "رسائل واتساب الواردة والمسودة وإيصالات التسليم",
   whatsappReadOnly:
-    "للقراءة فقط: لا يستطيع آلان الإرسال أو الصياغة أو الاعتماد من هذه البطاقة. الإرسال يبقى خلف بوابة الاعتماد.",
+    "للقراءة فقط: لا يستطيع فيلورا الإرسال أو الصياغة أو الاعتماد من هذه البطاقة. الإرسال يبقى خلف بوابة الاعتماد.",
   whatsappTransportReady: "واجهة Cloud API مهيأة",
   whatsappTransportBlocked: "واجهة Cloud API غير مهيأة",
   whatsappOfficialOnly:
@@ -941,7 +984,7 @@ const ar: Record<MessageKey, string> = {
   teamsStagedAria: "رسائل مجهزة لاعتماد Teams",
   teamsStagedEmpty: "لا توجد رسالة Teams مجهزة.",
   teamsStagedDetail:
-    "لم يُرسل شيء. يتم الاعتماد في صفحة الاعتمادات؛ لا يستطيع آلان الإرسال.",
+    "لم يُرسل شيء. يتم الاعتماد في صفحة الاعتمادات؛ لا يستطيع فيلورا الإرسال.",
   teamsNothingSent: "لم يُرسل شيء بعد",
   teamsAwaitingApproval: "في انتظار الاعتماد",
   teamsChannelFallback: "قناة Teams",
@@ -962,7 +1005,7 @@ const ar: Record<MessageKey, string> = {
   teamsChannelContextBlocked: "القناة غير متاحة: {reason}",
   teamsNotesTitle: "ملاحظات من نص مشترك",
   teamsNotesHelp:
-    "ألصق النص الذي شاركه المنظِّم. يقترح آلان؛ ويقرر الإنسان.",
+    "ألصق النص الذي شاركه المنظِّم. يقترح فيلورا؛ ويقرر الإنسان.",
   teamsNotesPlaceholder: "ألصق النص المشترك…",
   teamsNotesParse: "قراءة النص",
   teamsNotesEmpty: "لم يُعثر على سطر إجراء أو قرار.",
@@ -978,17 +1021,17 @@ const ar: Record<MessageKey, string> = {
   teamsNotesDueHint: "تلميح الموعد: {due}",
   teamsEvidenceAria: "مصادر أدلة الملخص",
 
-  overviewAria: "نظرة عامة على آلان",
+  overviewAria: "نظرة عامة على فيلورا",
   greeting: "صباح الخير. هذا ما يحتاجك اليوم.",
   overviewAsOf: "اعتبارًا من {as_of} · محسوبة من صفوف حية",
   packLabel: "الحزمة {pack}",
   workDone7d: "العمل المنجز (7 أيام)",
-  workDone7dAria: "تشغيلات آلان خلال آخر سبعة أيام",
+  workDone7dAria: "تشغيلات فيلورا خلال آخر سبعة أيام",
   runsLastSeven:
     "عدد التشغيلات خلال آخر سبعة أيام: {count}، {timezone}.",
   workflowsToday: "سير العمل اليوم",
-  workflowsTodayAria: "تشغيلات آلان حسب سير العمل اليوم",
-  noRunsToday: "لا توجد تشغيلات لآلان اليوم بعد.",
+  workflowsTodayAria: "تشغيلات فيلورا حسب سير العمل اليوم",
+  noRunsToday: "لا توجد تشغيلات لفيلورا اليوم بعد.",
   approvalOutcomes: "نتائج الموافقات",
   approvalOutcomesAria: "نتائج الموافقات",
   approved: "معتمد {count}",
@@ -1021,17 +1064,45 @@ const ar: Record<MessageKey, string> = {
   needsYou: "يحتاجك",
   waiting: "{count} بانتظارك",
   approvalsBody:
-    "يعتمد شخص باسمه أو يرفض كل إجراء خارجي. لا يستطيع آلان الاعتماد أو التنفيذ.",
+    "يعتمد شخص باسمه أو يرفض كل إجراء خارجي. لا يستطيع فيلورا الاعتماد أو التنفيذ.",
   nothingStaged: "لا شيء مجهّز بعد.",
   nothingStagedDetail:
-    "تظهر الموافقات هنا فقط بعد أن يجهّز شخص باسمه الإجراء. لا يستطيع آلان الاعتماد أو التنفيذ.",
+    "تظهر الموافقات هنا فقط بعد أن يجهّز شخص باسمه الإجراء. لا يستطيع فيلورا الاعتماد أو التنفيذ.",
   openApprovals: "فتح الموافقات",
+  opsUpdated: "آخر تحديث {as_of}",
+  opsWatching: "أشياء يراقبها فيلورا",
+  opsMessages: "الرسائل",
+  opsConnections: "الاتصالات والبيانات",
+  waitingForYou: "بانتظارك",
+  waitingForYouDetail:
+    "هناك {count} من الأشياء تحتاج قرارك. لا يُرسَل شيء حتى توافق عليه.",
+  opsAllClear: "كل شيء واضح. لا شيء بانتظار قرارك.",
+  approvalsSubtitle:
+    "أشياء جهّزها فيلورا لك. اقرأ كل واحد منها، ثم وافق أو ارفض. لا يُرسَل شيء حتى توافق.",
+  approvalsEmptyTitle: "لا شيء بانتظارك",
+  approvalsEmptyDetail:
+    "عندما يجهّز فيلورا شيئًا يحتاج إلى شخص، سيظهر هنا. فيلورا لا يرسل شيئًا بنفسه أبدًا.",
+  approvalsLoading: "جارٍ تحميل الأشياء بانتظارك…",
+  approvalWhy: "لماذا جهّز فيلورا هذا",
+  approvalChecksTitle: "فحوصات قبل الإرسال",
+  approvalReady: "جاهز — كل الفحوصات سليمة.",
+  approvalBlocked: "غير جاهز بعد. يحتاج شيء مما يلي إلى انتباه قبل إرسال هذا.",
+  approvalApprove: "موافقة",
+  approvalReject: "رفض",
+  approvalApproveAnyway: "أفهم — وافق على أي حال",
+  approvalWorking: "جارٍ التنفيذ…",
+  approvalDoneApproved: "تمت الموافقة. سيكمل فيلورا من هنا.",
+  approvalDoneRejected: "تم الرفض. لن يُرسَل شيء.",
+  approvalDetailsShow: "عرض التفاصيل",
+  approvalDetailsHide: "إخفاء التفاصيل",
+  approvalForName: "إلى {name}",
+  approvalStudent: "الطالب",
   noOverviewData: "لم تُرجع النظرة العامة أي بيانات.",
   loadingOverview: "جارٍ تحميل النظرة العامة…",
   events: "أحداث",
   unknownTime: "وقت غير معروف",
   tileWorkToday: "العمل اليوم",
-  tileWorkTodayDetail: "تشغيلات آلان منذ 00:00 GST",
+  tileWorkTodayDetail: "تشغيلات فيلورا منذ 00:00 GST",
   tileNeedsYou: "يحتاجك",
   tileNeedsYouDetail: "إجراءات بانتظار اعتماد بشري",
   tileFiles: "الملفات",
@@ -1046,18 +1117,18 @@ const ar: Record<MessageKey, string> = {
   briefUnreadablePrefix: "المصدر غير مقروء: ",
   briefNoReason: "لا يوجد مصدر مقروء لهذا الموجز.",
 
-  agentHomeAria: "الصفحة الرئيسية لآلان",
+  agentHomeAria: "الصفحة الرئيسية لفيلورا",
   agentComposerPlaceholder: "كيف يمكنني مساعدتك اليوم؟",
   agentChat: "محادثة",
   agentCowork: "عمل مشترك",
-  agentHigh: "آلان · عالٍ",
+  agentHigh: "فيلورا · عالٍ",
   agentQuick: "سريع",
   agentDeep: "عميق",
   agentReady: "جاهز",
   agentUnavailable: "الاستدلال الوكيلي غير متاح",
   agentPulse: "النبض",
-  agentActiveWork: "ما يعمل عليه آلان",
-  agentNoActive: "لا شيء يعمل الآن. أعطِ آلان مشكلة ليحلها.",
+  agentActiveWork: "ما يعمل عليه فيلورا",
+  agentNoActive: "لا شيء يعمل الآن. أعطِ فيلورا مشكلة ليحلها.",
   agentRecent: "الأهداف الأخيرة",
   agentGoals: "الأهداف",
   agentWorkbench: "مساحة العمل",
@@ -1070,16 +1141,16 @@ const ar: Record<MessageKey, string> = {
   agentOpen: "فتح",
   agentGst: "GST",
   agentNoGoals: "لا أهداف بعد.",
-  agentAskIntro: "يمكن لآلان التحقيق في مشكلة واستخدام بيانات المدرسة والسياسة وإعداد العمل.",
+  agentAskIntro: "يمكن لفيلورا التحقيق في مشكلة واستخدام بيانات المدرسة والسياسة وإعداد العمل.",
   agentHandoff:
-    "يقرأ آلان ويحقق ويجهّز ويقترح. لا يُرسل شيء ولا يتغير سجل مدرسي دون اعتماد بشري باسمه.",
+    "يقرأ فيلورا ويحقق ويجهّز ويقترح. لا يُرسل شيء ولا يتغير سجل مدرسي دون اعتماد بشري باسمه.",
   agentStop: "إيقاف",
   agentRedirect: "إعادة التوجيه",
   caughtTitle: "أشياء لاحظتها",
   caughtLive: "استباقي · مباشر",
   caughtLede:
     "أراقب الحضور والعيادة والتصحيح. عندما يحتاج شيء انتباهك، يظهر هنا.",
-  caughtOnLookout: "آلان يراقب",
+  caughtOnLookout: "فيلورا يراقب",
   caughtNothing:
     "لا شيء يحتاجك الآن. سأنبّهك هنا عندما يحدث شيء.",
   caughtWatching:
@@ -1094,15 +1165,21 @@ const ar: Record<MessageKey, string> = {
   caughtRecently: "لاحظته مؤخراً",
   caughtOpening: "أفتح…",
   caughtDismiss: "إغلاق",
+  caughtStored: "تم رصد {count} — انقر للمراجعة",
+  presenceAria: "فيلورا اليوم",
+  presenceQuickAsks: "اسأل فيلورا بسرعة",
+  presenceAskToday: "ما الذي يحتاجني اليوم؟",
+  presenceAskAbsences: "هل توجد غيابات تحتاج متابعة؟",
+  presenceAskApprovals: "ما الذي ينتظر موافقتي؟",
   caughtUnread: "جديد",
   caughtDisclaimer:
-    "يعرض آلان الأدلة ويقترح. لا يُرسل شيء دون اعتمادك.",
+    "يعرض فيلورا الأدلة ويقترح. لا يُرسل شيء دون اعتمادك.",
   caughtLoading: "أتحقق مما تغيّر…",
   caughtError: "فقدت الخيط لحظة. بيانات المدرسة ما زالت سليمة.",
   caughtRetry: "حاول مرة أخرى",
-  caughtThinking: "آلان يتحقق من الأمر…",
+  caughtThinking: "فيلورا يتحقق من الأمر…",
 
-  askAlan: "اسأل آلان",
+  askAlan: "اسأل فيلورا",
   composerPlaceholder:
     "اسأل عن الطلاب أو الحضور أو نوع خطر في السياسة. Ctrl/Cmd+Enter للإرسال.",
   send: "إرسال",
@@ -1111,7 +1188,7 @@ const ar: Record<MessageKey, string> = {
     "الضغط للتحدث متاح؛ لا يستطيع الصوت اعتماد أي شيء، والكتابة تعمل دائمًا.",
   voiceConsentTitle: "موافقة الصوت",
   voiceConsentBody:
-    "يحوّل آلان كلامك إلى نص ويحفظ النص مع هذه المحادثة. لا يُحفظ أي صوت، ويمكنك التوقف والكتابة في أي وقت.",
+    "يحوّل فيلورا كلامك إلى نص ويحفظ النص مع هذه المحادثة. لا يُحفظ أي صوت، ويمكنك التوقف والكتابة في أي وقت.",
   voiceConsentFixture:
     "لم يتم تهيئة حزمة الصوت المباشر ({missing})، لذلك يستخدم هذا الإصدار نصًا تجريبيًا ولا يفتح الميكروفون.",
   voiceConsentAllow: "السماح بالصوت",
@@ -1136,7 +1213,7 @@ const ar: Record<MessageKey, string> = {
   voiceModeCallAssist: "مساعدة المكالمة",
   voiceIndicatorActive: "نشط — لا يُسجَّل أي صوت",
   voiceEnd: "إنهاء",
-  voiceWakeFixture: "قل «يا آلان» (تجريبي)",
+  voiceWakeFixture: "قل «يا فيلورا» (تجريبي)",
   voiceCallFixture: "اقترح من سطر مكالمة (تجريبي)",
   voiceHandsFreeNote:
     "وضع بدون يدين تجريبي: يحتاج {missing}. لا يستمع قبل أن تبدأه.",
@@ -1153,7 +1230,7 @@ const ar: Record<MessageKey, string> = {
   speakerYou: "أنت",
   speakerTool: "أداة",
   speakerSystem: "النظام",
-  speakerAlan: "آلان",
+  speakerAlan: "فيلورا",
   refusalNoEvidence: "لا توجد أدلة مقبولة لهذا السؤال.",
   cancelledByYou: "أوقفته أنت.",
   tableCaption: "جدول",
@@ -1305,7 +1382,7 @@ const ar: Record<MessageKey, string> = {
   artifactPresent: "الملف موجود في مساحة عمل المدرسة.",
   artifactAbsent: "سجل الملف موجود، لكن الملف مفقود.",
   artifactEmpty:
-    "لم يُنشأ أي ملف بعد. اطلب من آلان إنشاء عرض درس أو معيار تقييم أو ورقة عمل.",
+    "لم يُنشأ أي ملف بعد. اطلب من فيلورا إنشاء عرض درس أو معيار تقييم أو ورقة عمل.",
   artifactUnavailable: "سجل الملفات غير متاح. لم يتم تنزيل أي شيء.",
 
   templatesSubtitle:
@@ -1342,7 +1419,7 @@ const ar: Record<MessageKey, string> = {
   templateActivated: "تم تفعيل v{version}.",
   templateRolledBack: "تم التراجع إصدارًا واحدًا.",
   templateReset: "يُستخدم القالب المشحون.",
-  templateEmpty: "لا يوجد قالب مدرسي بعد. يستخدم آلان عقد القالب المشحون.",
+  templateEmpty: "لا يوجد قالب مدرسي بعد. يستخدم فيلورا عقد القالب المشحون.",
   templateEmptyDetail:
     "أنشئ أول إصدار أدناه؛ يبدأ غير نشط حتى تفعّله.",
   templateLoading: "جارٍ تحميل قوالب المدرسة…",
@@ -1361,7 +1438,7 @@ const ar: Record<MessageKey, string> = {
   micStatus: "الصوت: {state}. نص تجريبي؛ لا يُحفظ أي صوت.",
   hostTitle: "تكامل المدرسة",
   hostDetail:
-    "للقراءة فقط. لا يغيّر آلان نظام مدرستك، ولا تستطيع هذه البطاقة الإرسال أو الاعتماد.",
+    "للقراءة فقط. لا يغيّر فيلورا نظام مدرستك، ولا تستطيع هذه البطاقة الإرسال أو الاعتماد.",
   hostStatusLabel: "حالة المضيف",
   hostStatusFixture: "مضيف تجريبي",
   hostStatusConfigured: "مضيف مُهيّأ",
@@ -1374,7 +1451,7 @@ const ar: Record<MessageKey, string> = {
   hostHostRole: "دور المضيف",
   hostMappedRole: "الدور المعيّن",
   hostRoleUnmapped:
-    "دورك المدرسي غير معيّن بعد. اطلب من مدير المدرسة تعيينه. يبقى آلان على أقل صلاحية حتى ذلك الحين.",
+    "دورك المدرسي غير معيّن بعد. اطلب من مدير المدرسة تعيينه. يبقى فيلورا على أقل صلاحية حتى ذلك الحين.",
   hostEmbed: "رابط التضمين",
   hostAncestors: "أصول المضيف المسموح بها",
   hostFallback: "إذا كانت مدرستك تمنع التضمين",
@@ -1387,7 +1464,7 @@ const ar: Record<MessageKey, string> = {
   hostReadOnly: "لا يظهر في هذه البطاقة أي سر أو رمز أو جهة اتصال ولي أمر.",
   hostLaunchRefused: "تم رفض تسجيل دخول المدرسة ({code}).",
   hostLaunchRefusedDetail:
-    "لم يُفتح شيء. اطلب من مدير المدرسة إطلاق آلان مرة أخرى من نظام المدرسة.",
+    "لم يُفتح شيء. اطلب من مدير المدرسة إطلاق فيلورا مرة أخرى من نظام المدرسة.",
   hostClose: "إغلاق",
 };
 
@@ -1423,20 +1500,14 @@ export function messageKeys(): MessageKey[] {
   return Object.keys(translations.en) as MessageKey[];
 }
 
+// Deep purge (2026-12-12): Alan-only surfaces. Removed entries belonged
+// to deleted standalone pages; Layout filters by this map.
 export const navPermission: Record<string, string | null> = {
   "/plugin": "chat",
   "/chat": "chat",
+  "/operations": "chat",
+  "/approvals": "chat",
   "/artifacts": "chat",
-  "/": "dashboard",
-  "/attendance": "approvals",
-  "/clinic": "clinic",
-  "/compliance": "compliance",
-  "/grading": "curriculum",
-  "/curriculum": "curriculum",
-  "/substitutes": "substitutes",
-  "/approvals": "approvals",
-  "/audit": "audit",
-  "/graph": "graph",
   "/templates": "templates.manage",
   "/connectors": "chat",
 };

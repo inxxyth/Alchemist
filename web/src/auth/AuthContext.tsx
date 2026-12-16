@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError, api, clearSession } from "../api/client";
 import type { MeResponse } from "../api/types";
+import { AlanMark } from "../components/AlanMark";
 import { branding, translate } from "../lib/branding";
 
 interface AuthContextValue {
@@ -153,9 +154,9 @@ export function SignIn() {
     <main className="signin">
       <section className="card signin-card">
         <div className="brand signin-brand">
-          <span className="brand-mark" aria-hidden="true">⚗</span>
+          <span className="brand-mark" aria-hidden="true"><AlanMark size={28} /></span>
           <span className="brand-copy">
-            <strong className="brand-alan">Alan</strong>
+            <strong className="brand-alan">Veylora</strong>
             <small className="brand-by">by Alchemist</small>
           </span>
         </div>

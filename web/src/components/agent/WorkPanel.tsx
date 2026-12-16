@@ -208,7 +208,7 @@ export function WorkPanel({
                 {proposalIds.map((id) => (
                   <li key={id}>
                     <Link to={approvalHref(id)}>Approval {id}</Link>
-                    <small>Read-only link; Alan cannot execute it.</small>
+                    <small>Read-only link; Veylora cannot execute it.</small>
                   </li>
                 ))}
               </ul>

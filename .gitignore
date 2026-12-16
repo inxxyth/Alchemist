@@ -46,3 +46,12 @@ headers_root.txt
 .scratch/
 .neon
 node_modules/
+# Social reel render artifacts (Remotion) — regenerate with the social-campaign skill
+social/reel/out/
+social/reel/node_modules/.remotion/
+
+# Local-only agent/workspace artifacts (never product code)
+.codex/
+alan-launch-video/
+social/
+.pytest_cache/

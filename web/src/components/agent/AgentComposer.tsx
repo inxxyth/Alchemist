@@ -75,7 +75,7 @@ export function AgentComposer({
           disabled={disabled}
           onClick={() =>
             setAttachNotice(
-              "File attachments are not connected yet. Alan keeps this state " +
+              "File attachments are not connected yet. Veylora keeps this state " +
                 "honest instead of pretending a file was uploaded; describe " +
                 "the document or paste its contents for now.",
             )

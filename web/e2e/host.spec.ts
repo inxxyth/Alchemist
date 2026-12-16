@@ -110,7 +110,7 @@ test.describe("host iframe", () => {
     await openHost(page, "Teacher");
     const frame = page.frameLocator("#frame");
     await expect(frame.getByTestId("alan-plugin")).toBeVisible();
-    await expect(frame.getByRole("main", { name: "Alan agent home" })).toBeVisible();
+    await expect(frame.getByRole("main", { name: "Veylora agent home" })).toBeVisible();
 
     // No frame escape: the plugin exists only inside the iframe.
     await expect(page.getByTestId("alan-plugin")).toHaveCount(0);

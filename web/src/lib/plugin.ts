@@ -20,7 +20,7 @@ export const DEFAULT_TAB: PluginTabId = "overview";
 
 export const PLUGIN_TABS: readonly PluginTab[] = [
   { id: "overview", label: "Overview" },
-  { id: "alan", label: "Alan" },
+  { id: "alan", label: "Veylora" },
   { id: "workbench", label: "Workbench" },
 ];
 
@@ -46,12 +46,12 @@ export const ALAN_GREETING_DETAIL =
   "Every tile below is a row count from the school's data. A zero is a real zero.";
 
 export const ALAN_GUARDRAIL =
-  "Alan reads, explains, renders and proposes — nothing is sent without human approval.";
+  "Veylora reads, explains, renders and proposes — nothing is sent without human approval.";
 
 export const ALAN_NOTHING_STAGED = "Nothing is staged yet.";
 
 export const ALAN_NOTHING_STAGED_DETAIL =
-  "Approvals appear here only after a named human stages the action. Alan cannot approve or execute anything.";
+  "Approvals appear here only after a named human stages the action. Veylora cannot approve or execute anything.";
 
 export const ALAN_NO_DATA = "The overview returned no data.";
 
@@ -59,7 +59,7 @@ export const ALAN_VOICE_SEAM =
   "Push-to-talk arrives with the voice slice; voice cannot approve anything.";
 
 export const ALAN_COMPOSER_SEAM =
-  "Nothing is sent. Alan reads, cites and proposes.";
+  "Nothing is sent. Veylora reads, cites and proposes.";
 
 export interface AlanTile {
   label: string;
@@ -83,7 +83,7 @@ export interface WorkbenchLink {
 /** Existing routes only. Workbench never embeds a page in an iframe. */
 export const WORKBENCH_LINKS: readonly WorkbenchLink[] = [
   { to: "/", label: "Overview", detail: "School health, what needs you and the approval queue." },
-  { to: "/artifacts", label: "Artifacts", detail: "Files prepared by Alan, with their evidence." },
+  { to: "/artifacts", label: "Artifacts", detail: "Files prepared by Veylora, with their evidence." },
   { to: "/attendance", label: "Attendance", detail: "Outreach progress, receipts and the approval gate." },
   { to: "/clinic", label: "Clinic", detail: "Visit counts, observed patterns and open follow-ups." },
   { to: "/compliance", label: "Compliance", detail: "Policy pack, control coverage and evidence boundaries." },

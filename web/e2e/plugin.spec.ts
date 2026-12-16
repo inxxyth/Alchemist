@@ -23,12 +23,12 @@ async function signIn(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 }
 
 async function openPlugin(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByRole("link", { name: "Alan", exact: true }).click();
+  await page.getByRole("link", { name: "Veylora", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/plugin$/);
   await expect(page.getByTestId("alan-plugin")).toBeVisible();
 }
@@ -37,7 +37,7 @@ test("plugin renders the agent home, not the removed card dashboard", async ({
   page,
 }) => {
   await openPlugin(page);
-  await expect(page.getByRole("main", { name: "Alan agent home" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Veylora agent home" })).toBeVisible();
   await expect(page.getByTestId("agent-composer")).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "How can I help you today?" }),
@@ -74,7 +74,7 @@ test("/chat renders the same standalone agent shell", async ({ page }) => {
   await signIn(page);
   await page.goto(`${API}/app/chat`);
   await expect(page.getByTestId("alan-chat")).toBeVisible();
-  await expect(page.getByRole("main", { name: "Alan agent home" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Veylora agent home" })).toBeVisible();
   await expect(page.getByTestId("agent-composer")).toBeVisible();
 });
 

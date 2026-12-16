@@ -2,6 +2,27 @@
 
 > **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
 
+**Phase status (2026-12-16):**
+- **Phase 0 — Contract freeze & synthetic vertical spike: CLOSED.** Evidence and
+  exit-gate checklist: [`evidence/phase-0.md`](evidence/phase-0.md).
+- **Phase 1 — Foundation: IN PROGRESS.** Execution plan:
+  [`ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md`](ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md);
+  evidence: [`evidence/phase-1.md`](evidence/phase-1.md) (P1.1 started).
+- Synthetic/sandbox data only until the adult/entity/DPA/security gate is signed.
+
+**Enterprise implementation contracts (2026-12-16):**
+[`ANSWER-PRESENTATION.md`](ANSWER-PRESENTATION.md) — shared answer-first response style
+(`web/src/enterprise/answer/AnswerView.tsx` + test); every new answer surface must reuse it.
+[`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter Qwen 4 35B A3B
+agentic investigation planner (tool loop, scope validation, guardrails, preview API).
+
+**Enterprise K-12 proactive agent blueprint (2026-12-14, PLAN ONLY):**
+[`ENTERPRISE-K12-AGENT-BLUEPRINT.md`](ENTERPRISE-K12-AGENT-BLUEPRINT.md) —
+Claude Duet + Hermes Agent research, UAE SIS/LMS market analysis, product and
+platform architecture (CSDM, connector fabric, memory/skills, proactive and
+investigation engines, RBAC matrix, Gate), commercial model (AED 70k floor) and
+roadmap. Not implemented.
+
 **Alan Brain v2.1 plan:** [`ALAN-BRAIN-V2.1.md`](ALAN-BRAIN-V2.1.md) — the post-`v2.0-alan` intelligence program: LLM-first planning, school context, full tool registry, subagents, memory and a 100+ scenario benchmark.
 
 **Status:** plan v2 — **25 working days**. Branch `alan-v1`.

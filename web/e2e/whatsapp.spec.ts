@@ -15,7 +15,7 @@ async function signIn(page: Page): Promise<void> {
   await page.goto(`${API}/app/`);
   await page.locator("#service-key").fill(API_KEY);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Alan", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Veylora", exact: true })).toBeVisible();
 }
 
 async function openOverview(page: Page): Promise<void> {
@@ -37,7 +37,7 @@ test("the WhatsApp card is read-only and never invents data", async ({
     "Official WhatsApp Business Cloud API only. No unofficial bridge.",
   );
   await expect(card).toContainText(
-    "Read-only: Alan cannot send, draft or approve from this card.",
+    "Read-only: Veylora cannot send, draft or approve from this card.",
   );
 
   // Inbound: a real count plus either previews or an explicit empty sentence.

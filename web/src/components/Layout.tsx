@@ -7,6 +7,8 @@ import {
   type MessageKey,
 } from "../lib/branding";
 import { isEmbed } from "../lib/format";
+import { currentTheme, toggleTheme, type Theme } from "../lib/theme";
+import { AlanMark } from "./AlanMark";
 import { useLocale } from "./LocaleProvider";
 import { useUiMode } from "./UiModeProvider";
 
@@ -27,6 +29,9 @@ interface NavGroup {
  * a direct route is always one click away; a user can fold a group they are
  * not using. The links and permissions are unchanged.
  */
+// Deep purge (2026-12-12): Alan-only sidebar. The standalone school-ops
+// groups (work/trust pages) were removed with their pages; what remains
+// is Alan's own surfaces plus its admin neighbours.
 const NAV_GROUPS: NavGroup[] = [
   {
     id: "today",
@@ -34,29 +39,15 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/plugin", labelKey: "plugin" },
       { to: "/chat", labelKey: "chat" },
+      { to: "/operations", labelKey: "operations" },
+      { to: "/approvals", labelKey: "approvals" },
     ],
   },
   {
     id: "work",
     labelKey: "navWork",
     items: [
-      { to: "/", labelKey: "dashboard", end: true },
-      { to: "/attendance", labelKey: "attendance" },
-      { to: "/clinic", labelKey: "clinic" },
-      { to: "/compliance", labelKey: "compliance" },
-      { to: "/grading", labelKey: "grading" },
-      { to: "/curriculum", labelKey: "curriculum" },
-      { to: "/substitutes", labelKey: "substitutes" },
       { to: "/artifacts", labelKey: "artifacts" },
-    ],
-  },
-  {
-    id: "trust",
-    labelKey: "navTrust",
-    items: [
-      { to: "/approvals", labelKey: "approvals" },
-      { to: "/audit", labelKey: "audit" },
-      { to: "/graph", labelKey: "graph" },
     ],
   },
   {
@@ -77,6 +68,7 @@ export function Layout() {
   const embed = isEmbed(location.search);
   const [navOpen, setNavOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [theme, setTheme] = useState<Theme>(() => currentTheme());
   const isService = String(user?.user.role ?? "").toLowerCase() === "service";
   const displayName = isService
     ? "Principal"
@@ -109,11 +101,11 @@ export function Layout() {
               {branding.logoUrl ? (
                 <img src={branding.logoUrl} alt="" width={24} height={24} />
               ) : (
-                "⚗"
+                <AlanMark size={28} />
               )}
             </span>
             <span className="brand-copy">
-              <strong className="brand-alan">Alan</strong>
+              <strong className="brand-alan">Veylora</strong>
               <small className="brand-by">by Alchemist</small>
             </span>
           </div>
@@ -158,6 +150,16 @@ export function Layout() {
             <small>
               {isService ? "Principal" : user?.user.role} · {user?.user.school_id}
             </small>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-label={t("themeAria")}
+              aria-pressed={theme === "dark"}
+              title={t("themeAria")}
+              onClick={() => setTheme(toggleTheme())}
+            >
+              {theme === "dark" ? t("themeDark") : t("themeLight")}
+            </button>
             <button type="button" className="btn btn-ghost" onClick={toggleLocale}>
               {t("language")}
             </button>
@@ -178,13 +180,6 @@ export function Layout() {
             >
               {navOpen ? t("navClose") : t("navOpen")}
             </button>
-            <span className="topbar-wordmark" aria-label="Alan by Alchemist">
-              <span className="wordmark-alan">Alan</span>
-              <span className="wordmark-sub">
-                <span className="wordmark-by">by</span>
-                <span className="wordmark-house">Alchemist</span>
-              </span>
-            </span>
             <span
               className="topbar-demo-badge"
               title="This prototype uses synthetic school data only."
