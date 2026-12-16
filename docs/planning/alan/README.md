@@ -5,9 +5,12 @@
 **Phase status (2026-12-16):**
 - **Phase 0 — Contract freeze & synthetic vertical spike: CLOSED.** Evidence and
   exit-gate checklist: [`evidence/phase-0.md`](evidence/phase-0.md).
-- **Phase 1 — Foundation: IN PROGRESS.** Execution plan:
+- **Phase 1 — Foundation: SYNTHETIC SCOPE COMPLETE.** Execution plan:
   [`ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md`](ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md);
-  evidence: [`evidence/phase-1.md`](evidence/phase-1.md) (P1.1 started).
+  evidence: [`evidence/phase-1.md`](evidence/phase-1.md) (P1.1–P1.11 delivered
+  with 139 Phase 0+1 tests passing normal/offline; live provider, Postgres/RLS
+  application, connector, Policy MCP credential and queue-UI external gates
+  remain listed in the evidence file).
 - Synthetic/sandbox data only until the adult/entity/DPA/security gate is signed.
 
 **Enterprise implementation contracts (2026-12-16):**
