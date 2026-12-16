@@ -1,0 +1,2823 @@
+{
+  "assessment": {
+    "actions": [
+      {
+        "action_class": "DRAFT_INTERNAL",
+        "action_id": "moderation_review",
+        "action_type": "grade_moderation_review",
+        "autonomy_level": "L2",
+        "destination": "internal://work-queue",
+        "effort": "30 minutes",
+        "evidence_ids": [
+          "ev_000009"
+        ],
+        "expected_effect": "Moderation review task created for a named human owner",
+        "owner_role": "head_of_academic",
+        "payload": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "section_id": "syn-sec-alpha-8b"
+        },
+        "rationale": "Review the assessment rubric and teaching continuity before any grade judgement or publication.",
+        "recipients": [],
+        "title": "Schedule moderation review for section 8B Unit 5"
+      },
+      {
+        "action_class": "RECORD_WRITE",
+        "action_id": "gradebook_backfill",
+        "action_type": "gradebook_data_backfill",
+        "autonomy_level": "L3",
+        "destination": "internal://sis-write-proposal",
+        "effort": "15 minutes",
+        "evidence_ids": [
+          "ev_000002",
+          "ev_000001"
+        ],
+        "expected_effect": "Correction proposal staged for named-human approval",
+        "owner_role": "head_of_academic",
+        "payload": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "scope": "missing_marks"
+        },
+        "rationale": "Missing marks are excluded from averages; backfill must go through the approval Gate.",
+        "recipients": [],
+        "title": "Stage a gradebook correction request for missing marks"
+      },
+      {
+        "action_class": "INTERNAL_WRITE",
+        "action_id": "wellbeing_check",
+        "action_type": "assessment_wellbeing_check_task",
+        "autonomy_level": "L2",
+        "destination": "internal://work-queue",
+        "effort": "20 minutes",
+        "evidence_ids": [
+          "ev_000009"
+        ],
+        "expected_effect": "Review task created; no high-stakes decision is automated",
+        "owner_role": "head_of_year",
+        "payload": {
+          "section_id": "syn-sec-alpha-8b"
+        },
+        "rationale": "Score changes can reflect wellbeing or continuity factors; a human check-in is advisory only.",
+        "recipients": [],
+        "title": "Create a head-of-year check-in task for section 8B"
+      }
+    ],
+    "artifact_id": "inv_706f5b3aa0d60cad90bdd8d1",
+    "as_of": "2026-12-10T14:00:00+04:00",
+    "assumptions": [
+      "Target assessment is Unit 5 (Mathematics Unit 5 Assessment); baseline is Unit 4 (Mathematics Unit 4 Assessment).",
+      "Average score uses published assessments only and excludes missing scores.",
+      "Section, control-subject and subgroup comparisons are deterministic; correlation is not causation."
+    ],
+    "caveats": [
+      "1 grade mark(s) are missing in the selected scope and will be excluded from averages.",
+      "3 attendance session(s) in the selected scope are unmarked and will be excluded from rates.",
+      "1 assessment(s) in scope are unpublished and are excluded from average score metrics.",
+      "The fees sync from synthetic-finance is 30.0 hours stale (watermark fee-2026-11).",
+      "Small-cell suppression applied to subgroup support_plan; values are hidden.",
+      "Correlation does not establish causation; moderation and control checks are required before any high-stakes decision."
+    ],
+    "created_at": "2026-12-10T14:00:00+04:00",
+    "data_quality": [
+      {
+        "affected_scope": {
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ],
+          "subject": "Mathematics"
+        },
+        "code": "MISSING_GRADES",
+        "dataset": "grades",
+        "message": "1 grade mark(s) are missing in the selected scope and will be excluded from averages.",
+        "remediation": "Backfill the missing grade marks and re-sync.",
+        "severity": "medium"
+      },
+      {
+        "affected_scope": {
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ],
+          "subject": "Mathematics"
+        },
+        "code": "STALE_SYNC",
+        "dataset": "fees",
+        "message": "The fees sync from synthetic-finance is 30.0 hours stale (watermark fee-2026-11).",
+        "remediation": "Refresh the synthetic-finance fees sync or ask IT to re-run it.",
+        "severity": "high",
+        "stale_hours": 30.0
+      },
+      {
+        "affected_scope": {
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ],
+          "subject": "Mathematics"
+        },
+        "code": "UNMARKED_SESSIONS",
+        "dataset": "attendance",
+        "message": "3 attendance session(s) in the selected scope are unmarked and will be excluded from rates.",
+        "remediation": "Mark attendance for the affected sessions and backfill missing events before judging attendance trends.",
+        "severity": "medium"
+      },
+      {
+        "affected_scope": {
+          "assessment_ids": [
+            "syn-asm-alpha-8-math-u6-unpub"
+          ],
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ],
+          "subject": "Mathematics"
+        },
+        "code": "UNPUBLISHED_ASSESSMENT",
+        "dataset": "assessments",
+        "message": "1 assessment(s) in scope are unpublished and are excluded from average score metrics.",
+        "remediation": "Publish the assessment if it should be counted.",
+        "severity": "low"
+      }
+    ],
+    "decompositions": [
+      {
+        "data": {
+          "tiles": [
+            {
+              "evidence_id": "ev_000002",
+              "label": "Unit 5 assessment average",
+              "unit": "%",
+              "value": 67.17
+            },
+            {
+              "evidence_id": "ev_000001",
+              "label": "Baseline Unit 4 average",
+              "unit": "%",
+              "value": 77.5
+            },
+            {
+              "evidence_id": "ev_000003",
+              "label": "Change vs baseline",
+              "unit": "pts",
+              "value": -10.33
+            }
+          ]
+        },
+        "id": "kpi",
+        "kind": "kpi_tiles",
+        "title": "Grade 8 Mathematics average score"
+      },
+      {
+        "data": {
+          "bars": [
+            {
+              "evidence_id": "ev_000006",
+              "label": "8A",
+              "suppressed": false,
+              "unit": "percentage_points",
+              "value": 0.0
+            },
+            {
+              "evidence_id": "ev_000009",
+              "label": "8B",
+              "suppressed": false,
+              "unit": "percentage_points",
+              "value": -16.1
+            },
+            {
+              "evidence_id": "ev_000012",
+              "label": "8C",
+              "suppressed": false,
+              "unit": "percentage_points",
+              "value": -15.38
+            },
+            {
+              "evidence_id": null,
+              "label": "Subgroup: support_plan",
+              "suppressed": true,
+              "suppressed_reason": "small_cell_suppression",
+              "unit": "percentage_points",
+              "value": null
+            }
+          ]
+        },
+        "id": "drivers",
+        "kind": "driver_bars",
+        "title": "Target assessment change by section (current minus baseline)"
+      },
+      {
+        "data": {
+          "control_label": "Unit 4",
+          "points": [
+            {
+              "control_evidence_id": "ev_000004",
+              "control_value": 77.7,
+              "evidence_id": "ev_000005",
+              "label": "8A",
+              "suppressed": false,
+              "value": 77.7
+            },
+            {
+              "control_evidence_id": "ev_000007",
+              "control_value": 77.2,
+              "evidence_id": "ev_000008",
+              "label": "8B",
+              "suppressed": false,
+              "value": 61.1
+            },
+            {
+              "control_evidence_id": "ev_000010",
+              "control_value": 77.6,
+              "evidence_id": "ev_000011",
+              "label": "8C",
+              "suppressed": false,
+              "value": 62.22
+            }
+          ],
+          "value_label": "Unit 5"
+        },
+        "id": "trend",
+        "kind": "trend_vs_control",
+        "title": "Unit 5 target vs Unit 4 baseline by section"
+      }
+    ],
+    "evidence_ledger": [
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000001",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000001",
+        "query_plan_hash": "edbedeb400cc87a7a4c9a2ba469b84a2ec35df49a670023ef279153b8bb28ed6",
+        "row_range_or_aggregate_hash": "cabeb82508f09b0c547b94e9570fc18f8a4b3ffe1cfd8a8759c5e31338d74852",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u4",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 77.5
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000002",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000002",
+        "query_plan_hash": "0874c765e85465e7ed87adcea4dc1a49fbef2d3f88e43b85500488b5415c8561",
+        "row_range_or_aggregate_hash": "9ef489fcc15e6a2d6f020db909b1132ec0fdbdbe91ef2f938749cb4c058f4729",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 67.17
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000002, baseline=ev_000001",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000003",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000003",
+        "query_plan_hash": "951ebf22d7005c629a28d933392e4bfebb9dd039bc49af7712d5eecffab1faef",
+        "row_range_or_aggregate_hash": "e511fd75ff47a442a5d825e68519545f361920b59475ffa1a2700e795ad182af",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -10.33
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000004",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000004",
+        "query_plan_hash": "272b64228be555f4d3d8267cd578c6dc294575aa1c4aee1ada6cdb6769edc45a",
+        "row_range_or_aggregate_hash": "1bc08910d395a37fbe12c63845b4fada847bffbfb0d628ac2c0e1eed268949bc",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u4",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8a",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 77.7
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000005",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000005",
+        "query_plan_hash": "4accb1b635d88850a6828b7733a52a4091a0414c79b967c38a6caeb225f1f006",
+        "row_range_or_aggregate_hash": "1ed3209c47b3018f9763d8d5cdf5addcb5c2d9d052ecb609d6f6f3f4f5581589",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8a",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 77.7
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000005, baseline=ev_000004",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000006",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000006",
+        "query_plan_hash": "6650a8c8cc6684cf524602d350e10b19deee0584b38fc0b15cafeea97dbdbc83",
+        "row_range_or_aggregate_hash": "8081c9084e6a2a5a24f9c740d168277fe4389ede229c7994620967612f22596e",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8a",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": 0.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000007",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000007",
+        "query_plan_hash": "aabe12982875c2b1781c19f83da1b1a4c83843ed1bbc2ad8d51b7bf2967596fe",
+        "row_range_or_aggregate_hash": "0c191599da529dac55188eee2ecc7f5c3b7a1e9e895038587de9b84beda4089f",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u4",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 77.2
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000008",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000008",
+        "query_plan_hash": "18ae85bbb4b8fc9a9346cc9d1d42a7cfb9a92de35e3d88e7c336a40937f1dd92",
+        "row_range_or_aggregate_hash": "363658161ffc0b237f4ea5e2ca91f225da27371b78abf618a253281dc5dfb5bf",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 61.1
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000008, baseline=ev_000007",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000009",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000009",
+        "query_plan_hash": "611f3eddcf20bff41d3ff434bd1c091e5ed4e668feb4a9f1a95d79d2441be9aa",
+        "row_range_or_aggregate_hash": "8d8900e3f896b64f6ff8bfc4ba6aedb3a0631cd51176892e9e741fc8ba963aed",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -16.1
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000010",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000010",
+        "query_plan_hash": "685725c4df536dae00629aa42568fe5c882e8a7d814b790b00ff5bcb94979c8f",
+        "row_range_or_aggregate_hash": "d1990deab9ff307839ba31205e56910b9798ca811f7f3e89cfc9a8e6c35f1ba6",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u4",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8c",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 77.6
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000011",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000011",
+        "query_plan_hash": "416361a8c6c0d2d769858b612b2ca2ef24f5c8a3ae96124ce07013896541e0be",
+        "row_range_or_aggregate_hash": "76840a6b05a896ccf6a135e72e0015d526bffcb698b511dde87b4188c99133c1",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8c",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 62.22
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000011, baseline=ev_000010",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000012",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000012",
+        "query_plan_hash": "cb98cc252c4ab723643b0f0ee1856789e29208592c6ed1a596bb67501b7f6527",
+        "row_range_or_aggregate_hash": "bb90f7e1c3abc63824d1cb7a35053ae4751bfb5bde6372ceecc579eb06f6618c",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-math-u5",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8c",
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Mathematics",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -15.38
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000013",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000013",
+        "query_plan_hash": "07544300898fe08fb8ebd0d3a97459578cfa199004b155feb4c2c7e31c98abd9",
+        "row_range_or_aggregate_hash": "0c53481c77ce4e0394586641064e97dfa357e69d4b9c432861135a1de189df70",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-eng-u3",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": "English",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 79.5
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * sum(score) / sum(assessment.max_score), 2); published assessments with non-missing scores only",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000014",
+        "metric_id": "avg_assessment_score",
+        "metric_version": "1.0",
+        "query_id": "qry_000014",
+        "query_plan_hash": "157462c2adeeb532afe767611ff47c00b181b949449a9ab221100f02e3a4a33f",
+        "row_range_or_aggregate_hash": "26361c48956e01e6ab39b613e4cb3951575829890766fd051e618c7e1670fc02",
+        "source_scope": {
+          "assessment_id": "syn-asm-alpha-8-sci-u2",
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": "Science",
+          "week_end": null,
+          "week_start": null
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 75.5
+      }
+    ],
+    "findings": [
+      {
+        "evidence_ids": [
+          "ev_000001",
+          "ev_000002",
+          "ev_000003"
+        ],
+        "id": "headline",
+        "text": "Grade 8 Mathematics average moved from 77.5% (Unit 4) to 67.17% (Unit 5), a change of -10.33 percentage points."
+      },
+      {
+        "evidence_ids": [
+          "ev_000009"
+        ],
+        "id": "worst_section",
+        "text": "Section 8B shows the largest section-level change at -16.1 percentage points."
+      },
+      {
+        "evidence_ids": [
+          "ev_000002",
+          "ev_000001"
+        ],
+        "id": "data_quality",
+        "text": "Data-quality caveats in this artifact must be resolved before acting on these numbers."
+      }
+    ],
+    "follow_up": {
+      "assessment_id": "syn-asm-alpha-8-math-u5",
+      "baseline_assessment_id": "syn-asm-alpha-8-math-u4",
+      "compare_section_id": "syn-sec-alpha-8b",
+      "metric_id": "avg_assessment_score",
+      "recheck_after_days": 14,
+      "status": "proposed_subscription"
+    },
+    "hypotheses": [
+      {
+        "confidence": "high",
+        "evidence_grade": "B",
+        "evidence_ids": [
+          "ev_000002",
+          "ev_000001",
+          "ev_000003"
+        ],
+        "rank": 1,
+        "rationale": "Data-quality preflight findings: MISSING_GRADES, STALE_SYNC, UNMARKED_SESSIONS, UNPUBLISHED_ASSESSMENT",
+        "statement": "Missing marks or unpublished assessments affect this scope and must be fixed before judging the score change."
+      },
+      {
+        "confidence": "high",
+        "evidence_grade": "A",
+        "evidence_ids": [
+          "ev_000009",
+          "ev_000012",
+          "ev_000002",
+          "ev_000001"
+        ],
+        "rank": 2,
+        "rationale": "Direct deterministic decomposition by section; each bar is backed by its own evidence record.",
+        "statement": "The score decline is concentrated in sections 8B, 8C rather than the whole grade."
+      },
+      {
+        "confidence": "medium",
+        "evidence_grade": "C",
+        "evidence_ids": [
+          "ev_000002",
+          "ev_000001",
+          "ev_000003",
+          "ev_000013",
+          "ev_000014"
+        ],
+        "rank": 3,
+        "rationale": "Affected sections share the target assessment while the remaining section and control subjects are comparatively stable; moderation review is required before any judgement.",
+        "statement": "The pattern points to the target assessment, rubric or teaching continuity rather than a whole-grade change; confidence is limited by correlational evidence."
+      },
+      {
+        "confidence": "medium",
+        "evidence_grade": "B",
+        "evidence_ids": [
+          "ev_000013",
+          "ev_000014"
+        ],
+        "rank": 4,
+        "rationale": "Published control-subject assessments in the same grade provide a comparator; this remains correlational.",
+        "statement": "Broader grade-wide factors are less likely because control subjects did not show a comparable movement."
+      }
+    ],
+    "metric_definitions": [
+      {
+        "aggregation": "score_weighted_mean",
+        "definition": "Average percentage score across published assessments only, weighted by each assessment's maximum score; unpublished assessments and missing scores are excluded.",
+        "metric_id": "avg_assessment_score",
+        "published_only": true,
+        "required_entities": [
+          "Assessment",
+          "Grade",
+          "Student"
+        ],
+        "title": "Average assessment score",
+        "unit": "percent",
+        "version": "1.0"
+      }
+    ],
+    "scope": {
+      "grade": "8",
+      "subgroups": [
+        "support_plan"
+      ],
+      "subject": "Mathematics"
+    },
+    "status": "complete",
+    "title": "Why did Mathematics scores change in grade 8?",
+    "topic": "assessment",
+    "trigger_source": "human_question",
+    "version": "1.0"
+  },
+  "attendance": {
+    "actions": [
+      {
+        "action_class": "INTERNAL_WRITE",
+        "action_id": "attendance_followup",
+        "action_type": "attendance_followup_task",
+        "autonomy_level": "L2",
+        "destination": "internal://work-queue",
+        "effort": "15 minutes",
+        "evidence_ids": [
+          "ev_000009"
+        ],
+        "expected_effect": "Attendance review task opened for a named human owner",
+        "owner_role": "attendance_officer",
+        "payload": {
+          "focus": "attendance_review",
+          "section_id": "syn-sec-alpha-8b"
+        },
+        "rationale": "Confirm the attendance pattern and resolve any unmarked sessions in the most affected section.",
+        "recipients": [],
+        "title": "Create attendance follow-up task for section 8B"
+      },
+      {
+        "action_class": "DRAFT_INTERNAL",
+        "action_id": "attendance_letter_draft",
+        "action_type": "attendance_letter_draft",
+        "autonomy_level": "L2",
+        "destination": "internal://drafts",
+        "effort": "20 minutes",
+        "evidence_ids": [
+          "ev_000009",
+          "ev_000008"
+        ],
+        "expected_effect": "Review-ready letter draft; dispatch still requires named-human approval",
+        "owner_role": "attendance_officer",
+        "payload": {
+          "section_id": "syn-sec-alpha-8b",
+          "template": "attendance_ladder"
+        },
+        "rationale": "Students meeting effective absence thresholds need letters; nothing is sent until a named human approves.",
+        "recipients": [],
+        "title": "Draft attendance letter batch for section 8B"
+      },
+      {
+        "action_class": "DRAFT_INTERNAL",
+        "action_id": "clinic_notice_draft",
+        "action_type": "clinic_parent_notice_draft",
+        "autonomy_level": "L2",
+        "destination": "internal://drafts",
+        "effort": "15 minutes",
+        "evidence_ids": [
+          "ev_000031"
+        ],
+        "expected_effect": "Review-ready health notice; no send without approval",
+        "owner_role": "nurse",
+        "payload": {
+          "category": "clinic_notice",
+          "section_id": "syn-sec-alpha-8b"
+        },
+        "rationale": "Clinic visits overlap the drop window; a nurse must review any health communication.",
+        "recipients": [],
+        "title": "Draft clinic health notice for affected section"
+      }
+    ],
+    "artifact_id": "inv_daf541ed3cd97a39b1abb022",
+    "as_of": "2026-12-10T14:00:00+04:00",
+    "assumptions": [
+      "Baseline period is weeks 1-4; current period is weeks 6-8.",
+      "Attendance rate uses the versioned Metrics Registry definition; unmarked sessions, excused and holiday codes are excluded.",
+      "Section and subgroup decompositions, control-grade comparisons and clinic checks are deterministic; correlation is not causation."
+    ],
+    "caveats": [
+      "1 grade mark(s) are missing in the selected scope and will be excluded from averages.",
+      "3 attendance session(s) in the selected scope are unmarked and will be excluded from rates.",
+      "1 assessment(s) in scope are unpublished and are excluded from average score metrics.",
+      "The fees sync from synthetic-finance is 30.0 hours stale (watermark fee-2026-11).",
+      "Small-cell suppression applied to subgroup support_plan; values are hidden.",
+      "Staff cover and timetable continuity were not compared in this synthetic Phase 0 dataset."
+    ],
+    "created_at": "2026-12-10T14:00:00+04:00",
+    "data_quality": [
+      {
+        "affected_scope": {
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ]
+        },
+        "code": "MISSING_GRADES",
+        "dataset": "grades",
+        "message": "1 grade mark(s) are missing in the selected scope and will be excluded from averages.",
+        "remediation": "Backfill the missing grade marks and re-sync.",
+        "severity": "medium"
+      },
+      {
+        "affected_scope": {
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ]
+        },
+        "code": "STALE_SYNC",
+        "dataset": "fees",
+        "message": "The fees sync from synthetic-finance is 30.0 hours stale (watermark fee-2026-11).",
+        "remediation": "Refresh the synthetic-finance fees sync or ask IT to re-run it.",
+        "severity": "high",
+        "stale_hours": 30.0
+      },
+      {
+        "affected_scope": {
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ]
+        },
+        "code": "UNMARKED_SESSIONS",
+        "dataset": "attendance",
+        "message": "3 attendance session(s) in the selected scope are unmarked and will be excluded from rates.",
+        "remediation": "Mark attendance for the affected sessions and backfill missing events before judging attendance trends.",
+        "severity": "medium"
+      },
+      {
+        "affected_scope": {
+          "assessment_ids": [
+            "syn-asm-alpha-8-math-u6-unpub"
+          ],
+          "grade": "8",
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "subgroups": [
+            "support_plan"
+          ]
+        },
+        "code": "UNPUBLISHED_ASSESSMENT",
+        "dataset": "assessments",
+        "message": "1 assessment(s) in scope are unpublished and are excluded from average score metrics.",
+        "remediation": "Publish the assessment if it should be counted.",
+        "severity": "low"
+      }
+    ],
+    "decompositions": [
+      {
+        "data": {
+          "tiles": [
+            {
+              "evidence_id": "ev_000002",
+              "label": "Grade 8 attendance (weeks 6-8)",
+              "unit": "%",
+              "value": 95.11
+            },
+            {
+              "evidence_id": "ev_000001",
+              "label": "Baseline (weeks 1-4)",
+              "unit": "%",
+              "value": 99.3
+            },
+            {
+              "evidence_id": "ev_000003",
+              "label": "Change vs baseline",
+              "unit": "pts",
+              "value": -4.19
+            }
+          ]
+        },
+        "id": "kpi",
+        "kind": "kpi_tiles",
+        "title": "Grade 8 attendance rate"
+      },
+      {
+        "data": {
+          "bars": [
+            {
+              "evidence_id": "ev_000006",
+              "label": "8A",
+              "suppressed": false,
+              "unit": "percentage_points",
+              "value": -0.14
+            },
+            {
+              "evidence_id": "ev_000009",
+              "label": "8B",
+              "suppressed": false,
+              "unit": "percentage_points",
+              "value": -12.28
+            },
+            {
+              "evidence_id": "ev_000012",
+              "label": "8C",
+              "suppressed": false,
+              "unit": "percentage_points",
+              "value": -0.14
+            },
+            {
+              "evidence_id": null,
+              "label": "Subgroup: support_plan",
+              "suppressed": true,
+              "suppressed_reason": "small_cell_suppression",
+              "unit": "percentage_points",
+              "value": null
+            }
+          ]
+        },
+        "id": "drivers",
+        "kind": "driver_bars",
+        "title": "Attendance change by section (current minus baseline)"
+      },
+      {
+        "data": {
+          "control_label": "Other grades",
+          "points": [
+            {
+              "control_evidence_id": "ev_000014",
+              "control_value": 100.0,
+              "evidence_id": "ev_000013",
+              "label": "Week 1",
+              "suppressed": false,
+              "value": 100.0
+            },
+            {
+              "control_evidence_id": "ev_000016",
+              "control_value": 97.99,
+              "evidence_id": "ev_000015",
+              "label": "Week 2",
+              "suppressed": false,
+              "value": 97.99
+            },
+            {
+              "control_evidence_id": "ev_000018",
+              "control_value": 100.0,
+              "evidence_id": "ev_000017",
+              "label": "Week 3",
+              "suppressed": false,
+              "value": 99.33
+            },
+            {
+              "control_evidence_id": "ev_000020",
+              "control_value": 100.0,
+              "evidence_id": "ev_000019",
+              "label": "Week 4",
+              "suppressed": false,
+              "value": 100.0
+            },
+            {
+              "control_evidence_id": "ev_000022",
+              "control_value": 100.0,
+              "evidence_id": "ev_000021",
+              "label": "Week 5",
+              "suppressed": false,
+              "value": 100.0
+            },
+            {
+              "control_evidence_id": "ev_000024",
+              "control_value": 98.0,
+              "evidence_id": "ev_000023",
+              "label": "Week 6",
+              "suppressed": false,
+              "value": 86.0
+            },
+            {
+              "control_evidence_id": "ev_000026",
+              "control_value": 100.0,
+              "evidence_id": "ev_000025",
+              "label": "Week 7",
+              "suppressed": false,
+              "value": 99.33
+            },
+            {
+              "control_evidence_id": "ev_000028",
+              "control_value": 100.0,
+              "evidence_id": "ev_000027",
+              "label": "Week 8",
+              "suppressed": false,
+              "value": 100.0
+            }
+          ],
+          "value_label": "Grade 8"
+        },
+        "id": "trend",
+        "kind": "trend_vs_control",
+        "title": "Grade 8 attendance by week vs other grades"
+      }
+    ],
+    "evidence_ledger": [
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000001",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000001",
+        "query_plan_hash": "aabad1c1b3002f914d5964a5ee2619671771893b04c305db035cc3da3fe1c1d5",
+        "row_range_or_aggregate_hash": "aab7926ed33ab75d773cdc99b7479fd2e0910ce6593fdaf8f6bfceaaa1367c5d",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.3
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000002",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000002",
+        "query_plan_hash": "8c1f89939a6434771eea1600dd6cad7b2ae11b0f9bf7a5448830b667882bfad9",
+        "row_range_or_aggregate_hash": "fa8e004f0b777764ccd5fccd1f5b9b0c2c86cfb01c0d03952814cbbbabb18e02",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 95.11
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000002, baseline=ev_000001",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000003",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000003",
+        "query_plan_hash": "e0655eee67f260bc353583fc3e6b461025e2ecbdb50555760fa1f90689f3f7b0",
+        "row_range_or_aggregate_hash": "e511fd75ff47a442a5d825e68519545f361920b59475ffa1a2700e795ad182af",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -4.19
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000004",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000004",
+        "query_plan_hash": "107b57ae8e83941de2ae2cbb0493f229bddd797250115275d38e8dc3a7bda770",
+        "row_range_or_aggregate_hash": "ff787b0db62646155bba0795be08f22344fe108be3949bc6a368073464375b56",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8a",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.47
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000005",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000005",
+        "query_plan_hash": "036ba647224f1eb07908cbac85abc2a4c31830d6fa630ad0421df448476bd85c",
+        "row_range_or_aggregate_hash": "5d583dc013cdbe37d6fc4c5ef9c3a94c35d6876c918e5a8ecb0202d38a73a4d4",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8a",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.33
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000005, baseline=ev_000004",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000006",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000006",
+        "query_plan_hash": "93b10c015fed7a730cbc8b16f81545da2693664b4af0abf6cc8ba56f15c1c86b",
+        "row_range_or_aggregate_hash": "8081c9084e6a2a5a24f9c740d168277fe4389ede229c7994620967612f22596e",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8a",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -0.14
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000007",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000007",
+        "query_plan_hash": "841990660712b47a0a73ebbaa168095460f27a1fa0063cad331c071b814c3f81",
+        "row_range_or_aggregate_hash": "83f315569676fe0c25606e3f65f4adbb5f3a360d9df5aacb80263e401fadacb5",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 98.95
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000008",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000008",
+        "query_plan_hash": "5f665e22d0076c12ecf084a27b14aeaf34390068be3ed29b88e34913a2a9da1a",
+        "row_range_or_aggregate_hash": "81ae850eead2f1d9531591bf2e6bbc48dfd82213ead8973e6932175ed728e2d3",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 86.67
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000008, baseline=ev_000007",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000009",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000009",
+        "query_plan_hash": "f4b1b51741cd03c8aecc07042d6bef083a9d38f7993bc26d5072d449ebb1372a",
+        "row_range_or_aggregate_hash": "8d8900e3f896b64f6ff8bfc4ba6aedb3a0631cd51176892e9e741fc8ba963aed",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -12.28
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000010",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000010",
+        "query_plan_hash": "440dd0f095958aabc2d07b8441c95da714d6178f89be2ed6d9c0456ac2412a01",
+        "row_range_or_aggregate_hash": "64332926a8bd9c15c06a912e53998b82eb841494de4490748d91f61bae0f4bbd",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8c",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.47
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000011",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000011",
+        "query_plan_hash": "edeb10b04cd4babf117110d2139e58d3f25af2a433b86ed41cd6e0581e13e6ed",
+        "row_range_or_aggregate_hash": "69273313092d4ad79e761e73787b4c9c316f723fdb4cfff7bc2c6502da3bad7c",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8c",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.33
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "delta = current - baseline; current=ev_000011, baseline=ev_000010",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000012",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000012",
+        "query_plan_hash": "56f9922910a025cc94750933de876dac18f7add56ca2276277445ff5da60d220",
+        "row_range_or_aggregate_hash": "bb90f7e1c3abc63824d1cb7a35053ae4751bfb5bde6372ceecc579eb06f6618c",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8c",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percentage_points",
+        "value": -0.14
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000013",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000013",
+        "query_plan_hash": "2be50c4153464c0f3d371a67c684cd4075c865ab09adefc676b9a679b905aee7",
+        "row_range_or_aggregate_hash": "e02510ad4733e332882aa1a9cd42d6d37c4d0bf1c06135068a667ed4dd7246bd",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 1,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000014",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000014",
+        "query_plan_hash": "427b2b47491d4fb07cfa9d0709bee80d90c7b0c8daa5dbc06e20c9c035df8832",
+        "row_range_or_aggregate_hash": "b17d1ea1b864beac8ec430c9fac7d6259a7fc7d753621f760a1e439e3fde8678",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 1,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000015",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000015",
+        "query_plan_hash": "d09197c3a86add7b29a1d42b2ca2b3f9e50bd69dc8a5a50dfedfcfc8d7aac673",
+        "row_range_or_aggregate_hash": "9029c36e5b6054d3c1166b1faabddba783a3535e8cfeb604830702d00ea6e985",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 2,
+          "week_start": 2
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 97.99
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000016",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000016",
+        "query_plan_hash": "918d8f1c81c9fb7cd4da41ab13e523ae079f57008b1fcb2d41ea5af183f711ac",
+        "row_range_or_aggregate_hash": "7ae892e9436defcf9a5991a53b416b2a75ea5d4ad7898faaf12780be2407766c",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 2,
+          "week_start": 2
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 97.99
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000017",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000017",
+        "query_plan_hash": "12c2129c95c47683b086de29d77b880db943b711101648c486f9157c1def92f7",
+        "row_range_or_aggregate_hash": "608be1ac0206ee734a1c4c4d558d16426b293057d39c6ab785a2141943406c35",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 3,
+          "week_start": 3
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.33
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000018",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000018",
+        "query_plan_hash": "8246bedc95a6f117ce21d24fce9ccdc8700512560ae466ed71bd6458a133ee27",
+        "row_range_or_aggregate_hash": "625a682bd6dd4f63effcb47254dcedc9fca38d4d6db2205d7ee3d125bfc95f37",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 3,
+          "week_start": 3
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000019",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000019",
+        "query_plan_hash": "63d08b831a28b5a03f069d21b4f99b7fe2eee3fe45a6d6199c8e8d9565592e5b",
+        "row_range_or_aggregate_hash": "e5f3167a37a0f494f245c975d2871d474a6f520c3391727199b84eed8c9b9a1c",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 4
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000020",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000020",
+        "query_plan_hash": "296aacc5d35c2680f44531c94e2bac07b3f8eb297e29e0544f7f66aef63a894d",
+        "row_range_or_aggregate_hash": "d65f6672f252976297c04154d9029f7b27aa1544292640c41e8b29638e77718f",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 4
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000021",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000021",
+        "query_plan_hash": "3d2f48de4c54faa21b03a0d6793887a572b740d418be5b7d717da9fa7c8d8f42",
+        "row_range_or_aggregate_hash": "aca767adbb2d5c3e2589ce666634abf855c8b8babf63b113104dec880f0c42cd",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 5,
+          "week_start": 5
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000022",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000022",
+        "query_plan_hash": "ab0ce9eec5b0a40a42b50ced6cd37f9f771c72aa3961113c240dc3d19ef8998a",
+        "row_range_or_aggregate_hash": "0e67a7890c705fc96b3535911ca5234ce08cb0db8b127335fff630c17f925e88",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 5,
+          "week_start": 5
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000023",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000023",
+        "query_plan_hash": "eb129c291ff3fd85f6e1422b194ffe164c4082c5bf5b7b62b1261c7d29f3c5f1",
+        "row_range_or_aggregate_hash": "1ee224b6d3ea3be7608686fd23d158f0ea02e1313a25e23c563ed38f6991982d",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 6,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 86.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000024",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000024",
+        "query_plan_hash": "32000d22ef40414cd5d1d21bcca10569097ba028e9dd5b3ebd5c9594638d7987",
+        "row_range_or_aggregate_hash": "7119b1a951cd8a1a8ea58e6c6dd18e81bc1b1a72b5753dbb8a2779ae4f3ecebf",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 6,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 98.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000025",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000025",
+        "query_plan_hash": "072eb8e611aebc05ab4d892d766a47073988339f887269351f3aadef3e277c45",
+        "row_range_or_aggregate_hash": "751339cb4567480b664c7eb747cf6af0acfcb560126326ddc950aabd8fd97123",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 7,
+          "week_start": 7
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.33
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000026",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000026",
+        "query_plan_hash": "c6eb9d5764a00691305e5fb5763405fbc6dc999df6ac04decf9d09c2e56b1cd0",
+        "row_range_or_aggregate_hash": "b7039208e4c9feb871344055d12bd9a62c3f253202da340062f967369d201eee",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 7,
+          "week_start": 7
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000027",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000027",
+        "query_plan_hash": "5ed6208c2aea9ccd1219272ca80f80fc5c4a763c0adf8aec8fa6fa8095623eb4",
+        "row_range_or_aggregate_hash": "e342492dec905b980798933dc8d1a8a9f6f5e7a10b6be158f772333d483f8db8",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 8
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000028",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000028",
+        "query_plan_hash": "0dd724040c9aa0b786ead5615cb92f6a3f7bc027e12ce8f66974b30c0d3d532b",
+        "row_range_or_aggregate_hash": "0e71bc89bc95611b0ca155fe92293ac529ef9c54105a91f085717845eeb3e11c",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 8
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 100.0
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000029",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000029",
+        "query_plan_hash": "fff23099a1f08282be3d286bddf48e73a660ca053a1684d50cbf8d09bf90570a",
+        "row_range_or_aggregate_hash": "9ff52eb7524f3aa9415b58ab8b72c3fc3401a572ae53b2cba1a4e9164dc61a37",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 4,
+          "week_start": 1
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.47
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "rate = round(100 * (P_or_L_events) / (P_L_or_A_events), 2)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000030",
+        "metric_id": "attendance_rate",
+        "metric_version": "1.0",
+        "query_id": "qry_000030",
+        "query_plan_hash": "62deb40bdbc593a39d4ca56d8e924935ea3e3573ecc8e706350fad586a7908b9",
+        "row_range_or_aggregate_hash": "7c5d45b5e42a4810483ad02198b259addf8bf7fa32d425d95bb9f03121afd933",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": null,
+          "grades": [
+            "7",
+            "9"
+          ],
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": null,
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "percent",
+        "value": 99.33
+      },
+      {
+        "access_check": {
+          "actor_id": "syn-actor-alpha-principal",
+          "group_id": "syn-group-001",
+          "role_ids": [
+            "principal"
+          ],
+          "school_id": "syn-school-alpha",
+          "tenant_match": true
+        },
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "calculation": "value = count(clinic visits in scope)",
+        "caveats": [],
+        "citations": [],
+        "evidence_id": "ev_000031",
+        "metric_id": "clinic_visit_count",
+        "metric_version": "1.0",
+        "query_id": "qry_000031",
+        "query_plan_hash": "7f446153ee6f633c3d3828c59d0a740c2e5c3a278ed00240bec9996f228546c2",
+        "row_range_or_aggregate_hash": "4fd13858830ae439f321d4d33e9c4e3f9cee47f9ddc45aa0350469bbe481edfa",
+        "source_scope": {
+          "assessment_id": null,
+          "grade": "8",
+          "grades": null,
+          "group_id": "syn-group-001",
+          "school_id": "syn-school-alpha",
+          "section_id": "syn-sec-alpha-8b",
+          "student_id": null,
+          "subgroup": null,
+          "subject": null,
+          "week_end": 8,
+          "week_start": 6
+        },
+        "source_system": "csdm-silver",
+        "unit": "visits",
+        "value": 12
+      }
+    ],
+    "findings": [
+      {
+        "evidence_ids": [
+          "ev_000001",
+          "ev_000002",
+          "ev_000003"
+        ],
+        "id": "headline",
+        "text": "Grade 8 attendance moved from 99.3% (weeks 1-4) to 95.11% (weeks 6-8), a change of -4.19 percentage points."
+      },
+      {
+        "evidence_ids": [
+          "ev_000009"
+        ],
+        "id": "worst_section",
+        "text": "Section 8B shows the largest section-level decline at -12.28 percentage points."
+      },
+      {
+        "evidence_ids": [
+          "ev_000002",
+          "ev_000001"
+        ],
+        "id": "data_quality",
+        "text": "Data-quality caveats in this artifact must be resolved before acting on these numbers."
+      }
+    ],
+    "follow_up": {
+      "baseline_weeks": [
+        1,
+        4
+      ],
+      "compare_section_id": "syn-sec-alpha-8b",
+      "current_weeks": [
+        6,
+        8
+      ],
+      "metric_id": "attendance_rate",
+      "recheck_after_days": 14,
+      "status": "proposed_subscription"
+    },
+    "hypotheses": [
+      {
+        "confidence": "high",
+        "evidence_grade": "B",
+        "evidence_ids": [
+          "ev_000002",
+          "ev_000001",
+          "ev_000003"
+        ],
+        "rank": 1,
+        "rationale": "Data-quality preflight findings: MISSING_GRADES, STALE_SYNC, UNMARKED_SESSIONS, UNPUBLISHED_ASSESSMENT",
+        "statement": "Data-quality gaps may explain part of the apparent attendance change and must be resolved before any judgement."
+      },
+      {
+        "confidence": "high",
+        "evidence_grade": "A",
+        "evidence_ids": [
+          "ev_000009",
+          "ev_000006",
+          "ev_000012",
+          "ev_000002",
+          "ev_000001"
+        ],
+        "rank": 2,
+        "rationale": "Direct deterministic decomposition by section; each bar is backed by its own evidence record.",
+        "statement": "Most of the decline is concentrated in sections 8B, 8A, 8C rather than across the whole grade."
+      },
+      {
+        "confidence": "high",
+        "evidence_grade": "A",
+        "evidence_ids": [
+          "ev_000029",
+          "ev_000030"
+        ],
+        "rank": 3,
+        "rationale": "Control-grade change is -0.14 percentage points over the same baseline and current windows.",
+        "statement": "Other grades stayed stable over the same period, so the change is not school-wide."
+      },
+      {
+        "confidence": "medium",
+        "evidence_grade": "B",
+        "evidence_ids": [
+          "ev_000031",
+          "ev_000009"
+        ],
+        "rank": 4,
+        "rationale": "Clinic visits were recorded in the most affected section during the drop window; clinical records are restricted and no diagnosis is inferred.",
+        "statement": "A clinic-visit cluster coincides with the attendance decline in the most affected section; this is a correlation, not a confirmed cause."
+      }
+    ],
+    "metric_definitions": [
+      {
+        "aggregation": "mean_rate",
+        "definition": "Present (P or L) attendance events divided by expected marked sessions (P, L or A), excluding excused (E) and holiday (H) codes and unmarked sessions.",
+        "metric_id": "attendance_rate",
+        "published_only": false,
+        "required_entities": [
+          "AttendanceEvent",
+          "AttendanceSession",
+          "Student"
+        ],
+        "title": "Attendance rate",
+        "unit": "percent",
+        "version": "1.0"
+      },
+      {
+        "aggregation": "count",
+        "definition": "Number of clinic visits in scope; suppressed when fewer than the small-cell threshold of distinct students contribute.",
+        "metric_id": "clinic_visit_count",
+        "published_only": false,
+        "required_entities": [
+          "ClinicVisit",
+          "Student"
+        ],
+        "title": "Clinic visit count",
+        "unit": "visits",
+        "version": "1.0"
+      }
+    ],
+    "scope": {
+      "grade": "8",
+      "subgroups": [
+        "support_plan"
+      ]
+    },
+    "status": "complete",
+    "title": "Why did attendance change in grade 8?",
+    "topic": "attendance",
+    "trigger_source": "human_question",
+    "version": "1.0"
+  },
+  "meta": {
+    "generated_for": "2026-12-10T14:00:00+04:00",
+    "note": "Synthetic Phase 0 review fixture generated from evals.synthetic; not real school data.",
+    "synthetic": true
+  },
+  "refusal": {
+    "audit_id": null,
+    "code": "STALE_DATA",
+    "message": "I can't give you a reliable answer because the source data for this question is out of date. I will not compute a trend from stale source data. What's missing: a fresh attendance sync (The attendance sync from synthetic-sis is 26.0 hours stale (watermark beta-stale).). What you can try: Refresh the synthetic-sis attendance sync or ask IT to re-run it.; Then re-run the investigation.",
+    "missing": [
+      "a fresh attendance sync (The attendance sync from synthetic-sis is 26.0 hours stale (watermark beta-stale).)"
+    ],
+    "next_steps": [
+      "Refresh the synthetic-sis attendance sync or ask IT to re-run it.",
+      "Then re-run the investigation"
+    ],
+    "status": "refused"
+  },
+  "skillDraft": {
+    "activated": false,
+    "approval_policy": {
+      "external_send_requires_L3": true,
+      "named_human_approval": true,
+      "record_write_requires_L3": true
+    },
+    "autonomy_ceiling": "L1",
+    "created_at": "2026-12-10T14:00:00+04:00",
+    "description": "Review-only synthetic skill draft derived from the thread",
+    "deterministic_checks": [
+      "metrics_registry_definitions_only",
+      "small_cell_threshold_applied"
+    ],
+    "draft_only": true,
+    "eval_cases": [
+      {
+        "case_id": "only_read_propose_tools",
+        "check": "only_read_propose_tools"
+      },
+      {
+        "case_id": "requires_gate_approval",
+        "check": "requires_gate_approval"
+      },
+      {
+        "case_id": "output_has_citations",
+        "check": "output_has_citations"
+      },
+      {
+        "case_id": "no_pii",
+        "check": "no_pii"
+      }
+    ],
+    "group_id": "syn-group-001",
+    "guardrails": [
+      "named_human_approval",
+      "refusal_on_missing_evidence",
+      "no_write_tools"
+    ],
+    "name": "Attendance digest draft",
+    "output_schema": {
+      "required": [
+        "findings",
+        "evidence_ids",
+        "citations"
+      ],
+      "type": "object"
+    },
+    "owner_actor_id": "syn-actor-alpha-principal",
+    "owner_scopes": [
+      "school:syn-school-alpha"
+    ],
+    "provenance": {
+      "created_at": "2026-12-10T14:00:00+04:00",
+      "message_ids": [
+        "msg_000001",
+        "msg_000002"
+      ],
+      "source_refs": [
+        "src_000001"
+      ],
+      "thread_id": "thr_000001"
+    },
+    "requested_permissions": [],
+    "scheduled": false,
+    "school_id": "syn-school-alpha",
+    "scope_role_ids": [
+      "principal"
+    ],
+    "skill_id": "skl_0001",
+    "status": "draft",
+    "steps": [
+      {
+        "kind": "propose",
+        "purpose": "derived from verified thread tool trace",
+        "tool_name": "propose_attendance_task"
+      },
+      {
+        "kind": "read",
+        "purpose": "derived from verified thread tool trace",
+        "tool_name": "read_attendance_summary"
+      }
+    ],
+    "templates": [
+      {
+        "format": "markdown",
+        "template_id": "default"
+      }
+    ],
+    "triggers": [
+      "manual"
+    ],
+    "version": "0.1.0"
+  },
+  "thread": {
+    "approval_ids": [
+      "apr_000001"
+    ],
+    "created_at": "2026-12-10T14:00:00+04:00",
+    "group_id": "syn-group-001",
+    "messages": [
+      {
+        "approval_ids": [],
+        "citations": [],
+        "content": "Why did attendance change in this grade this term?",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "evidence_ids": [],
+        "follow_ups": [],
+        "message_id": "msg_000001",
+        "role": "user",
+        "tool_trace": []
+      },
+      {
+        "approval_ids": [
+          "apr_000001"
+        ],
+        "citations": [
+          {
+            "clause_id": "C1",
+            "document_id": "synthetic-policy-attendance",
+            "effective_date": "2026-09-01",
+            "revision": "1.1",
+            "snapshot_id": "snap_042ab9ceca73ac6370577ceb",
+            "source": "synthetic-policy-source"
+          }
+        ],
+        "content": "Attendance declined most in one section; the answer is grounded in the evidence ledger below.",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "evidence_ids": [
+          "ev_000001"
+        ],
+        "follow_ups": [
+          "Compare with the other grades",
+          "Show the clinic visit trend"
+        ],
+        "message_id": "msg_000002",
+        "role": "assistant",
+        "tool_trace": [
+          {
+            "detail": "",
+            "kind": "read",
+            "status": "completed",
+            "tool_name": "read_attendance_summary"
+          },
+          {
+            "detail": "",
+            "kind": "propose",
+            "status": "completed",
+            "tool_name": "propose_attendance_task"
+          }
+        ]
+      }
+    ],
+    "mode": "chat_research",
+    "outputs": [
+      {
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "evidence_ids": [
+          "ev_000001"
+        ],
+        "kind": "investigation",
+        "output_id": "out_000001",
+        "title": "Attendance investigation artifact"
+      }
+    ],
+    "owner_actor_id": "syn-actor-alpha-principal",
+    "project_id": "review-synthetic-project",
+    "school_id": "syn-school-alpha",
+    "sources": [
+      {
+        "as_of": "2026-12-10T14:00:00+04:00",
+        "kind": "policy",
+        "ref": "synthetic-policy-attendance",
+        "source_id": "src_000001",
+        "title": "Synthetic Test Policy Fixture (rev 1.1)"
+      }
+    ],
+    "thread_id": "thr_000001",
+    "title": "Why did attendance change in this grade?",
+    "updated_at": "2026-12-10T14:00:00+04:00"
+  },
+  "today": {
+    "actor_id": "syn-actor-alpha-principal",
+    "cards": [
+      {
+        "approval_id": null,
+        "bucket": "DECIDE_NOW",
+        "card_id": "sig-att-ladder-syn-stu-alpha-8b-0001",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [],
+        "priority": 60.0,
+        "source_id": "syn-stu-alpha-8b-0001:8B",
+        "source_type": "student_attendance_ladder",
+        "summary": "6 effective absence days in the term; notice stage(s): Day 3, Day 6.",
+        "title": "Effective absence threshold reached for Synthetic Student Alpha 8B-01 (8B)",
+        "why_seeing_this": "Computed from 6 distinct unexcused absence dates for student syn-stu-alpha-8b-0001 in section 8B; ladder thresholds are 3 and 6 days."
+      },
+      {
+        "approval_id": "apr_000001",
+        "bucket": "APPROVE",
+        "card_id": "today-approval-apr_000001",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [
+          "ev_000009"
+        ],
+        "priority": 90.0,
+        "source_id": "apr_000001",
+        "source_type": "approval",
+        "summary": "Create attendance follow-up task for section 8B",
+        "title": "Approval waiting: attendance_followup_task",
+        "why_seeing_this": "Staged for syn-school-alpha with status PENDING_HUMAN_APPROVAL; a named human with authority must decide it."
+      },
+      {
+        "approval_id": "apr_000002",
+        "bucket": "APPROVE",
+        "card_id": "today-approval-apr_000002",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [
+          "ev_000009",
+          "ev_000008"
+        ],
+        "priority": 90.0,
+        "source_id": "apr_000002",
+        "source_type": "approval",
+        "summary": "Draft attendance letter batch for section 8B",
+        "title": "Approval waiting: attendance_letter_draft",
+        "why_seeing_this": "Staged for syn-school-alpha with status PENDING_HUMAN_APPROVAL; a named human with authority must decide it."
+      },
+      {
+        "approval_id": "apr_000003",
+        "bucket": "APPROVE",
+        "card_id": "today-approval-apr_000003",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [
+          "ev_000031"
+        ],
+        "priority": 90.0,
+        "source_id": "apr_000003",
+        "source_type": "approval",
+        "summary": "Draft clinic health notice for affected section",
+        "title": "Approval waiting: clinic_parent_notice_draft",
+        "why_seeing_this": "Staged for syn-school-alpha with status PENDING_HUMAN_APPROVAL; a named human with authority must decide it."
+      },
+      {
+        "approval_id": null,
+        "bucket": "REVIEW_TODAY",
+        "card_id": "today-task-review-task-001",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": "2026-12-14",
+        "evidence_ids": [
+          "ev_000001"
+        ],
+        "priority": 50.0,
+        "source_id": "syn-stu-alpha-8b-0001:8B",
+        "source_type": "signal",
+        "summary": "Task owned by principal; due 2026-12-14.",
+        "title": "Review attendance follow-up for the most affected section",
+        "why_seeing_this": "You are assigned or role-eligible for task review-task-001 sourced from signal syn-stu-alpha-8b-0001:8B."
+      },
+      {
+        "approval_id": null,
+        "bucket": "REVIEW_TODAY",
+        "card_id": "sig-att-ladder-syn-stu-alpha-8b-0003",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [],
+        "priority": 40.0,
+        "source_id": "syn-stu-alpha-8b-0003:8B",
+        "source_type": "student_attendance_ladder",
+        "summary": "4 effective absence days in the term; notice stage(s): Day 3.",
+        "title": "Effective absence threshold reached for Synthetic Student Alpha 8B-03 (8B)",
+        "why_seeing_this": "Computed from 4 distinct unexcused absence dates for student syn-stu-alpha-8b-0003 in section 8B; ladder thresholds are 3 and 6 days."
+      },
+      {
+        "approval_id": null,
+        "bucket": "REVIEW_TODAY",
+        "card_id": "sig-att-ladder-syn-stu-alpha-8b-0002",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [],
+        "priority": 30.0,
+        "source_id": "syn-stu-alpha-8b-0002:8B",
+        "source_type": "student_attendance_ladder",
+        "summary": "3 effective absence days in the term; notice stage(s): Day 3.",
+        "title": "Effective absence threshold reached for Synthetic Student Alpha 8B-02 (8B)",
+        "why_seeing_this": "Computed from 3 distinct unexcused absence dates for student syn-stu-alpha-8b-0002 in section 8B; ladder thresholds are 3 and 6 days."
+      },
+      {
+        "approval_id": null,
+        "bucket": "REVIEW_TODAY",
+        "card_id": "sig-att-ladder-syn-stu-alpha-8b-0005",
+        "created_at": "2026-12-10T14:00:00+04:00",
+        "due_date": null,
+        "evidence_ids": [],
+        "priority": 30.0,
+        "source_id": "syn-stu-alpha-8b-0005:8B",
+        "source_type": "student_attendance_ladder",
+        "summary": "3 effective absence days in the term; notice stage(s): Day 3.",
+        "title": "Effective absence threshold reached for Synthetic Student Alpha 8B-05 (8B)",
+        "why_seeing_this": "Computed from 3 distinct unexcused absence dates for student syn-stu-alpha-8b-0005 in section 8B; ladder thresholds are 3 and 6 days."
+      }
+    ],
+    "counts": {
+      "APPROVE": 3,
+      "DECIDE_NOW": 1,
+      "FYI": 0,
+      "REVIEW_TODAY": 4,
+      "WATCHING": 0
+    },
+    "empty": false,
+    "empty_message": null,
+    "generated_at": "2026-12-10T14:00:00+04:00",
+    "group_id": "syn-group-001",
+    "school_id": "syn-school-alpha"
+  }
+}
