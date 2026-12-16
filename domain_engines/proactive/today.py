@@ -6,10 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from alan_platform.tenancy import ActorContext
+from alan_platform.tenancy import ActorContext, TenantViolation
 from data.csdm.schema import SyntheticDataset
 from gate.action_classifier import actor_is_authorised_approver
 from gate.approvals import ApprovalService
+from domain_engines.proactive.rhythm import RhythmError, SchoolRhythm
 
 BUCKETS = ("DECIDE_NOW", "APPROVE", "REVIEW_TODAY", "FYI", "WATCHING")
 BUCKET_ORDER = {name: idx for idx, name in enumerate(BUCKETS)}
@@ -103,6 +104,9 @@ class TodayView:
     counts: Mapping[str, int]
     empty: bool
     empty_message: Optional[str]
+    school_day: Optional[bool] = None
+    rhythm_note: Optional[str] = None
+    local_date: Optional[str] = None
 
     def cards_for(self, bucket: str) -> tuple[TodayCard, ...]:
         return tuple(c for c in self.cards if c.bucket == bucket)
@@ -117,6 +121,9 @@ class TodayView:
             "counts": dict(self.counts),
             "empty": self.empty,
             "empty_message": self.empty_message,
+            "school_day": self.school_day,
+            "rhythm_note": self.rhythm_note,
+            "local_date": self.local_date,
         }
 
 
@@ -241,11 +248,13 @@ class TodayService:
         approvals: Optional[ApprovalService] = None,
         tasks: Sequence[Task] = (),
         clock: Callable[[], datetime] = _utcnow,
+        rhythm: Optional[SchoolRhythm] = None,
     ) -> None:
         self._signals = tuple(signals)
         self._approvals = approvals
         self._tasks = tuple(tasks)
         self._clock = clock
+        self._rhythm = rhythm
 
     def build(
         self, actor: ActorContext, *, now: Optional[datetime] = None
@@ -253,6 +262,28 @@ class TodayService:
         ts = now if now is not None else self._clock()
         if ts.tzinfo is None:
             raise ValueError("Today requires a timezone-aware clock")
+        school_day: Optional[bool] = None
+        rhythm_note: Optional[str] = None
+        local_date: Optional[str] = None
+        if self._rhythm is not None:
+            if (
+                self._rhythm.group_id != actor.group_id
+                or self._rhythm.school_id != actor.school_id
+            ):
+                raise TenantViolation("school rhythm does not match the actor tenant")
+            local_day = self._rhythm.local_date(ts)
+            local_date = local_day.isoformat()
+            school_day = self._rhythm.is_school_day(ts)
+            if school_day:
+                rhythm_note = "School day"
+            else:
+                try:
+                    next_day = self._rhythm.next_school_day(local_day).isoformat()
+                except RhythmError:
+                    next_day = "not scheduled"
+                rhythm_note = (
+                    f"Not a school day. Next school day: {next_day}."
+                )
         if actor.actor_type != "staff":
             cards: list[TodayCard] = []
         else:
@@ -358,4 +389,7 @@ class TodayService:
             counts=counts,
             empty=empty,
             empty_message="No items need your attention right now." if empty else None,
+            school_day=school_day,
+            rhythm_note=rhythm_note,
+            local_date=local_date,
         )
