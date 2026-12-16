@@ -15,7 +15,8 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import Any, Callable, Mapping, Optional, Protocol, runtime_checkable
+from typing import Any, Callable, Mapping, Optional, Protocol, Sequence, runtime_checkable
+from urllib.parse import quote
 
 from agent_core.refusal import RefusalEnvelope, refuse
 
@@ -24,6 +25,10 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 class PolicyValidationError(ValueError):
     """Transport response failed contract validation."""
+
+
+class PolicyAuthError(ValueError):
+    """Policy MCP authentication was not configured or was rejected."""
 
 
 @dataclass(frozen=True)
@@ -126,6 +131,18 @@ class PolicyAnswer:
     @property
     def available(self) -> bool:
         return self.clause is not None and self.refusal is None
+
+
+@dataclass(frozen=True)
+class PolicyPublishedEvent:
+    event_type: str
+    document_id: str
+    snapshot_id: str
+    revision: str
+    effective_date: str
+    content_hash: str
+    previous_snapshot_id: Optional[str]
+    published_at: datetime
 
 
 @runtime_checkable
@@ -266,6 +283,7 @@ class PolicyMCPClient:
         ttl_seconds: int = 3600,
         timeout_seconds: float = 5.0,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        on_published: Optional[Callable[[PolicyPublishedEvent], None]] = None,
     ) -> None:
         if ttl_seconds < 0:
             raise ValueError("ttl_seconds must be >= 0")
@@ -276,6 +294,7 @@ class PolicyMCPClient:
         self._ttl = int(ttl_seconds)
         self._timeout = float(timeout_seconds)
         self._clock = clock
+        self._on_published = on_published
 
     @property
     def store(self) -> SnapshotStore:
@@ -328,7 +347,27 @@ class PolicyMCPClient:
             except PolicyValidationError:
                 failure_reason = "policy response failed validation"
             else:
+                previous = cached
                 stored = self._store.put(snapshot)
+                if self._on_published is not None and (
+                    previous is None
+                    or previous.revision != stored.revision
+                    or previous.content_hash != stored.content_hash
+                ):
+                    self._on_published(
+                        PolicyPublishedEvent(
+                            event_type="policy.published",
+                            document_id=stored.document_id,
+                            snapshot_id=stored.snapshot_id,
+                            revision=stored.revision,
+                            effective_date=stored.effective_date,
+                            content_hash=stored.content_hash,
+                            previous_snapshot_id=(
+                                previous.snapshot_id if previous is not None else None
+                            ),
+                            published_at=ts,
+                        )
+                    )
                 return PolicyLookup(
                     document_id=document_id,
                     status="live",
@@ -445,3 +484,63 @@ class PolicyMCPClient:
             caveat=lookup.caveat,
             as_of=lookup.as_of,
         )
+
+
+def _default_request_json(
+    url: str, headers: Mapping[str, str], timeout: float
+) -> Optional[Mapping[str, Any]]:
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(url, headers=dict(headers), method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise RuntimeError(f"Policy MCP returned HTTP {exc.code}") from exc
+    data = json.loads(body.decode("utf-8"))
+    if not isinstance(data, Mapping):
+        raise PolicyValidationError("policy response must be a mapping")
+    return data
+
+
+class PolicyHttpTransport:
+    """Outbound HTTPS transport for the live Policy MCP with injected auth.
+
+    Credentials are supplied by the owner-provided ``token_provider`` at request
+    time and are never logged, stored in snapshots or included in errors.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        token_provider: Callable[[], str],
+        request_json: Optional[
+            Callable[[str, Mapping[str, str], float], Optional[Mapping[str, Any]]]
+        ] = None,
+    ) -> None:
+        if not isinstance(base_url, str) or not base_url.startswith("https://"):
+            raise ValueError("Policy MCP base_url must use https")
+        if not callable(token_provider):
+            raise ValueError("token_provider must be callable")
+        self._base_url = base_url.rstrip("/")
+        self._token_provider = token_provider
+        self._request_json = request_json or _default_request_json
+
+    def fetch(
+        self, document_id: str, *, timeout: float
+    ) -> Optional[Mapping[str, Any]]:
+        if not isinstance(document_id, str) or not document_id.strip():
+            raise PolicyValidationError("document_id is required")
+        token = self._token_provider()
+        if not isinstance(token, str) or not token.strip():
+            raise PolicyAuthError("Policy MCP authentication is not configured.")
+        url = f"{self._base_url}/policies/{quote(document_id.strip(), safe='')}"
+        headers = {
+            "Authorization": f"Bearer {token.strip()}",
+            "Accept": "application/json",
+        }
+        return self._request_json(url, headers, timeout)
