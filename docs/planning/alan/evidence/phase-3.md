@@ -16,7 +16,6 @@ All Phase 3 backend contracts run offline with `MSOE_LLM_EXTERNAL=off`.
 | P3.5 | Tenant controls (budgets, sliding-window rate limits, feature flags, audited kill switch) and admin console live projections (access matrix, standing rules, data health, retention, usage/cost/ROI, billing surface, audit/outbox, break-glass, applied changes) with ADMIN L5 dual-approval Gate-gated writes and secret-field rejection | `0ded19d` |
 | P3.6 | Coordination graph (staff, roles, departments, reporting lines, committees, working hours, routing), task creation/handoff with context+evidence+SLA, waiting-on view, automatic SLA escalation, no-orphan report, advisory-only workload view, time-boxed revocable delegation, commitment tracker, append-only decision log, hash-deduplicated shared briefs, family anti-fatigue cross-staff view, periodic service-identity review | `0a5b6a0` |
 | P3.7 | Scale targets validation, deterministic load-test simulation, circuit breaker (closed/open/half-open probe), bounded backpressure queue with retry and visible dead letters, SLA monitor, support metrics and operational runbooks | `776cf5c` |
-| P3.8 | Deferred UI surfacing of Phase 2 capabilities (explicitly recorded in execution plan; **not wired** in this slice) | — |
 
 Contracts recorded in
 `docs/planning/alan/adr/0014-phase3-enterprise-readiness-contracts.md`.
@@ -115,15 +114,6 @@ Contracts recorded in
   `BackpressureQueue` (retry + visible dead letters), `SlaMonitor`,
   `SupportMetricsService`, `operational_runbooks`.
 - Tests: `evals/phase3/test_resilience_scale.py` (3).
-
-### P3.8 — Deferred UI surfacing of Phase 2 capabilities
-- The execution plan records an explicit future work package covering
-  sentinel-driven Today, proactive case cards and extra investigation topics,
-  standing rules/channels and bilingual notices, observability/ROI/pilot
-  scorecard and admin console views.
-- This Phase 3 slice intentionally does **not** wire the preview front end;
-  `/enterprise-review.html` remains as before (live skills only from Phase 2).
-  Front-end wiring remains a separate owner-scheduled step.
 
 ## Verification
 

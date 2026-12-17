@@ -327,7 +327,6 @@ Approval {
 | **P3.5** | Admin console | Live Access Matrix, autonomy/standing rules, connector/data health (freshness, sync logs, mapping, schema changes), retention/consent, usage/cost, ROI Ledger, billing surfaces, audit/outbox views, break-glass log, feature flags/kill switch, tenant budgets/rate limits. Admin writes go through Gate where they affect school records/roles/connectors. |
 | **P3.6** | Coordination graph + Work Queue depth | Org graph (staff, roles, reporting lines, departments, committees, cover, working hours, delegation); task routing/handoffs with context+evidence+SLA; waiting-on view; no orphan tasks (SLA escalation); commitment tracker from meetings/messages; append-only decision log; shared/rolling briefs without duplicate noise; family anti-fatigue cross-staff view; workload awareness (advisory only, not individual surveillance); time-boxed audited revocable delegation; regular review of service identities. |
 | **P3.7** | Scale, SLA, DR, supportability | Validate design targets: 1–10k students/school, 50–500 staff, 10k–500k documents, 1k–100k events/day, p95 simple answer <15s / deep investigation <120s streamed, 99.9% pilot SLA target, RPO ≤15min, RTO ≤4h; load tests, queue/backpressure, circuit breakers, kill switch, per-tenant rate/budget limits; restore drills; operational runbooks and support metrics. |
-| **P3.8** | UI surfacing of Phase 2 capabilities (explicitly deferred) | Future front-end work package, **not wired in the synthetic Phase 3 backend slice**: surface Phase 2 backend capabilities in plain English — sentinel-driven Today with “why you’re seeing this”/feedback, proactive case cards and extra investigation topics (clinic/finance/admissions), standing rules/channels and bilingual notices, observability/ROI/pilot scorecard views, and admin console views. Required when scheduled: preview acceptance criteria and evidence proving each surface is wired; no raw machine codes; no Gate bypass. Until scheduled, Phase 2 proactive/memory/investigation-v1/channel/observability capabilities remain backend/test-only and `/enterprise-review.html` keeps only the live skills surface. |
 
 ### Phase 3 exit gate
 
@@ -335,7 +334,6 @@ Approval {
 - Pen-test/red-team findings closed or explicitly risk-accepted by owner; DPIA pack and DR restore evidence recorded.
 - Connector SDK + Schema Discovery workflow demonstrated on a synthetic clone; schema-drift path pauses claims until re-verified.
 - Admin console shows real access matrix, autonomy rules, data health, retention, usage/cost, audit; no orphaned/missing audit rows.
-- P3.8 front-end surfacing of Phase 2 capabilities is scheduled and evidenced separately; the preview remains unchanged until then.
 - Business/commercial exit criteria from §7 Phase 3 are reported by owner, not fabricated by coding agents.
 
 ---

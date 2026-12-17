@@ -74,11 +74,8 @@ external gates.
 
 - Phase 3 backend/contract slice is testable offline with no new third-party
   dependency, config key, schema drop or network access.
-- Front-end surfacing of Phase 2 (sentinels-driven Today, proactive case
-  cards, extra investigation topics, channels/standing rules, observability/ROI
-  /pilot scorecard, bilingual notices) and admin/coordination UI remain an
-  explicit deferred work package (P3.8 in the execution plan), not wired in
-  this slice.
+- The preview front end is unchanged by this Phase 3 slice; remaining UI
+  follow-ups stay recorded in Phase 2 evidence.
 - Production connectors (ManageBac/Faria, Veracross, Engage, Classera,
   Canvas/Moodle as demand dictates), real cloud KMS/HSM, SIEM integration,
   independent pen test and ISO/SOC audit remain owner/external gates.

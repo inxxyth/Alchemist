@@ -24,9 +24,8 @@
   console + tenant controls, coordination graph/task routing/commitments,
   scale/resilience/SLA/runbooks. Evidence:
   [`evidence/phase-3.md`](evidence/phase-3.md) (191 Phase 0–3 tests pass normal
-  and offline). **P3.8 UI surfacing of Phase 2 capabilities is explicitly
-  deferred and not wired in the preview.** Live connectors/cloud KMS/independent
-  certification remain external gates.
+  and offline). Live connectors/cloud KMS/independent certification remain
+  external gates.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
