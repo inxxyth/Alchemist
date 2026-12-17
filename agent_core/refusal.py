@@ -123,7 +123,97 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
             "I can't plan a new investigation with AI right now because the "
             "planning model is unavailable."
         ),
-    }
+    },
+    "ar": {
+        "NO_EVIDENCE": (
+            "لا أستطيع الإجابة على هذا السؤال بعد لأن الأدلة اللازمة لهذا "
+            "السؤال غير متوفرة."
+        ),
+        "STALE_DATA": (
+            "لا أستطيع إعطاءك إجابة موثوقة لأن بيانات المصدر لهذا السؤال "
+            "قديمة وغير محدثة."
+        ),
+        "INSUFFICIENT_DATA": (
+            "لا أستطيع إكمال هذا التحليل لعدم وجود بيانات كافية في النطاق "
+            "المحدد."
+        ),
+        "POLICY_MCP_UNAVAILABLE": (
+            "لا أستطيع تأكيد السياسة الحالية لأن خدمة السياسات المباشرة غير "
+            "متاحة ولا توجد نسخة محفوظة متاحة."
+        ),
+        "POLICY_NOT_FOUND": (
+            "لا أستطيع الاستشهاد بسياسة لذلك لأنه لم يتم العثور على سياسة أو "
+            "بند مطابق في مصدر السياسات المباشر."
+        ),
+        "ACL_DENIED": (
+            "لا أستطيع عرض هذه المعلومات لأن دورك أو نطاق صلاحياتك لا يشمل "
+            "الوصول إليها."
+        ),
+        "TENANT_DENIED": (
+            "لا أستطيع الوصول إلى هذا السجل لأنه يخص مدرسة أو مجموعة أخرى "
+            "غير جلستك الحالية."
+        ),
+        "UNDEFINED_METRIC": (
+            "لا أستطيع حساب هذا المؤشر لأنه غير معرّف في سجل المؤشرات، ولن "
+            "أخترع تعريفًا من عندي."
+        ),
+        "GATE_BLOCKED": (
+            "لا أستطيع تنفيذ هذا الإجراء لأنه لم يحصل على موافقة إنسان محدد "
+            "ذو صلاحية ولا على رمز موافقة صالح."
+        ),
+        "OFFLINE_MODE_LIMIT": (
+            "لا أستطيع استخدام نموذج لغوي خارجي أثناء تشغيل الوضع دون "
+            "اتصال، لذا سأقتصر على البيانات والقوالب والفحوص الحتمية."
+        ),
+        "CONSENT_REQUIRED": (
+            "لا أستطيع إرسال تلك الرسالة لعدم وجود موافقة سارية للقناة "
+            "المختارة."
+        ),
+        "CURFEW_BLOCKED": (
+            "لا أستطيع إرسال تلك الرسالة لأنها تقع ضمن ساعات الهدوء ولا يوجد "
+            "استثناء طارئ معتمد ومسجل."
+        ),
+        "DISCLOSURE_BLOCKED": (
+            "لا أستطيع إرسال هذا المحتوى لأن فحص الإفصاح المستقل منعه."
+        ),
+        "UNVERIFIED_RECIPIENT": (
+            "لا أستطيع إرسال تلك الرسالة لأن المستلم ليس جهة خارجية موثقة "
+            "من المدرسة."
+        ),
+        "TEMPLATE_NOT_APPROVED": (
+            "لا أستطيع إرسال تلك الرسالة لأن القالب غير موجود في قائمة "
+            "القوالب المعتمدة من المدرسة."
+        ),
+        "CHANNEL_NOT_VERIFIED": (
+            "لا أستطيع الإرسال عبر تلك القناة لأنها غير موثقة ومعتمدة من "
+            "المدرسة، ولن أبدل القناة تلقائيًا."
+        ),
+        "FAMILY_ANTI_FATIGUE": (
+            "لا أستطيع إرسال رسالة أخرى لهذه الأسرة بشأن القضية نفسها اليوم "
+            "لأنه تم تسجيل تواصل سابق."
+        ),
+        "ACTION_MISMATCH": (
+            "لا أستطيع تجهيز هذا الإجراء لأنه لا يطابق الطلب الأصلي ولا قاعدة "
+            "دائمة معتمدة."
+        ),
+        "UNTRUSTED_INSTRUCTION": (
+            "لا أستطيع تنفيذ تعليمات وجدت داخل محتوى غير موثوق مثل رسالة "
+            "بريد أو مستند أو صفحة ويب."
+        ),
+        "SKILL_INVALID": (
+            "لا أستطيع تفعيل تلك المهارة لأنها لم تجتز التحقق والتقييم "
+            "والفحص الأمني."
+        ),
+        "PLANNER_UNAVAILABLE": (
+            "لا أستطيع التخطيط لتحقيق جديد بالذكاء الاصطناعي الآن لأن نموذج "
+            "التخطيط غير متاح."
+        ),
+    },
+}
+
+_LABELS: dict[str, dict[str, str]] = {
+    "en": {"missing": "What's missing: ", "next": "What you can try: "},
+    "ar": {"missing": "المطلوب: ", "next": "ما يمكنك تجربته: "},
 }
 
 _CODE_SET = frozenset(_REFUSAL_CODES)
@@ -191,12 +281,13 @@ def refusal_message(
     parts = [base]
     if detail.strip():
         parts.append(detail.strip())
+    labels = _LABELS.get(locale, _LABELS["en"])
     missing_items = _clean_items(missing)
     if missing_items:
-        parts.append("What's missing: " + "; ".join(missing_items) + ".")
+        parts.append(labels["missing"] + "; ".join(missing_items) + ".")
     steps = _clean_items(next_steps)
     if steps:
-        parts.append("What you can try: " + "; ".join(steps) + ".")
+        parts.append(labels["next"] + "; ".join(steps) + ".")
     message = " ".join(parts)
     if message.strip().upper() == code or code in message:
         # Defensive: machine code must never leak into the user headline.
