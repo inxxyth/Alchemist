@@ -98,7 +98,17 @@ def resolve_locale(locale: Optional[str]) -> str:
     if not locale:
         return DEFAULT_LOCALE
     normalized = str(locale).strip().lower().replace("_", "-")
-    if normalized in ("ar", "ar-ae", "ar-sa", "ar-eg"):
+    if normalized in (
+        "ar",
+        "ar-ae",
+        "ar-sa",
+        "ar-eg",
+        "ar-qa",
+        "ar-kw",
+        "ar-bh",
+        "ar-om",
+        "ar-gulf",
+    ):
         return "ar"
     return "en"
 
