@@ -7,10 +7,16 @@
   exit-gate checklist: [`evidence/phase-0.md`](evidence/phase-0.md).
 - **Phase 1 — Foundation: SYNTHETIC SCOPE COMPLETE.** Execution plan:
   [`ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md`](ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md);
-  evidence: [`evidence/phase-1.md`](evidence/phase-1.md) (P1.1–P1.11 delivered
-  with 139 Phase 0+1 tests passing normal/offline; live provider, Postgres/RLS
-  application, connector, Policy MCP credential and queue-UI external gates
-  remain listed in the evidence file).
+  evidence: [`evidence/phase-1.md`](evidence/phase-1.md) (P1.1–P1.11 delivered;
+  live provider, Postgres/RLS application, connector, Policy MCP credential and
+  queue-UI external gates remain listed in the evidence file).
+- **Phase 2 — Intelligence compounding: SYNTHETIC SCOPE COMPLETE.** Evidence:
+  [`evidence/phase-2.md`](evidence/phase-2.md) (P2.1–P2.8 delivered: proactive
+  engine + 5 sentinels, investigation v1 + persistence, memory/KG v1, skills
+  engine + 10 P0 skills + ladder, approval channels + standing rules, eval
+  harness/observability/ROI, AR/EN RTL QA, shadow→L3 promotion + pilot
+  scorecard; 164 Phase 0+1+2 tests pass normal and offline; commercial exit
+  criteria remain owner-reported and synthetic data only).
 - Synthetic/sandbox data only until the adult/entity/DPA/security gate is signed.
 
 **Enterprise implementation contracts (2026-12-16):**

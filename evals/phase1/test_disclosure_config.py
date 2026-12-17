@@ -212,8 +212,8 @@ def test_consent_is_tracked_per_channel_and_pii_scrubbed_before_model_call():
 
 
 def test_refusal_translator_keeps_arabic_ready_keys_and_plain_english():
-    assert set(_TRANSLATIONS["en"]) == set(supported_codes())
-    # Arabic locale is not wired yet but must fall back cleanly, never bare.
+    assert set(_TRANSLATIONS["en"]) == set(_TRANSLATIONS["ar"]) == set(supported_codes())
+    # Phase 2 wires Arabic; English remains the default and unknown locales fall back.
     envelope = refuse(
         "CURFEW_BLOCKED",
         missing=("a send time outside curfew",),
@@ -223,5 +223,14 @@ def test_refusal_translator_keeps_arabic_ready_keys_and_plain_english():
     assert envelope.code == "CURFEW_BLOCKED"
     assert envelope.message
     assert "CURFEW_BLOCKED" not in envelope.message
-    assert "What's missing" in envelope.message
-    assert "What you can try" in envelope.message
+    assert "المطلوب" in envelope.message
+    assert "ما يمكنك تجربته" in envelope.message
+    assert any("\u0600" <= ch <= "\u06ff" for ch in envelope.message)
+    fallback = refuse(
+        "CURFEW_BLOCKED",
+        missing=("a send time outside curfew",),
+        next_steps=("Schedule after 07:00 local time",),
+        locale="fr",
+    )
+    assert "What's missing" in fallback.message
+    assert "What you can try" in fallback.message
