@@ -11,6 +11,171 @@
 
 ---
 
+## Fresh-session bootstrap — READ THIS FIRST
+
+This section exists so a new coding session with no conversation memory can
+start safely, without confusing synthetic Phase 0–4 contracts for a production
+platform, without inventing symbols, and without waiting for owner decisions
+that are still open.
+
+### Where you are
+
+- **Real working repository:** `/home/inxxyth/Desktop/Alchemist` — branch
+  `phase-1-foundation`. Do not work in the OpenCode worktree copy
+  (`/home/inxxyth/.local/share/opencode/worktree/...`) unless the owner moves
+  the session there first.
+- **Plan baseline:** commit `3445337` (this plan + planning README link).
+  Pre-plan green baseline: `d46dc37` (Phase 4 closure). Working tree should be
+  clean; nothing is pushed to origin.
+- **This file is the scope contract for Phase 5+:** `PHASE-5-COMPLETION-PLAN.md`
+  (relative to repo root: `docs/planning/alan/PHASE-5-COMPLETION-PLAN.md`).
+  The blueprint remains normative if this plan conflicts with it; fix the plan
+  by ADR before coding rather than silently diverging.
+- **Not started yet:** no Phase 5 package has been executed. Treat P5.1 as the
+  first package unless the owner says otherwise.
+
+### Read order for a fresh session (bounded, do not dump whole files)
+
+1. This bootstrap section, then §0–§11 of this file.
+2. `docs/planning/alan/ENTERPRISE-K12-AGENT-BLUEPRINT.md` — read the 0.3 final
+   decisions, §3 product blueprint, §4 architecture, §5.6 build order, §7
+   delivery roadmap, §9 open items and Appendix D. This file explains how the
+   remaining gaps close; the blueprint is normative.
+3. `docs/planning/alan/ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md` — Phase 0–4
+   work packages/invariants already executed as synthetic contracts.
+4. `docs/planning/alan/README.md`, `docs/planning/alan/evidence/phase-4.md`,
+   ADRs `0014`/`0015`, and the repository `AGENTS.md`.
+5. Local state files: `.claude/state/todo.md`, `.claude/state/ledger.md`,
+   `docs/planning/alan/evidence/phase-5.md` (create it when the first Phase 5
+   package starts). Read `.claude/requirements.md`; treat
+   `.claude/boundaries.json` and `.claude/validate.cmd` as read-only/legacy
+   (see verification note below).
+
+### Current truth — verify, do not hallucinate
+
+As of the plan commit:
+
+- **Phase 0–4 synthetic contracts exist** in `alan_platform/`, `agent_core/`,
+  `gate/`, `domain_engines/`, `data/`, `connectors/`, `evals/`. There are 208
+  passing Python tests in `evals/phase0`–`evals/phase4`; web has 10 Vitest files
+  / 26 tests and a passing build.
+- **Do not rebuild the domain logic.** Reuse existing service classes,
+  functions and models (read the actual files and use `rg -n <symbol>` /
+  `grep -n "class \|def "` before referencing a symbol). The existing services
+  are predominantly **in-memory**; Phase 5 adds persistence/API/UI/workers
+  around them and must preserve every invariant.
+- **Production platform does NOT exist yet:** no FastAPI app, no runtime
+  Postgres/RLS application, no durable workers/queue, no real connectors/
+  Bridge deployment, no live Policy MCP credentials, no real email/WhatsApp/
+  Teams transports, no deployed GPU/regulator integrations. There is only one
+  additive SQL migration file (`data/migrations/0001_ent_identity_tenancy.sql`);
+  `requirements.txt` currently has only `pytest` and `python-dotenv`; `infra/`
+  is empty.
+- **Frontend is a review preview, not the seven-surface product:**
+  `web/enterprise-review.html` + `web/scripts/enterprise_preview_api.py`
+  (stdlib in-memory server) expose preview views for Investigate, Today,
+  Approvals, Ask & Work, Skills, plus fixture views. Work Queue, Graph & Memory,
+  full Connect & Admin, dynamic proactive Today, analytics/marketplace/voice/
+  ingestion/admin/GCC screens are not built. The Phase 3/4 UI-surfacing item was
+  deliberately removed; do not treat it as already done.
+- **No real school data, no paid pilots, no certification/pen-test/DPA/legal
+  sign-off, no commercial results** exist. Those are external gates E1–E10 in
+  §7, not coding tasks.
+- **Do not trust memory for verification state:** run the baseline commands
+  below at the start of a session. If a baseline test fails before you changed
+  anything, stop and report it; do not "fix" unrelated tests.
+
+### Baseline verification commands (expected green before P5.1 edits)
+
+```bash
+cd /home/inxxyth/Desktop/Alchemist
+python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 evals/phase4 -q
+MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 evals/phase4 -q
+cd web && npx tsc --noEmit && npm test -- --run && npm run build
+```
+
+Expected baseline: `208 passed` in both Python runs; web typecheck exit 0,
+`10` test files / `26` tests passed, build green. `.claude/validate.cmd` is a
+legacy file referencing purged legacy modules (`main.py`, etc.) and is
+read-only/not the current product gate — do not edit it; use the current
+commands above and Phase 5 evidence commands.
+
+### Hard constraints for every fresh session
+
+- **Synthetic/sandbox data only.** Never commit real student/parent/staff PII,
+  secrets, `.env*`, tokens or MCP headers. Never read/print `.env*` or
+  environment dumps. Use `@example.invalid` synthetic emails and `syn-*` ids.
+- **No unapproved additions.** No new third-party dependency, config key,
+  build target, cross-layer edge or public schema/wire change without the owner
+  confirming it first (P5.1 has a specific approval list; ask in chat before
+  editing if confirmation is not visible in the session). Additive DDL only;
+  never `DROP`/`TRUNCATE`/rewrite existing data.
+- **Guardrails never relax:** approval Gate (`PENDING_HUMAN_APPROVAL` → only
+  approved execution + replay-safe outbox), no direct send, no write tool in
+  `agent_core`, evidence-or-justified-refusal with plain-language messages (no
+  bare machine codes), tenant isolation on every read/write, PII scrub/curfew/
+  consent, `MSOE_LLM_EXTERNAL=off` deterministic offline path, append-only audit,
+  high-stakes L5 dual control. No hardcoded policy content or demo stories in
+  production paths.
+- **Do not touch/reintroduce:** `.env*`, `.claude/boundaries.json`,
+  `.claude/validate.cmd`, `~/.claude/**`, `web/node_modules/`, `web/dist/`
+  (generated), `scratch/`, `my-video/`, or legacy names `main.py`, `agent/`,
+  `alan/`, legacy connector drivers/SPAs. Do not force-push, rewrite history,
+  or push to origin.
+- **Approval/verification discipline:** red test first → smallest change →
+  narrow test → package suite → full gate; record exact commands/results in
+  `docs/planning/alan/evidence/phase-5.md`; update
+  `.claude/state/todo.md` (≤25 lines) at package start/end; one logical change
+  per commit; `git diff --check` clean; no tests weakened/skipped to pass.
+  `$HOME/.claude/bin/git-save.sh` may not exist — if absent use normal local
+  git commits and record the checkpoint hash in `todo.md`.
+
+### Fresh-session execution protocol
+
+1. **Orient:** verify repo path/branch/status/log, read the read-order docs,
+   run baseline commands, read `.claude/state/todo.md` and latest
+   `evidence/phase-5.md` if present.
+2. **Confirm next action:** if starting from the plan baseline, wait for/ask
+   owner confirmation of P5.1's dependency/config list in one concise message
+   (do not invent approval). Then amend `.claude/state/todo.md` with the
+   package goal, in-scope files, proving tests and rollback ref.
+3. **Execute one package at a time** in the order in §8 (start P5.1 → P5.2 →
+   P5.3–P5.6 → P5.7–P5.8, then frontend/capability packages in parallel lanes
+   once API contracts are stable; P5.27–P5.30 last). Do not start a later
+   package before the current package's narrow/offline gate is green.
+4. **Prove:** baseline tests + new package tests normal and
+   `MSOE_LLM_EXTERNAL=off`; web tsc/tests/build whenever web touched; run
+   migration idempotency/RLS/security gates when relevant; write/refresh
+   `evidence/phase-5.md` and update planning README/ledger as contracts change.
+5. **Seal:** commit locally with a focused message; record commit and rollback
+   hash in `todo.md`/evidence; leave working tree clean; report exact commands
+   and results.
+6. **If context is lost/compacted:** re-read this bootstrap section,
+   `evidence/phase-5.md`, `.claude/state/todo.md` and the current package's
+   files before editing. Never rely on remembered conversation; never claim a
+   package is done without test evidence.
+
+### Common confusion traps (do not repeat)
+
+- "Phase 0–4 complete" means **synthetic backend contracts complete**, not
+  production platform or frontend complete.
+- "Preview running" is a stdlib in-memory review harness, not FastAPI/Postgres
+  production and not the seven-surface app.
+- "208 tests passing" is hypothetical/local synthetic proof, not real school
+  validation, commercial ROI or certification.
+- "OpenRouter is configured" only refers to env-name wiring/product provider;
+  keys live in ignored local `.env` files and must never be printed or
+  committed. `MSOE_LLM_EXTERNAL=off` must remain zero-call deterministic for
+  every critical path.
+- P5.1's proposed dependency/config names are **proposals needing explicit owner
+  confirmation**, not already approved facts. If the owner approved only part,
+  implement only that part and ask about the rest.
+- Do not assume a new file/module/class exists because this plan names a
+  concept; inspect the actual tree first. New packages/files are allowed only
+  per the current package's todo plan and architectural boundary rules.
+
+---
+
 ## 0. Honest baseline and what "almost 100%" means
 
 Current state (2026-12-17):

@@ -63,7 +63,9 @@ layers and anti-hallucination rules.
 [`PHASE-5-COMPLETION-PLAN.md`](PHASE-5-COMPLETION-PLAN.md) — Phase 5+
 production, persistence/API/workers, full seven-surface frontend, remaining
 blueprint functionality/integrations, enterprise/docs/acceptance and external
-gate checklist to close the remaining blueprint gaps.
+gate checklist to close the remaining blueprint gaps. **Fresh sessions: start
+with the “Fresh-session bootstrap — READ THIS FIRST” section at the top of the
+plan.**
 
 **Implementation contracts:**
 - [`ANSWER-PRESENTATION.md`](ANSWER-PRESENTATION.md) — shared answer-first
