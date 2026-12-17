@@ -355,6 +355,7 @@ export interface UniversalAnswer {
   options?: ClarifyOptions;
   follow_ups?: string[];
   planner?: PlannerMeta;
+  skill_command?: SkillCommandPayload | null;
 }
 
 export interface InvestigationOverride {

@@ -7,6 +7,11 @@ export default defineConfig({
   // subpath or reverse proxy without rebuilding.
   base: "./",
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      input: "enterprise-review.html",
+    },
+  },
   server: {
     port: 5173,
     proxy: {

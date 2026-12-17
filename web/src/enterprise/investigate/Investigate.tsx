@@ -4,6 +4,7 @@ import { AnswerView } from "../answer/AnswerView";
 import { fetchPlannerCatalog, runUniversalInvestigation } from "../api/investigate";
 import { InvestigationCanvas, RefusalNotice } from "../canvas/InvestigationCanvas";
 import { plainModelName } from "../plain";
+import { SkillCommandPanel } from "../skills/SkillCommandPanel";
 import type {
   ClarifyOptions,
   InvestigationOverride,
@@ -506,7 +507,7 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
               placeholder={
                 catalog?.examples?.[0]
                   ? `Try: ${catalog.examples[0]}`
-                  : "Ask about attendance or assessment in any grade or section…"
+                  : "Ask about attendance or assessment in any grade or section… or type /skills"
               }
               disabled={loading}
               autoComplete="off"
@@ -539,6 +540,21 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
             </div>
           </div>
         ) : null}
+
+        <div className="ent-composer-tools">
+          <button
+            type="button"
+            className="ent-skill-quick-btn"
+            disabled={loading}
+            onClick={() => run("/skills", overrides)}
+          >
+            /skills
+          </button>
+          <span className="ent-composer-note">
+            Type <code>/skills</code> to inspect, activate or run skills here. Investigation
+            stays read-only and grounded in school records.
+          </span>
+        </div>
 
         {catalogError ? (
           <div className="ent-inline-warning" role="status">
@@ -727,38 +743,54 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
 
       {answer && !loading ? (
         <div className="ent-investigate-result">
+          {answer.skill_command ? (
+            <SkillCommandPanel
+              payload={answer.skill_command}
+              mode="ask"
+              onRunCommand={(command) => run(command, overrides)}
+              disabled={loading}
+            />
+          ) : null}
           {answer.status === "clarify" ? renderClarify(answer) : null}
           {answer.status === "refusal" ? (
             <>
-              <div className="ent-result-card is-refusal">
-                {answer.planner?.used_model || answer.planner?.model ? (
-                  <div className="ent-plan-head">
-                    <span className="ent-msg-label">Alan</span>
-                    <span
-                      className="ent-ai-chip"
-                      data-planner-model={
-                        answer.planner?.used_model ?? answer.planner?.model ?? ""
+              {answer.skill_command ? (
+                answer.refusal ? (
+                  <RefusalNotice refusal={answer.refusal} />
+                ) : null
+              ) : (
+                <div className="ent-result-card is-refusal">
+                  {answer.planner?.used_model || answer.planner?.model ? (
+                    <div className="ent-plan-head">
+                      <span className="ent-msg-label">Alan</span>
+                      <span
+                        className="ent-ai-chip"
+                        data-planner-model={
+                          answer.planner?.used_model ?? answer.planner?.model ?? ""
+                        }
+                      >
+                        Planned with AI ·{" "}
+                        {plainModelName(answer.planner?.used_model ?? answer.planner?.model)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <RefusalNotice
+                    refusal={
+                      answer.refusal ?? {
+                        code: "NO_EVIDENCE",
+                        message: answer.message,
                       }
-                    >
-                      Planned with AI ·{" "}
-                      {plainModelName(answer.planner?.used_model ?? answer.planner?.model)}
-                    </span>
-                  </div>
-                ) : null}
-                <RefusalNotice
-                  refusal={
-                    answer.refusal ?? {
-                      code: "NO_EVIDENCE",
-                      message: answer.message,
                     }
-                  }
-                />
-              </div>
+                  />
+                </div>
+              )}
               {renderFollowUps(answer.follow_ups ?? [])}
             </>
           ) : null}
           {answer.status === "artifact" || answer.status === "mixed"
-            ? renderResults(answer)
+            ? answer.skill_command && !answer.skill_command.invoked
+              ? null
+              : renderResults(answer)
             : null}
         </div>
       ) : null}

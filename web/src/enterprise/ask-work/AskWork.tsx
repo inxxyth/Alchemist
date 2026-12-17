@@ -19,8 +19,10 @@ export function AskWork({
   onOpenApprovals,
   approvalItems,
   workPreset,
+  askPreset,
   onApprovalsChanged,
   onPresetApplied,
+  onAskPresetApplied,
 }: {
   thread: WorkspaceThread;
   artifact?: InvestigationArtifact;
@@ -28,8 +30,10 @@ export function AskWork({
   onOpenApprovals?: (approvalId?: string) => void;
   approvalItems?: Record<string, ApprovalItem>;
   workPreset?: { goal: string; nonce: number } | null;
+  askPreset?: { question: string; nonce: number } | null;
   onApprovalsChanged?: () => void;
   onPresetApplied?: () => void;
+  onAskPresetApplied?: () => void;
 }) {
   const [mode, setMode] = useState<Mode>(thread.mode);
 
@@ -38,6 +42,12 @@ export function AskWork({
     setMode("work");
     onModeChange?.("work");
   }, [workPreset?.nonce]);
+
+  useEffect(() => {
+    if (!askPreset?.nonce) return;
+    setMode("chat_research");
+    onModeChange?.("chat_research");
+  }, [askPreset?.nonce]);
 
   const selectMode = (next: Mode) => {
     setMode(next);
@@ -76,7 +86,12 @@ export function AskWork({
 
       {mode === "chat_research" ? (
         <div className="enterprise-workspace-grid">
-          <AskPanel thread={thread} artifact={artifact} />
+          <AskPanel
+            thread={thread}
+            artifact={artifact}
+            preset={askPreset}
+            onPresetApplied={onAskPresetApplied}
+          />
           <aside className="enterprise-outputs-sources">
             <div>
               <h3>Prepared work</h3>

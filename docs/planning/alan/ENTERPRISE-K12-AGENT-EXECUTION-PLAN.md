@@ -6,14 +6,14 @@
 | Source of truth | [`ENTERPRISE-K12-AGENT-BLUEPRINT.md`](ENTERPRISE-K12-AGENT-BLUEPRINT.md) v1.1 (founder review 2026-12-15) |
 | Scope | Technical build only: platform, data, connectors, Gate, agent core, domain engines, surfaces, evals, deployment readiness |
 | Out of scope | Founder/legal/commercial activities in blueprint §7 Phase 0 and §6 (interviews, pricing, contracts, entity setup, sales) |
-| Baseline | Existing Alchemist/Alan repository is an **optional accelerator**, never a binding architecture (blueprint D1, §5) |
+| Baseline | Phase 0–2 enterprise build on synthetic data (legacy prototype code purged 2026-12-17); blueprint D1/§5 remains normative |
 | Rule | The blueprint is normative. If this plan and the blueprint conflict, the blueprint wins; fix this plan by ADR before coding |
 
 ---
 
 ## 0. How a coding agent must use this document
 
-1. **Read first:** `AGENTS.md`, `opencode/opencode.md`, the blueprint sections referenced by the current phase, and `.claude/boundaries.json` / `.claude/validate.cmd` if present in the working tree.
+1. **Read first:** `AGENTS.md`, `docs/planning/alan/README.md`, the blueprint sections referenced by the current phase, and `.claude/boundaries.json` / `.claude/validate.cmd` if present in the working tree.
 2. **One work package at a time.** Execute packages in the order listed inside a phase. Do not start the next phase until its exit gate passes and the evidence file is written.
 3. **Plan before editing.** Record the current package in `.claude/state/todo.md` (goal, exact files, proving tests, rollback ref). Files in that plan are the touch budget.
 4. **Red → green → verify.** Write/extend the failing test first, quote the failure, make the smallest change, then run narrow → module → full gate. Never weaken, skip, retry, or loosen a test to get green.
@@ -44,6 +44,18 @@ This plan maps the blueprint build order (§5.6) onto the delivery roadmap (§7)
 - Local UAE GPU procurement timing after pilot economics validate.
 - Brand name/domain/trademark decision (use "Alan"/"Alchemist" as working names only until decided).
 
+**Deferred provider-channel note (future work — Teams / Google Classroom / WhatsApp):**
+Staff-channel webhooks for Teams, Google Classroom and WhatsApp are not wired
+yet. When those providers are added, inbound staff slash commands must dispatch
+through the same `agent_core.skill_commands.SkillCommandService` before any
+model call: `/skills`, `/skill info <id>`, `/skill activate <id>`,
+`/skill use <id> [request]`, `/<id> [request]` and `/create skill <name>`.
+They inherit the same named-human activation roles, security scan + evals,
+plain-English refusals, Gate staging and skill autonomy-ceiling rules; no
+channel may bypass the Gate or widen skill permissions/autonomy. Add the
+channel adapters only when the provider integrations and external gates are
+approved.
+
 ---
 
 ## 2. Global invariants and contracts
@@ -70,7 +82,7 @@ This plan maps the blueprint build order (§5.6) onto the delivery roadmap (§7)
 
 ### 2.2 Repository layout decision
 
-The blueprint target layout (§5.5) is the architectural seam. Apply these concrete decisions to avoid Python stdlib/legacy collisions:
+The blueprint target layout (§5.5) is the architectural seam. Apply these concrete decisions (the legacy prototype was purged on 2026-12-17; only the Phase 0–2 enterprise packages remain):
 
 ```text
 alan_platform/          # NOT top-level `platform/` — that shadows Python's stdlib module
@@ -87,21 +99,21 @@ gate/                   # approvals, action classifier, disclosure, outbox, evid
 data/
   csdm/                 # canonical schemas, mappings, DQ, semantic views, metrics registry
   pipeline/             # live read-only replica/CDC ingestion, reconciliation
-connectors/             # existing package: add sdk/, registry/, certified/<vendor>/,
-                        # universal/, bridge/, pilot_file/ additively; legacy files untouched
+connectors/             # Phase 0–2 subset: sdk/, registry/, certified/, universal/,
+                        # bridge/, pilot_file/ (isolated pilot proof only)
 evals/                  # golden scenarios, synthetic school generator, ACL matrix, red team
-web/                    # existing React/Vite app: add new enterprise route tree behind a flag
+web/                    # enterprise review SPA (src/enterprise/) + preview API (scripts/)
 infra/                  # deployment profiles, local inference, observability config
 ```
 
 Rules:
 
-- **Legacy paths** (`main.py`, `agent/`, `alan/`, existing `connectors/*.py`, legacy web pages) are read-only unless a work package explicitly names a narrow additive adapter. Never import legacy modules into new domain packages except through a documented adapter.
-- **No `rpa/` package. No production `csv_drop`/file-drop path in the new registry.** Existing legacy pilot code stays where it is and is not wired into new production flows.
-- **New API namespace:** `/api/enterprise/v1/*` for new product routes, leaving existing `/api/v1/*` routes and tests intact. If an existing approval/outbox/thread route is reused, record the reuse in an ADR and prove the new contract with tests.
-- **Migrations:** new files under `data/migrations/NNNN_<name>.sql`, additive only, idempotent, tenant columns on every table. Do not edit applied/legacy schema migrations.
+- **Removed legacy paths:** `main.py`, `agent/`, `alan/`, legacy connector drivers and old SPA pages were purged on 2026-12-17. Do not reintroduce those names or import removed modules; keep new packages self-contained.
+- **No `rpa/` package. No production `csv_drop`/file-drop path in the new registry.** Production registry contains tiers 1–3 only; `connectors/pilot_file/` stays isolated for pilot/testing and never registers for production.
+- **New API namespace:** `/api/enterprise/v1/*` for product routes; the local preview harness lives in `web/scripts/enterprise_preview_api.py`. Production route wiring remains an external gate. If an existing approval/outbox/thread contract is reused, record the reuse in an ADR and prove the new contract with tests.
+- **Migrations:** new files under `data/migrations/NNNN_<name>.sql`, additive only, idempotent, tenant columns on every table. Never drop or rewrite existing data.
 - **New product tables** use the `ent_` prefix (e.g. `ent_approval`, `ent_outbox_action`, `ent_audit_event`, `ent_evidence_item`, `ent_policy_snapshot`) unless an existing table is deliberately reused by ADR. Every row carries `group_id` and `school_id` (nullable only for truly group-level rows with policy tests).
-- **Frontend:** new surfaces live in a new route tree under `web/src/enterprise/` with their own API client and tests, behind a feature flag. Do not rewrite or delete existing SPA routes. If adapting existing components would require broad restructuring, build the new route tree beside them instead of purging legacy pages in the same change set.
+- **Frontend:** surfaces live under `web/src/enterprise/` with their own API client and tests; `web/enterprise-review.html` is the review entry page. Do not reintroduce the purged legacy SPA pages.
 
 ### 2.3 Shared contracts
 
@@ -174,7 +186,7 @@ Approval {
 - Approval is bound to exact `content_hash`; any edit after approval invalidates it and returns the item to draft.
 - L5 high-stakes actions require two named approvers with authority. L4 standing rules are explicit, scoped, time-bound, revocable, audited, and limited to internal reversible actions; they are never a bypass for L3 external sends or record writes.
 - Execution accepts only a valid signed approval token; idempotency key is per action; replay returns the stored result; retries are explicit; dry-run supported where target allows; outbox/audit visible in Admin.
-- Existing legacy approval/outbox may be reused only after contract tests prove content-hash binding, token validation, replay safety, and tenant isolation.
+- Existing Gate/approval/outbox contracts may be reused only after contract tests prove content-hash binding, token validation, replay safety, and tenant isolation.
 
 #### Live Policy MCP contract
 
@@ -249,8 +261,8 @@ Approval {
 | **P1.6** | Connector fabric + Alan Bridge prototype | `connectors/sdk/`, `connectors/registry/`, `connectors/certified/`, `connectors/universal/`, `connectors/bridge/`, `connectors/pilot_file/` | Connector capability manifest (identity/version/owner, auth, scopes, data classes, field PII map, read entities, write action catalog, webhook support, rate limits, pagination/backfill, test sandbox, health checks, known limitations, certification status). Tier decision order: certified native → universal API adapter → live read-only DB/CDC via Bridge → file drop for pilots/testing only → Web-UI-only unsupported (no RPA/browser VM). Phase 1 certified scope: iSAMS + Microsoft 365 + Google Workspace + one of ManageBac/PowerSchool selected by pilot (do not build both without demand). Bridge prototype: signed container/systemd service, outbound TLS/mTLS only, no inbound ports, scoped enrolment token, key rotation, read-only replication/extract, local encryption, buffer/retry, minimal retention, redacted logs, signed execution receipts; cannot write without Gate token. |
 | **P1.7** | Live Policy MCP client + versioned audit cache | `domain_engines/knowledge/` | Production client for custom MoE/emirate Policy MCP; auth per owner-provided credentials (never in prompts/logs); source/revision/effective-date/hash validation; clause normalisation; immutable snapshot store; TTL; last-known snapshot fallback with explicit as-of + caveat; unsupported policy claims refused; `policy.published` event hook. No hardcoded UAE policy pack anywhere in app/test fixtures except clearly labelled synthetic transport fixtures. |
 | **P1.8** | Today v1 (live role-scoped brief) | `domain_engines/proactive/today.py`, `web/src/enterprise/today/` | Computed from live tenant data for caller role/scope: sentinels → Signals → priority buckets (`DECIDE_NOW`, `APPROVE`, `REVIEW_TODAY`, `FYI`, `WATCHING`), approval queue, tasks, configured `SchoolRhythm` + calendar. No hardcoded cards/canned narratives/demo fallbacks. Every card links to source object and explains "why am I seeing this"; explicit low-signal/empty states; tenant/ACL filtered. |
-| **P1.9** | Ask & Work v1 + Work Queue v1 + Artifacts | `agent_core/`, `alan/`-style domain services (new modules), `web/src/enterprise/ask-work/`, `web/src/enterprise/queue/`, `domain_engines/investigation/artifacts.py` | Two-mode workspace: Chat/Research (greeting/home, persisted thread, streaming rich replies, citations, tool/run trace, inline approval cards, follow-ups, uploads with PII warning/redaction, @mentions, slash commands, "watch this", "explain this number") and Work (multi-step delegation, resumable tasks, outputs/sources panel, project spaces, explicit handoff). Shared identity/thread/task state/memory/skill layer/read-propose boundary/Gate; context from session; **one** chat backend and reuse existing durable/event worker paths where cheaper. Work Queue: owner, status, due date, source, evidence link, approvals inbox, append-only decision log reflecting real outcomes; UI never marks sent/executed/done without matching decision + outbox/audit row. Artifacts: DOCX/PPTX/XLSX/PDF/HTML, school branding, bilingual, provenance footer, deterministic template fallback. |
-| **P1.10** | Parent communications v1 | `domain_engines/comms/` or `alan/`-style new module (per ADR), `gate/`, `connectors/` | Verified external recipients only; school-verified Gmail, Microsoft Outlook, WhatsApp Business Cloud API; pre-approved templates only; named-human approval; consent/curfew/PII scrub/family anti-fatigue dedupe; no direct send; inbound replies routed/triaged to staff under retention rules; receipt states monotonic; failures dead-lettered and audited. Parents do not get staff workspace login in v1. |
+| **P1.9** | Ask & Work v1 + Work Queue v1 + Artifacts | `agent_core/`, enterprise domain services (new modules), `web/src/enterprise/ask-work/`, `web/src/enterprise/queue/`, `domain_engines/investigation/artifacts.py` | Two-mode workspace: Chat/Research (greeting/home, persisted thread, streaming rich replies, citations, tool/run trace, inline approval cards, follow-ups, uploads with PII warning/redaction, @mentions, slash commands, "watch this", "explain this number") and Work (multi-step delegation, resumable tasks, outputs/sources panel, project spaces, explicit handoff). Shared identity/thread/task state/memory/skill layer/read-propose boundary/Gate; context from session; **one** chat backend and reuse existing durable/event worker paths where cheaper. Work Queue: owner, status, due date, source, evidence link, approvals inbox, append-only decision log reflecting real outcomes; UI never marks sent/executed/done without matching decision + outbox/audit row. Artifacts: DOCX/PPTX/XLSX/PDF/HTML, school branding, bilingual, provenance footer, deterministic template fallback. |
+| **P1.10** | Parent communications v1 | `domain_engines/comms/` or new enterprise module (per ADR), `gate/`, `connectors/` | Verified external recipients only; school-verified Gmail, Microsoft Outlook, WhatsApp Business Cloud API; pre-approved templates only; named-human approval; consent/curfew/PII scrub/family anti-fatigue dedupe; no direct send; inbound replies routed/triaged to staff under retention rules; receipt states monotonic; failures dead-lettered and audited. Parents do not get staff workspace login in v1. |
 | **P1.11** | Offline deterministic mode + shadow/synthetic deployment proof | config/feature flags, `evals/` | `MSOE_LLM_EXTERNAL=off` runs Today, Ask & Work deterministic paths, metrics, approvals, refusal, audit without network. Deploy synthetic school in shadow mode; feature-flag new experience; verify data freshness visible; golden queries 100% evidence citation; red-team zero tenant/ACL leaks; no existing legacy routes/tests broken (or record approved migration if a legacy route is retired). |
 
 ### Phase 1 exit gate

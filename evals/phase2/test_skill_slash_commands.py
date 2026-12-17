@@ -19,7 +19,10 @@ from agent_core.workspace import (
     ToolTrace,
 )
 from alan_platform.tenancy import TenantViolation
-from domain_engines.investigation.ai_planner import DEFAULT_PLANNER_MODEL
+from domain_engines.investigation.ai_planner import (
+    DEFAULT_PLANNER_MODEL,
+    investigate_with_ai,
+)
 from domain_engines.investigation.ask_agent import ask_with_ai
 from domain_engines.investigation.work_agent import work_with_ai
 from domain_engines.skills.engine import (
@@ -464,6 +467,97 @@ def test_ask_and_work_agents_use_active_skill_context_and_enforce_autonomy_ceili
         dataset,
         beta,
         "Check attendance",
+        now=AS_OF,
+        transport=ScriptedTransport([]),
+        env={"MSOE_LLM_EXTERNAL": "on"},
+        skill=active_package,
+    )
+    assert cross.status == "refusal" and cross.refusal is not None
+    assert cross.refusal.code in ("TENANT_DENIED", "ACL_DENIED")
+
+
+def test_investigate_agent_uses_active_skill_context_and_refuses_inactive():
+    clock, audit, approvals, dispatcher, registry, engine, service, principal = _stack(
+        seed_all=False
+    )
+    package = next(p for p in P0_SKILLS if p.skill_id == "attendance.daily_brief")
+    registry.register(principal, package, now=clock())
+    activated = service.handle(
+        principal, "/skill activate attendance.daily_brief", mode="ask", now=clock()
+    )
+    active_package = registry.get(principal, "attendance.daily_brief").package
+    assert activated.kind == "skill_activated" and active_package.status == "active"
+    dataset = generate()
+    draft_package = replace(active_package, status="draft")
+
+    # Draft/inactive skill is refused before any model call.
+    unused_transport = ScriptedTransport([])
+    inactive = investigate_with_ai(
+        dataset,
+        principal,
+        "Why did Grade 8 attendance drop?",
+        now=AS_OF,
+        transport=unused_transport,
+        env={"MSOE_LLM_EXTERNAL": "on"},
+        skill=draft_package,
+    )
+    assert inactive.status == "refusal" and inactive.refusal is not None
+    assert inactive.refusal.code == "SKILL_INVALID"
+    assert unused_transport.payloads == []
+    assert inactive.planner.get("skill", {}).get("skill_id") == "attendance.daily_brief"
+
+    # Investigate injects the active skill procedure/checks into its planner prompt.
+    investigate_transport = ScriptedTransport(
+        [
+            _response(
+                _tool_call(
+                    "i1",
+                    "run_investigation",
+                    {
+                        "topic": "attendance",
+                        "grade": "8",
+                        "section_label": "8B",
+                        "baseline_weeks": [1, 4],
+                        "current_weeks": [6, 8],
+                        "purpose": "Daily attendance brief for the affected section",
+                    },
+                )
+            ),
+            _response(
+                _tool_call(
+                    "i2",
+                    "finish_investigation",
+                    {
+                        "interpretation": "Attendance is lower in the affected section; verified figures are in the evidence cards.",
+                        "steps": ["Checked attendance for the affected section"],
+                        "follow_ups": [],
+                    },
+                )
+            ),
+        ]
+    )
+    answer = investigate_with_ai(
+        dataset,
+        principal,
+        "Daily attendance brief for Grade 8",
+        now=AS_OF,
+        transport=investigate_transport,
+        env={"MSOE_LLM_EXTERNAL": "on"},
+        skill=active_package,
+    )
+    assert answer.status in ("artifact", "mixed")
+    assert answer.planner["skill"]["skill_id"] == "attendance.daily_brief"
+    system_prompt = investigate_transport.payloads[0]["messages"][0]["content"]
+    assert "ACTIVE APPROVED SKILL CONTEXT" in system_prompt
+    assert "attendance.daily_brief" in system_prompt
+    assert "Autonomy ceiling: L2" in system_prompt
+
+    # Cross-tenant skill is refused before any model call.
+    beta = make_actor(school_key="beta", roles=("principal",))
+    cross = investigate_with_ai(
+        dataset,
+        beta,
+        "Why did attendance change?",
         now=AS_OF,
         transport=ScriptedTransport([]),
         env={"MSOE_LLM_EXTERNAL": "on"},

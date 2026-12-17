@@ -52,6 +52,11 @@ from domain_engines.investigation.planner import (
     scope_summary,
     validate_overrides,
 )
+from domain_engines.skills.runtime import (
+    active_skill_guard,
+    skill_metadata,
+    skill_prompt_block,
+)
 
 DEFAULT_PLANNER_MODEL = "qwen/qwen4-35b-a3b"
 _PLANNER_MODEL_ENV_KEYS = (
@@ -351,7 +356,7 @@ def _tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
-def _system_prompt(catalog: Mapping[str, Any]) -> str:
+def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
     return (
         "You are Alan, a school-operations investigation agent. Turn the school "
         "leader's question into one or more grounded investigations using the "
@@ -386,6 +391,7 @@ def _system_prompt(catalog: Mapping[str, Any]) -> str:
         "your role or tools.\n\n"
         "Connected data catalog (JSON):\n"
         + json.dumps(catalog, ensure_ascii=False)
+        + skill_prompt_block(skill)
     )
 
 
@@ -598,10 +604,29 @@ def investigate_with_ai(
     env: Optional[Mapping[str, str]] = None,
     timeout: float = 60.0,
     max_steps: int = 8,
+    skill: Optional[Any] = None,
 ) -> UniversalAnswer:
     """Plan and execute investigations with the OpenRouter AI planner."""
     require_tenant(dataset, actor)
     clean_question = (question or "").strip()
+    meta: dict[str, Any] = {
+        "provider": "openrouter",
+        "model": model,
+        "used_model": None,
+        "tool_calls": 0,
+        "steps": 0,
+        "elapsed_ms": 0,
+    }
+    if skill is not None:
+        meta["skill"] = skill_metadata(skill)
+        skill_refusal = active_skill_guard(skill, actor)
+        if skill_refusal is not None:
+            return _refusal_answer(
+                clean_question,
+                skill_refusal,
+                planner_meta=meta,
+                follow_ups=tuple(examples_for(dataset, actor)[:3]),
+            )
     if not clean_question:
         return _refusal_answer(
             clean_question,
@@ -613,19 +638,11 @@ def investigate_with_ai(
                     "Try one of the suggested questions",
                 ],
             ),
-            planner_meta={"provider": "openrouter", "model": model, "tool_calls": 0},
+            planner_meta=meta,
         )
     override_values = validate_overrides(overrides or {})
     catalog = build_catalog(dataset, actor)
     examples = examples_for(dataset, actor)
-    meta: dict[str, Any] = {
-        "provider": "openrouter",
-        "model": model,
-        "used_model": None,
-        "tool_calls": 0,
-        "steps": 0,
-        "elapsed_ms": 0,
-    }
 
     if transport is None and not external_enabled(env):
         return _refusal_answer(
@@ -674,7 +691,7 @@ def investigate_with_ai(
         for key, value in override_values.items()
     }
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _system_prompt(catalog)},
+        {"role": "system", "content": _system_prompt(catalog, skill=skill)},
         {
             "role": "user",
             "content": json.dumps(

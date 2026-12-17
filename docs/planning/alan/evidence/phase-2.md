@@ -284,3 +284,40 @@ skill draft, make it active, and invoke active skills from Ask or Work.
 - `MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `167 passed`.
 - `cd web && npx tsc --noEmit` → exit 0; `npm test -- --run` → 33 files / 318 tests passed; `npm run build` succeeded.
 - Preview HTTP smoke: `POST /api/enterprise/v1/ask {"question":"/skill activate attendance.daily_brief"}` activated with security scan passed and 6/6 evals; `POST /api/enterprise/v1/ask {"question":"/attendance.daily_brief grade 8 attendance this week"}` returned a grounded answer with `planner.skill.skill_id=attendance.daily_brief` and an evidence artifact. Preview API was then restarted to reset the in-memory registry to 10 drafts for review.
+
+## Addendum 2 — Investigate slash commands and live Skill Library (2026-12-17)
+
+- `domain_engines/investigation/ai_planner.py`: `investigate_with_ai` now accepts
+  an active skill package, refuses inactive/foreign skills before any model
+  call, injects the approved skill procedure/checks/autonomy ceiling into the
+  planner prompt and records `planner.skill`.
+- Preview API (`web/scripts/enterprise_preview_api.py`): `POST /api/enterprise/v1/investigate`
+  now dispatches slash commands through `SkillCommandService` before the AI
+  planner; `/skills`, `/skill info`, `/skill activate`, `/skill use` and
+  `/create skill` work from the Investigate box, and invoked skills run with
+  the active skill context.
+- Investigate UI (`web/src/enterprise/investigate/Investigate.tsx`): `/skills`
+  quick button, slash-command-aware input and `SkillCommandPanel` rendering for
+  command responses.
+- Skill Library (`web/src/enterprise/skills/SkillLibrary.tsx`, `api/skills.ts`,
+  `SkillCommandPanel.tsx`): now loads the live registry from
+  `GET /api/enterprise/v1/skills`, refreshes after activation/refusal, shows
+  security scan + eval checks and offers “Run security tests & activate”,
+  “Use in Ask” and “Use in Work” actions. Removed the static “nothing can be
+  activated from this screen” wording.
+- Ask/Work handoff (`review/main.tsx`, `AskWork.tsx`, `AskPanel.tsx`): using an
+  active skill in Ask or Work opens Ask & Work in the right mode with the
+  slash command pre-filled; “+ New skill” pre-fills `/create skill `.
+- Execution plan: added the deferred provider-channel note for future Teams /
+  Google Classroom / WhatsApp staff-channel webhook wiring through the same
+  `SkillCommandService` (Gate and autonomy ceilings unchanged).
+- Tests: added `test_investigate_agent_uses_active_skill_context_and_refuses_inactive`
+  (Phase 2 suite) and web tests `api/skills.test.ts`, `skills/SkillLibrary.test.ts`,
+  `investigate/Investigate.test.ts`, plus the Skill Library action case in
+  `SkillCommandPanel.test.ts`.
+
+### Proof after Addendum 2
+- `python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `168 passed`.
+- `MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `168 passed`.
+- `cd web && npx tsc --noEmit` → exit 0; `npm test -- --run` → 8 files / 21 tests passed; `npm run build` succeeded.
+- Preview HTTP smoke on `/api/enterprise/v1/investigate`: `/skills` returned 10 live tools; `/skill activate attendance.daily_brief` activated with security scan passed and 6/6 evals; `/attendance.daily_brief grade 8 attendance this week` returned an artifact with `planner.skill.skill_id=attendance.daily_brief` and `skill_command.kind=skill_invoked`. Preview API was restarted to reset the 10 draft skills.

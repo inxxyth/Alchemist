@@ -18,7 +18,6 @@ import type {
   ApprovalsResponse,
   InvestigationArtifact,
   RefusalPayload,
-  SkillDraftSummary,
   TodayCard,
   TodayViewData,
   WorkspaceThread,
@@ -32,7 +31,6 @@ interface ReviewFixtures {
   refusal: RefusalPayload;
   today: TodayViewData;
   thread: WorkspaceThread;
-  skillDraft: SkillDraftSummary;
 }
 
 const data = fixtures as unknown as ReviewFixtures;
@@ -236,6 +234,9 @@ function App() {
   const [today, setToday] = useState<TodayViewData>(data.today);
   const [approvalsState, setApprovalsState] = useState<ApprovalsResponse | null>(null);
   const [workPreset, setWorkPreset] = useState<{ goal: string; nonce: number } | null>(null);
+  const [askPreset, setAskPreset] = useState<{ question: string; nonce: number } | null>(
+    null,
+  );
   const current = VIEWS.find((item) => item.key === view) ?? VIEWS[0];
 
   const refreshPlatform = () => {
@@ -279,6 +280,7 @@ function App() {
     setDetailCard(null);
     setApprovalFocus(null);
     setWorkPreset(null);
+    setAskPreset(null);
     setView(next);
     try {
       window.location.hash = `#/${next}`;
@@ -291,6 +293,7 @@ function App() {
     setDetailCard(null);
     setApprovalFocus(null);
     setWorkPreset(null);
+    setAskPreset(null);
     setPreset((value) => ({ question, nonce: value.nonce + 1 }));
     setView("investigate");
     try {
@@ -303,6 +306,7 @@ function App() {
   const openApproval = (approvalId?: string) => {
     setDetailCard(null);
     setWorkPreset(null);
+    setAskPreset(null);
     setApprovalFocus(approvalId ?? null);
     setView("approvals");
     try {
@@ -315,12 +319,34 @@ function App() {
   const openWork = (goal: string) => {
     setDetailCard(null);
     setApprovalFocus(null);
+    setAskPreset(null);
     setWorkPreset((value) => ({ goal, nonce: (value?.nonce ?? 0) + 1 }));
     setView("askwork");
     try {
       window.location.hash = "#/askwork";
     } catch {
       /* hash updates are optional */
+    }
+  };
+
+  const openAskCommand = (command: string) => {
+    setDetailCard(null);
+    setApprovalFocus(null);
+    setWorkPreset(null);
+    setAskPreset((value) => ({ question: command, nonce: (value?.nonce ?? 0) + 1 }));
+    setView("askwork");
+    try {
+      window.location.hash = "#/askwork";
+    } catch {
+      /* hash updates are optional */
+    }
+  };
+
+  const useSkill = (command: string, mode: "ask" | "work") => {
+    if (mode === "work") {
+      openWork(command);
+    } else {
+      openAskCommand(command);
     }
   };
 
@@ -489,8 +515,10 @@ function App() {
                 onOpenApprovals={openApproval}
                 approvalItems={approvalItems}
                 workPreset={workPreset}
+                askPreset={askPreset}
                 onApprovalsChanged={refreshPlatform}
                 onPresetApplied={() => setWorkPreset(null)}
+                onAskPresetApplied={() => setAskPreset(null)}
               />
             ) : null}
             {!detailCard && view === "attendance" ? (
@@ -503,7 +531,10 @@ function App() {
               <InvestigationCanvas refusal={data.refusal} />
             ) : null}
             {!detailCard && view === "skills" ? (
-              <SkillLibrary drafts={[data.skillDraft]} />
+              <SkillLibrary
+                onUseSkill={useSkill}
+                onCreateSkill={() => openAskCommand("/create skill ")}
+              />
             ) : null}
           </div>
         </main>

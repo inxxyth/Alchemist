@@ -122,4 +122,21 @@ describe("SkillCommandPanel", () => {
     expect(html).toContain("Nothing was activated or run");
     expect(html).not.toContain(">SKILL_INVALID<");
   });
+
+  it("offers Use in Ask and Use in Work in the live Skill Library", () => {
+    const used: [string, string][] = [];
+    const html = renderToStaticMarkup(
+      createElement(SkillCommandPanel, {
+        payload: payload({
+          skills: [skill({ status: "active", active: true, ready_to_activate: true })],
+        }),
+        mode: "ask",
+        onRunCommand: () => undefined,
+        onUseCommand: (item, mode) => used.push([item.skill_id, mode]),
+      }),
+    );
+    expect(html).toContain("Use in Ask");
+    expect(html).toContain("Use in Work");
+    expect(used).toEqual([]);
+  });
 });

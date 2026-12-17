@@ -91,5 +91,8 @@ Ask, Work and Investigate accept simple slash commands before any model call:
 - `/create skill <name>` — create a draft-only skill from verified thread
   context.
 
-See [`docs/planning/alan/evidence/phase-2.md`](docs/planning/alan/evidence/phase-2.md)
-for the addendum and proof.
+The Skill Library loads the live registry, shows scan/eval checks, and lets a
+named person activate a draft or open an active skill in Ask/Work. Ask, Work
+and Investigate all use the same server-side command handler. See
+[`docs/planning/alan/evidence/phase-2.md`](docs/planning/alan/evidence/phase-2.md)
+for the addenda and proof.

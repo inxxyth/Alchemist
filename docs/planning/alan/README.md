@@ -15,7 +15,7 @@
   memory/KG v1, skills engine + 10 P0 skills + promotion ladder, approval
   channels + standing rules, eval harness/observability/ROI, AR/EN RTL QA,
   shadow→L3 promotion + pilot scorecard. Evidence:
-  [`evidence/phase-2.md`](evidence/phase-2.md) (167 Phase 0+1+2 tests pass
+  [`evidence/phase-2.md`](evidence/phase-2.md) (168 Phase 0+1+2 tests pass
   normal and offline; commercial exit criteria remain owner-reported).
 - **Skill slash commands (Ask / Work / Investigate):** `/skills`,
   `/skill info <id>`, `/skill activate <id>`, `/skill <id> [request]`,

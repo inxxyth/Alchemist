@@ -101,11 +101,13 @@ function SkillCard({
   skill,
   mode,
   onRunCommand,
+  onUseCommand,
   disabled,
 }: {
   skill: SkillSummary;
   mode: "ask" | "work";
   onRunCommand?: (command: string) => void;
+  onUseCommand?: (skill: SkillSummary, mode: "ask" | "work") => void;
   disabled?: boolean;
 }) {
   const statusLabel = STATUS_LABELS[skill.status] ?? skill.status;
@@ -154,7 +156,26 @@ function SkillCard({
       </div>
       <SecuritySummary validation={skill.validation} />
       <div className="ent-skill-actions">
-        {onRunCommand ? (
+        {skill.active && onUseCommand ? (
+          <>
+            <button
+              type="button"
+              className="ent-primary-btn ent-skill-run"
+              disabled={disabled}
+              onClick={() => onUseCommand(skill, "ask")}
+            >
+              Use in Ask
+            </button>
+            <button
+              type="button"
+              className="ent-primary-btn ent-skill-run"
+              disabled={disabled}
+              onClick={() => onUseCommand(skill, "work")}
+            >
+              Use in Work
+            </button>
+          </>
+        ) : onRunCommand ? (
           <button
             type="button"
             className="ent-primary-btn ent-skill-run"
@@ -187,11 +208,13 @@ export function SkillCommandPanel({
   payload,
   mode,
   onRunCommand,
+  onUseCommand,
   disabled,
 }: {
   payload: SkillCommandPayload;
   mode: "ask" | "work";
   onRunCommand?: (command: string) => void;
+  onUseCommand?: (skill: SkillSummary, mode: "ask" | "work") => void;
   disabled?: boolean;
 }) {
   const list = payload.skills && payload.skills.length > 0
@@ -212,7 +235,7 @@ export function SkillCommandPanel({
           <span className="ent-eyebrow">Skills</span>
           <p>{payload.message}</p>
         </div>
-        {payload.kind === "skill_list" && list.length > 0 ? (
+        {list.length > 0 ? (
           <span className="ent-skill-summary">
             {active} active · {drafts} draft{drafts === 1 ? "" : "s"}
           </span>
@@ -231,6 +254,7 @@ export function SkillCommandPanel({
               skill={skill}
               mode={mode}
               onRunCommand={onRunCommand}
+              onUseCommand={onUseCommand}
               disabled={disabled}
             />
           ))}

@@ -362,6 +362,41 @@ def _work_skill_command_response(
     }
 
 
+def _investigate_skill_command_response(
+    outcome: SkillCommandOutcome, question: str
+) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "question": question,
+        "interpretation": "",
+        "steps": [],
+        "results": [],
+        "needs": [],
+        "options": {},
+        "follow_ups": list(outcome.next_steps),
+        "planner": {
+            "provider": "skill_commands",
+            "model": "slash-command",
+            "used_model": "slash-command",
+            "tool_calls": 0,
+            "steps": 0,
+        },
+        "skill_command": _skill_command_payload(outcome),
+    }
+    if outcome.refusal is not None:
+        return {
+            **base,
+            "status": "refusal",
+            "message": outcome.refusal.message,
+            "refusal": outcome.refusal.to_dict(),
+        }
+    return {
+        **base,
+        "status": "mixed",
+        "message": outcome.message,
+        "refusal": None,
+    }
+
+
 def _load_base_today() -> dict[str, Any]:
     """Load the preview's static Today cards; approval cards are replaced live."""
     fixture_path = ROOT / "web" / "src" / "enterprise" / "review" / "fixtures.json"
@@ -582,6 +617,31 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
+                command = SKILL_COMMANDS.handle(
+                    ACTOR,
+                    question,
+                    mode="ask",
+                    verified_thread=_preview_verified_thread(),
+                    now=AS_OF,
+                )
+                if command.handled:
+                    if command.kind == "skill_invoked" and command.package is not None:
+                        answer = investigate_with_ai(
+                            DATASET,
+                            ACTOR,
+                            command.request,
+                            now=AS_OF,
+                            overrides=overrides,
+                            skill=command.package,
+                        )
+                        answer_payload = answer.to_dict()
+                        answer_payload["skill_command"] = _skill_command_payload(command)
+                        self._send_json(200, answer_payload)
+                        return
+                    self._send_json(
+                        200, _investigate_skill_command_response(command, question)
+                    )
+                    return
                 answer = investigate_with_ai(
                     DATASET,
                     ACTOR,

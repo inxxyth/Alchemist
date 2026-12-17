@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AnswerView } from "../answer/AnswerView";
 import { runAsk } from "../api/askWork";
@@ -172,14 +172,24 @@ function ClarifyGroup({
 export function AskPanel({
   thread,
   artifact,
+  preset,
+  onPresetApplied,
 }: {
   thread: WorkspaceThread;
   artifact?: InvestigationArtifact;
+  preset?: { question: string; nonce: number } | null;
+  onPresetApplied?: () => void;
 }) {
   const [messages, setMessages] = useState<AskMessage[]>(() =>
     seedMessages(thread, artifact),
   );
   const [question, setQuestion] = useState("");
+  useEffect(() => {
+    if (!preset?.question) return;
+    setQuestion(preset.question);
+    onPresetApplied?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset?.nonce]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
