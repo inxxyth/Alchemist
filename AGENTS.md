@@ -1,141 +1,70 @@
-# AGENTS.md — Alchemist / Alan
+# AGENTS.md — Alan Enterprise K-12
 
 > **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
 
-This repository builds **Alchemist**, the school-operations engine, and **Alan**,
-its proactive agent/plugin. The canonical context is
-[`opencode/opencode.md`](opencode/opencode.md). **Read it in full before any
-task.** The agent roster and handoff protocol are in
-[`opencode/agent/README.md`](opencode/agent/README.md).
+Read these first, in full:
 
-## Product in one line
+1. [`docs/planning/alan/ENTERPRISE-K12-AGENT-BLUEPRINT.md`](docs/planning/alan/ENTERPRISE-K12-AGENT-BLUEPRINT.md)
+   — sovereign plan.
+2. [`docs/planning/alan/ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md`](docs/planning/alan/ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md)
+   — normative Phase 0–4 work packages, invariants and gates.
+3. [`docs/planning/alan/README.md`](docs/planning/alan/README.md) — phase status,
+   contracts, ADRs and evidence index.
 
-A proactive AI agent that does a school's most repetitive tasks without
-replacing its ecosystem, integrates with multiple connectors, stays accurate
-through the school knowledge graph, and never does something unknown because it
-is grounded in MoE policy.
+## Repository scope
 
-## Engineering in one line
+This repository contains **only the Phase 0–2 enterprise Alan build** plus the
+commercialization blueprint and planning docs. The old prototype/legacy
+Alchemist and Alan v1–v3 code was purged; do not resurrect it, and do not
+reintroduce `main.py`, `alan/`, `agent/`, legacy connectors, old docs/tests or
+old web pages.
 
-Read → explain → propose → human approves → replay-safe outbox → audit.
+Synthetic/sandbox data only. No real student/parent/staff data, no secrets in
+code/tests/logs/screenshots/prompts, never print or commit `.env`.
 
 ## Non-negotiables
 
-1. No unapproved write. Every mutation is `PENDING_HUMAN_APPROVAL`.
-2. No direct email/WhatsApp/portal send. Use the approved dispatch path.
-3. No `write` tool in `agent/`; tools are `read` or `propose`.
-4. No invented policy clause, count, graph path or student fact. Missing data is
-   `NO_EVIDENCE`.
-5. Tenant isolation on every read/write.
-6. PII scrub and curfew on every outbound message.
-7. Additive DDL only. No `DROP`, no destructive rewrite.
-8. `MSOE_LLM_EXTERNAL=off` must work.
-9. Audit approval decisions and side effects.
-10. Do not break existing routes or tests.
-11. **OpenRouter, whole catalogue, bounded spend.** The product and deployment
-    provider is OpenRouter. Any catalogue model id is selectable so a judge can
-    choose a stronger model; the default and fallback stay free variants
-    (`:free`) so an unattended deploy cannot spend. Budget is bounded on the
-    OpenRouter key, not by a code allowlist. `llm_client.validate_model_id`
-    rejects only malformed ids, and `LLMConfigError` fires before any network
-    call. Never commit a key.
-12. **No bare refusal.** A refusal is still an answer: say in plain English
-    what Alan could not do, what is missing or gated, and what the person can
-    try next (or how to unblock it). The machine code stays in the trace, the
-    audit row and `data-refusal-code`; it is never the user-facing headline.
-    `agent/refusal_text.py` is the single translator. Never render a bare
-    `NO_EVIDENCE` rectangle.
+1. No unapproved write. Every mutation is staged as `PENDING_HUMAN_APPROVAL`
+   and executes only through the Gate token + replay-safe outbox + audit.
+2. No direct send. Email/WhatsApp/portal/Teams actions use the approved
+   dispatch path; agent code has no write tool.
+3. Evidence or refusal. Missing data is a typed refusal; user-facing text is
+   plain English via the refusal translator; no bare machine codes.
+4. Tenant isolation on every read/write; never trust client-supplied school id
+   or role.
+5. PII scrub, consent and 20:00–07:00 GST curfew on outbound messages.
+6. Additive DDL only (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`);
+   never `DROP` or rewrite existing data.
+7. `MSOE_LLM_EXTERNAL=off` must work for every service. OpenRouter is the
+   product provider; defaults/fallback stay `:free`; budget is bounded on the
+   key; never commit a key.
+8. Audit approvals, side effects, refusals, auth failures and PII redactions.
+9. Do not add a third-party dependency, config key, build target or public
+   schema/wire change without owner approval.
+10. One logical change per commit. Never push, force-rewrite history or touch
+    `.env*`.
 
-## Current state
+## Layout
 
-- Branch: `alan-v1`. The Agentic Alan v3 work is in the working tree and is not
-  yet a release commit.
-- Alan Day 1–25 shipped. The Brain v2.1 surface and the v3 agentic slice now
-  coexist: `agent/agentic_loop.py`, `agent/model_gateway.py`, durable goals,
-  governed school queries, a durable worker and the proactive event inbox.
-- `alan/` exists. It contains the chat spine, durable goals/API, workers,
-  connectors, artifacts, proactive surfaces and the tool manifest.
-- The default product path is agentic when an inference provider is available;
-  `MSOE_LLM_EXTERNAL=off` remains the deterministic offline path. Durable and
-  event workers are opt-in through `MSOE_ALAN_DURABLE_WORKER=on` and
-  `MSOE_ALAN_EVENT_WORKER=on`.
-- The final implementation plan is
-  `docs/planning/alan/AGENTIC-ALAN-FINAL-PLAN.md`. The older
-  `AGENTIC-V3-PLAN.md` is retained as a historical draft.
-- Attendance Phase 3 is complete: scan, stage, batch approve, calendar,
-  lateness, WhatsApp templates, delivery receipts, sibling consolidation.
-- The founder's `scratch/ALAN-*.md` copies are local and non-normative.
+- `alan_platform/`, `agent_core/`, `gate/`, `domain_engines/`, `data/`,
+  `connectors/`, `infra/` — Python packages (use only the Phase 0–2 connector
+  subset under `connectors/`).
+- `evals/` — deterministic synthetic fixture plus `phase0/`, `phase1/`,
+  `phase2/` test suites.
+- `web/src/enterprise/` — enterprise review SPA; `web/scripts/enterprise_preview_api.py`
+  is the local preview harness; `web/enterprise-review.html` is its entry page.
+- `docs/planning/alan/` — blueprint, execution plan, ADRs, evidence.
+- `Alan V1 commercialization blueprint/` — static commercial demo.
 
-## Agent routing
-
-| Agent | Mode | Use |
-|---|---|---|
-| `alan-lead` | primary | Default; plan, delegate, integrate, release gate |
-| `alan-explorer` | subagent | Read-only map of an unknown area |
-| `alan-domain` | subagent | Attendance, clinic, grading, family, messaging, approvals |
-| `alan-connectors` | subagent | SIS/LMS, host adapter, manifest, SSO, sync, transports |
-| `alan-knowledge` | subagent | Graph, policy pack, evidence, grounding |
-| `alan-ui` | subagent | React/TypeScript SPA and plugin shell |
-| `alan-reviewer` | subagent | Adversarial read-only review |
-| `alan-qa` | subagent | Verification matrix and release verdict |
-| `alan-docs` | subagent | Docs, ledger, handoff |
-
-Use `/alan-plan`, `/alan-status`, `/alan-review`, `/alan-verify`,
-`/alan-handoff`.
-
-## Verification before commit
+## Verify before commit
 
 ```bash
-# Agentic Alan targeted suites
-python -m pytest test_agentic_loop.py test_agent_goals.py test_agent_api.py \
-  test_agent_worker.py test_agent_events.py test_school_query.py \
-  test_alan_schema.py test_alan_chat.py test_alan_tool_manifest.py \
-  test_agent_run.py test_agent_tools.py test_agent_grounding.py \
-  test_agent_policy.py test_agent_model_gateway.py test_agent_context.py \
-  test_agent_result.py test_agent_production_path.py \
-  test_agent_job_evals.py test_alan_brain_phase1.py \
-  test_alan_policy_pack.py test_llm_provider.py -q
-
-# Existing attendance/security gate
-python -m pytest test_attendance_comms.py test_attendance_api.py \
-  test_whatsapp_bridge.py test_family_digest_stage.py \
-  test_family_inbox.py test_approval_preflight.py test_security.py -q
-
-# Web
-cd web && npx tsc --noEmit && npm test && npm run build
-
-# Full stack (when available)
-make demo-fast
-make test
+python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q
+MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q
+cd web && npx tsc --noEmit && npm test -- --run && npm run build
 ```
 
-If Neo4j, MailHog, the API container or the Gibbon profile is down, record that
-as an environment failure. Do not “fix” unrelated tests.
-
-## Do not touch
-
-- `.env`, `.env.*`, secrets, tokens, MCP headers.
-- Real student/parent PII in code, tests, fixtures, screenshots or logs.
-- `my-video/` (ignore it; never add it).
-- `web/node_modules/`, `web/dist/`, `scratch/` in commits.
-- Approval, tenancy, PII, curfew or evidence guardrails to make a test pass.
-
-## Release protocol
-
-- One logical change per commit.
-- Run `alan-reviewer` then `alan-qa` before the release commit.
-- `git diff --check` clean; no secret/PII in the diff.
-- Update docs/`IMPLEMENTATION-LEDGER.md` when contracts or operations change.
-- Never force-push, never `git reset --hard` shared work.
-
-## OpenCode setup
-
-Canonical files live in `opencode/`. OpenCode discovers synced copies in
-`.opencode/`.
-
-```bash
-make opencode-sync     # refresh .opencode/agents and .opencode/commands
-make opencode-check    # frontmatter, JSON and drift checks
-```
-
-Edit `opencode/`, not `.opencode/`.
+If the preview API is running and you mutated its in-memory state (approvals or
+skills), restart it to restore the seeded preview state. Update the relevant
+`docs/planning/alan/evidence/phase-*.md` and the planning index when contracts
+or operations change.

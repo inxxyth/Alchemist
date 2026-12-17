@@ -6,52 +6,25 @@
 # Python
 __pycache__/
 *.py[cod]
-
-# Local overrides
-docker-compose.override.yml
-
-# Gibbon generated runtime config
-gibbon/config.php
-
-# Staff portal-snapshot captures (M7.6) — reviewed before commit
-fixtures/portals/review/
-
-# Rendered agent artifacts are local outputs derived from demo evidence
-evidence/alan/binder/
-
-# Playwright browser artifacts
-web/test-results/
-web/playwright-report/
+.pytest_cache/
 
 # Frontend dependencies and build output
 web/node_modules/
 web/dist/
+web/test-results/
 
-# LLM orchestration state — local only, never ship to judges (M1).
+# Local agent/workspace state
 .claude/
+.codex/
 .scratch/
 scratch/
-# Local screen-recording workspace — never committed, never shipped.
+
+# Local-only legacy media / experiments (never part of the product)
 my-video/
-# Bounded local command output
-.claude/state/spool-*
-.claude/state/openrouter-models.json
+social/
+alan-launch-video/
+.neon
 
 # Logs and local probes
 *.log
 *.err
-!evidence/g6/*.log
-!evidence/g7/*.log
-headers_root.txt
-.scratch/
-.neon
-node_modules/
-# Social reel render artifacts (Remotion) — regenerate with the social-campaign skill
-social/reel/out/
-social/reel/node_modules/.remotion/
-
-# Local-only agent/workspace artifacts (never product code)
-.codex/
-alan-launch-video/
-social/
-.pytest_cache/

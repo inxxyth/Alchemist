@@ -2,7 +2,7 @@
 title: UAE EdTech Audit — Competitor Claims Verification (for audit campaign posts)
 date: 2026-12-14
 status: verification memo — not legal advice
-source_doc: docs/planning/uae-edtech-gap-analysis-and-execution-plan.md
+source_doc: docs/planning/alan/ENTERPRISE-K12-AGENT-BLUEPRINT.md
 ---
 
 # Claims Verification — UAE EdTech Gap Analysis Campaign
