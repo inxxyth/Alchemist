@@ -5,6 +5,7 @@ import { fetchWorkConnectors, runWork } from "../api/askWork";
 import { RefusalNotice } from "../canvas/InvestigationCanvas";
 import { plainModelName, plainStatus, plainText } from "../plain";
 import { SkillCommandPanel } from "../skills/SkillCommandPanel";
+import { SkillPalette, SkillUsedBadge, useSkillPalette } from "../skills/SkillPalette";
 import type {
   ApprovalItem,
   HistoryItem,
@@ -48,6 +49,7 @@ export function WorkPanel({
   const [error, setError] = useState<string | null>(null);
   const [failedGoal, setFailedGoal] = useState<string | null>(null);
   const idRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!preset?.goal) return;
@@ -113,6 +115,14 @@ export function WorkPanel({
       });
   };
 
+  const skillPalette = useSkillPalette({
+    value: goal,
+    setValue: setGoal,
+    inputRef,
+    disabled: loading,
+    onSubmit: (text) => submitGoal(text),
+  });
+
   const toggleWorkClarify = (itemId: string, questionIndex: number, choice: string) => {
     setItems((current) =>
       current.map((item) => {
@@ -171,12 +181,19 @@ export function WorkPanel({
       (result) => result.kind === "refusal" && result.refusal,
     );
     const skillPanel = response.skill_command ? (
-      <SkillCommandPanel
-        payload={response.skill_command}
-        mode="work"
-        onRunCommand={(command) => submitGoal(command)}
-        disabled={loading}
-      />
+      response.skill_command.invoked ||
+      response.skill_command.kind === "skill_invoked" ? (
+        <SkillUsedBadge
+          name={response.skill_command.skill?.name ?? "Approved skill"}
+        />
+      ) : (
+        <SkillCommandPanel
+          payload={response.skill_command}
+          mode="work"
+          onRunCommand={(command) => submitGoal(command)}
+          disabled={loading}
+        />
+      )
     ) : null;
 
     if (response.status === "clarify") {
@@ -487,13 +504,7 @@ export function WorkPanel({
   return (
     <div className="ent-work-workspace">
       <section className="ent-investigate-panel ent-work-prompt">
-        <form
-          className="ent-investigate-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitGoal(goal);
-          }}
-        >
+        <form className="ent-investigate-form" onSubmit={skillPalette.handleSubmit}>
           <label className="ent-sr-only" htmlFor="ent-work-goal">
             What work do you want to delegate?
           </label>
@@ -502,11 +513,22 @@ export function WorkPanel({
               ✦
             </span>
             <input
+              ref={inputRef}
               id="ent-work-goal"
               className="ent-investigate-input"
               value={goal}
-              onChange={(event) => setGoal(event.target.value)}
+              onChange={(event) => skillPalette.handleChange(event.target.value)}
+              onKeyDown={skillPalette.handleKeyDown}
               placeholder="Tell Alan what work to get done… or type /skills"
+              role="combobox"
+              aria-expanded={skillPalette.open}
+              aria-controls="ent-work-skill-palette"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                skillPalette.open && skillPalette.skills[skillPalette.highlight]
+                  ? `ent-work-skill-palette-${skillPalette.skills[skillPalette.highlight].skill_id}`
+                  : undefined
+              }
               disabled={loading}
               autoComplete="off"
             />
@@ -519,14 +541,26 @@ export function WorkPanel({
             </button>
           </div>
         </form>
+        <SkillPalette
+          id="ent-work-skill-palette"
+          open={skillPalette.open}
+          skills={skillPalette.skills}
+          activeIndex={skillPalette.highlight}
+          loading={skillPalette.loading}
+          busy={skillPalette.busy}
+          error={skillPalette.error}
+          notice={skillPalette.notice}
+          onHover={skillPalette.setHighlight}
+          onSelect={skillPalette.selectSkill}
+        />
         <div className="ent-example-row">
           <span className="ent-example-label">Try a goal</span>
           <div className="ent-chip-row">
             <button
               type="button"
               className="ent-skill-quick-btn"
-              disabled={loading}
-              onClick={() => submitGoal("/skills")}
+              disabled={loading || skillPalette.busy}
+              onClick={skillPalette.openPalette}
             >
               /skills
             </button>

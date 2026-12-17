@@ -5,6 +5,7 @@ import { fetchPlannerCatalog, runUniversalInvestigation } from "../api/investiga
 import { InvestigationCanvas, RefusalNotice } from "../canvas/InvestigationCanvas";
 import { plainModelName } from "../plain";
 import { SkillCommandPanel } from "../skills/SkillCommandPanel";
+import { SkillPalette, SkillUsedBadge, useSkillPalette } from "../skills/SkillPalette";
 import type {
   ClarifyOptions,
   InvestigationOverride,
@@ -136,6 +137,7 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
   const [openCanvases, setOpenCanvases] = useState<Record<number, boolean>>({});
   const requestSeq = useRef(0);
   const lastPreset = useRef<number>(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -155,10 +157,14 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
     };
   }, []);
 
-  const run = (questionText: string, nextOverrides: InvestigationOverride) => {
+  const run = (
+    questionText: string,
+    nextOverrides: InvestigationOverride,
+    displayText?: string,
+  ) => {
     const trimmed = questionText.trim();
     if (!trimmed) return;
-    setQuestion(trimmed);
+    setQuestion(displayText ?? trimmed);
     setOverrides(nextOverrides);
     setLoading(true);
     setError(null);
@@ -182,6 +188,14 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
         );
       });
   };
+
+  const skillPalette = useSkillPalette({
+    value: question,
+    setValue: setQuestion,
+    inputRef,
+    disabled: loading,
+    onSubmit: (text) => run(text, overrides),
+  });
 
   useEffect(() => {
     if (!preset || !preset.question || preset.nonce === lastPreset.current) return;
@@ -485,13 +499,7 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
       </header>
 
       <section className="ent-investigate-panel">
-        <form
-          className="ent-investigate-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            run(question, overrides);
-          }}
-        >
+        <form className="ent-investigate-form" onSubmit={skillPalette.handleSubmit}>
           <label className="ent-sr-only" htmlFor="ent-investigate-question">
             What do you want to investigate?
           </label>
@@ -500,14 +508,25 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
               ✦
             </span>
             <input
+              ref={inputRef}
               id="ent-investigate-question"
               className="ent-investigate-input"
               value={question}
-              onChange={(event) => setQuestion(event.target.value)}
+              onChange={(event) => skillPalette.handleChange(event.target.value)}
+              onKeyDown={skillPalette.handleKeyDown}
               placeholder={
                 catalog?.examples?.[0]
                   ? `Try: ${catalog.examples[0]}`
                   : "Ask about attendance or assessment in any grade or section… or type /skills"
+              }
+              role="combobox"
+              aria-expanded={skillPalette.open}
+              aria-controls="ent-investigate-skill-palette"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                skillPalette.open && skillPalette.skills[skillPalette.highlight]
+                  ? `ent-investigate-skill-palette-${skillPalette.skills[skillPalette.highlight].skill_id}`
+                  : undefined
               }
               disabled={loading}
               autoComplete="off"
@@ -521,6 +540,18 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
             </button>
           </div>
         </form>
+        <SkillPalette
+          id="ent-investigate-skill-palette"
+          open={skillPalette.open}
+          skills={skillPalette.skills}
+          activeIndex={skillPalette.highlight}
+          loading={skillPalette.loading}
+          busy={skillPalette.busy}
+          error={skillPalette.error}
+          notice={skillPalette.notice}
+          onHover={skillPalette.setHighlight}
+          onSelect={skillPalette.selectSkill}
+        />
 
         {catalog && catalog.examples.length > 0 ? (
           <div className="ent-example-row">
@@ -545,14 +576,15 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
           <button
             type="button"
             className="ent-skill-quick-btn"
-            disabled={loading}
-            onClick={() => run("/skills", overrides)}
+            disabled={loading || skillPalette.busy}
+            onClick={skillPalette.openPalette}
           >
             /skills
           </button>
           <span className="ent-composer-note">
-            Type <code>/skills</code> to inspect, activate or run skills here. Investigation
-            stays read-only and grounded in school records.
+            Type <code>/skills</code> to pick a skill from the list. Choose with the
+            arrow keys or your mouse, then say what you want it to do and press Enter.
+            Investigation only reads school records.
           </span>
         </div>
 
@@ -744,12 +776,19 @@ export function Investigate({ preset }: { preset?: InvestigatePreset | null }) {
       {answer && !loading ? (
         <div className="ent-investigate-result">
           {answer.skill_command ? (
-            <SkillCommandPanel
-              payload={answer.skill_command}
-              mode="ask"
-              onRunCommand={(command) => run(command, overrides)}
-              disabled={loading}
-            />
+            answer.skill_command.invoked ||
+            answer.skill_command.kind === "skill_invoked" ? (
+              <SkillUsedBadge
+                name={answer.skill_command.skill?.name ?? "Approved skill"}
+              />
+            ) : (
+              <SkillCommandPanel
+                payload={answer.skill_command}
+                mode="ask"
+                onRunCommand={(command) => run(command, overrides)}
+                disabled={loading}
+              />
+            )
           ) : null}
           {answer.status === "clarify" ? renderClarify(answer) : null}
           {answer.status === "refusal" ? (

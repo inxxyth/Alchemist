@@ -321,3 +321,35 @@ skill draft, make it active, and invoke active skills from Ask or Work.
 - `MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `168 passed`.
 - `cd web && npx tsc --noEmit` → exit 0; `npm test -- --run` → 8 files / 21 tests passed; `npm run build` succeeded.
 - Preview HTTP smoke on `/api/enterprise/v1/investigate`: `/skills` returned 10 live tools; `/skill activate attendance.daily_brief` activated with security scan passed and 6/6 evals; `/attendance.daily_brief grade 8 attendance this week` returned an artifact with `planner.skill.skill_id=attendance.daily_brief` and `skill_command.kind=skill_invoked`. Preview API was restarted to reset the 10 draft skills.
+
+## Addendum 3 — skill picker and plain-English skill surfaces (2026-12-17)
+
+- Replaced the `/skills` list response/panel round-trip with an instant inline skill
+  picker in Ask, Work and Investigate (`web/src/enterprise/skills/SkillPalette.tsx`):
+  typing `/skills` (or clicking the `/skills` quick button) opens a dropdown of all
+  skills; ↑/↓ or the mouse highlights a row, Enter or click selects it, Esc closes.
+  Selecting an available skill runs it or, for a draft, runs the local safety checks
+  and turns it on without any model call, then fills the composer with
+  `/skill <id> ` so the person types their request and presses Enter.
+- Removed the wall-of-text command response from the normal `/skills` flow; manual
+  `/skill info` / `/skill activate` commands still render the compact skill cards.
+- Plain-English skill UI (`plainSkills.ts`, `SkillCommandPanel.tsx`,
+  `SkillLibrary.tsx`, `SkillPalette.tsx`): no raw statuses, skill ids, versions,
+  ceilings, eval/scan labels or stray machine text in visible copy. Cards show
+  human status (“On”, “Ready to turn on”, “Needs review”), a one-line description,
+  what the skill may do on its own, safety/practice check badges, checks behind a
+  “See what was checked” disclosure, and plain buttons (“Turn on”, “Use in Ask”,
+  “Use in Work”). Skill Library adds compact available/on/waiting summary tiles.
+- Slash commands remain available as the one intentional technical input; the
+  composer shows `/skill <id> <request>` after selection and manual `/skills ...`
+  forms keep working.
+- Tests: added `skillPaletteState.test.ts`, `SkillPalette.test.ts`; updated
+  `SkillCommandPanel.test.ts`, `SkillLibrary.test.ts`, `Investigate.test.ts`.
+  Playwright smoke on the running preview verified the picker in Investigate, Ask
+  and Work (10 rows, ArrowDown selection, Enter/click insertion, Esc close, no page
+  errors).
+
+### Proof after Addendum 3
+- `python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `168 passed`.
+- `MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `168 passed`.
+- `cd web && npx tsc --noEmit` → exit 0; `npm test -- --run` → 10 files / 26 tests passed; `npm run build` succeeded.

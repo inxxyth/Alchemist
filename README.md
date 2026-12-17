@@ -82,7 +82,9 @@ preview API to reset seeded approvals and the 10 draft P0 skills.
 
 Ask, Work and Investigate accept simple slash commands before any model call:
 
-- `/skills` or `/skills list` — list skills, status and checks.
+- `/skills` (or the `/skills` button) — opens a dropdown of skills; use the
+  arrow keys or mouse, then type what you want and press Enter. Selecting a
+  draft runs its safety checks and turns it on first.
 - `/skill info <skill_id>` — show security scan, evals and next step.
 - `/skill activate <skill_id>` — run security scan + evals and promote
   `draft → shadow → active` for an authorised role.

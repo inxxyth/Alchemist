@@ -61,7 +61,7 @@ function payload(overrides: Partial<SkillCommandPayload> = {}): SkillCommandPayl
 }
 
 describe("SkillCommandPanel", () => {
-  it("shows skill status, security checks and activation/use actions", () => {
+  it("shows plain-English skill status, checks and actions", () => {
     const calls: string[] = [];
     const html = renderToStaticMarkup(
       createElement(SkillCommandPanel, {
@@ -73,18 +73,24 @@ describe("SkillCommandPanel", () => {
     expect(html).toContain('data-skill-panel-kind="skill_list"');
     expect(html).toContain('data-skill-id="attendance.daily_brief"');
     expect(html).toContain('data-skill-status="draft"');
-    expect(html).toContain("Security scan: passed");
-    expect(html).toContain("Evals: 2/2 passed");
-    expect(html).toContain("Read and propose tools only");
-    expect(html).toContain("Named-human Gate approval required");
-    expect(html).toContain("Run security tests &amp; activate");
+    expect(html).toContain("Ready to turn on");
+    expect(html).toContain("On");
+    expect(html).toContain("Safety check: passed");
+    expect(html).toContain("Practice checks: 2 of 2 passed");
+    expect(html).toContain("See what was checked");
+    expect(html).toContain("Only reads and suggests");
+    expect(html).toContain("A named person must approve every action");
+    expect(html).toContain("Turn on");
     expect(html).toContain("Use in Ask");
-    expect(html).toContain("/skill activate attendance.daily_brief");
-    expect(html).toContain("/grades.anomaly_why");
+    expect(html).toContain("waiting for review");
+    expect(html).not.toContain("/skill activate attendance.daily_brief");
+    expect(html).not.toContain("Security scan");
+    expect(html).not.toContain("Evals:");
+    expect(html).not.toContain("Ceiling");
     expect(calls).toEqual([]);
   });
 
-  it("shows blocking scan and eval issues without exposing bare machine codes", () => {
+  it("shows blocking safety issues in plain English without bare machine codes", () => {
     const bad = skill({
       ready_to_activate: false,
       validation: {
@@ -116,11 +122,13 @@ describe("SkillCommandPanel", () => {
         onRunCommand: () => undefined,
       }),
     );
-    expect(html).toContain("Security scan: failed");
-    expect(html).toContain("Personal or sensitive data pattern found");
-    expect(html).toContain("Inspect issues");
-    expect(html).toContain("Nothing was activated or run");
+    expect(html).toContain("Safety check: failed");
+    expect(html).toContain("Personal or sensitive details were found inside");
+    expect(html).toContain("Nothing was turned on or run");
+    expect(html).toContain("Check again");
+    expect(html).toContain("has not passed its safety checks");
     expect(html).not.toContain(">SKILL_INVALID<");
+    expect(html).not.toContain("Fix the draft and run /skill activate");
   });
 
   it("offers Use in Ask and Use in Work in the live Skill Library", () => {

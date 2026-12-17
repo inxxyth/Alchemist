@@ -17,10 +17,13 @@
   shadow→L3 promotion + pilot scorecard. Evidence:
   [`evidence/phase-2.md`](evidence/phase-2.md) (168 Phase 0+1+2 tests pass
   normal and offline; commercial exit criteria remain owner-reported).
-- **Skill slash commands (Ask / Work / Investigate):** `/skills`,
+- **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
+  keyboard/mouse skill picker that turns a draft on (local checks, no model
+  call) and fills `/skill <id> ` for the person's request; manual
   `/skill info <id>`, `/skill activate <id>`, `/skill <id> [request]`,
-  `/<id> [request]`, `/create skill <name>`. Skill Library shows the live
-  registry and supports activation/use.
+  `/<id> [request]` and `/create skill <name>` also work. Skill Library shows
+  live skills in plain English with summary tiles, check badges and use
+  actions.
 - **Future channel wiring:** Teams / Google Classroom / WhatsApp staff-channel
   inbound commands are deferred; see the execution-plan note.
 

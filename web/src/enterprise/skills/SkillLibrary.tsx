@@ -78,8 +78,8 @@ export function SkillLibrary({
           <div className="ent-eyebrow">Skill Library</div>
           <h2>Skill Library</h2>
           <p>
-            These are the live registered skills. Skills start as drafts. A named person runs the
-            security tests and evals before anything becomes active or runs on a schedule.
+            These are the skills available to your school. Each one starts switched off. A named
+            person checks it first, then turns it on to use in Ask, Work or Investigate.
           </p>
         </div>
         <button type="button" className="ent-primary-btn" onClick={onCreateSkill}>
@@ -89,7 +89,7 @@ export function SkillLibrary({
 
       {loading ? (
         <div className="enterprise-section">
-          <p>Loading the live skill registry…</p>
+          <p>Loading skills…</p>
         </div>
       ) : null}
 
@@ -115,8 +115,8 @@ export function SkillLibrary({
       {payload && payload.skills.length === 0 ? (
         <div className="enterprise-section">
           <p>
-            No skills are registered yet. Ask Alan to create a draft skill from a verified
-            conversation.
+            No skills yet. Ask Alan to save a new skill from a conversation with checked
+            sources.
           </p>
         </div>
       ) : null}

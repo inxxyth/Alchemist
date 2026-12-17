@@ -5,6 +5,7 @@ import { runAsk } from "../api/askWork";
 import { RefusalNotice } from "../canvas/InvestigationCanvas";
 import { formatDateTime, plainModelName, plainText } from "../plain";
 import { SkillCommandPanel } from "../skills/SkillCommandPanel";
+import { SkillPalette, SkillUsedBadge, useSkillPalette } from "../skills/SkillPalette";
 import type {
   AskResponse,
   ClarifyOptions,
@@ -194,6 +195,7 @@ export function AskPanel({
   const [error, setError] = useState<string | null>(null);
   const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
   const idRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const nextId = (prefix: string) => {
     idRef.current += 1;
     return `${prefix}-${idRef.current}`;
@@ -293,6 +295,14 @@ export function AskPanel({
         );
       });
   };
+
+  const skillPalette = useSkillPalette({
+    value: question,
+    setValue: setQuestion,
+    inputRef,
+    disabled: loading,
+    onSubmit: (text) => submitNew(text),
+  });
 
   const renderClarify = (message: AskMessage) => {
     const data = message.clarify;
@@ -437,12 +447,19 @@ export function AskPanel({
             ) : null}
 
             {message.skillCommand ? (
-              <SkillCommandPanel
-                payload={message.skillCommand}
-                mode="ask"
-                onRunCommand={(command) => submitNew(command)}
-                disabled={loading}
-              />
+              message.skillCommand.invoked ||
+              message.skillCommand.kind === "skill_invoked" ? (
+                <SkillUsedBadge
+                  name={message.skillCommand.skill?.name ?? "Approved skill"}
+                />
+              ) : (
+                <SkillCommandPanel
+                  payload={message.skillCommand}
+                  mode="ask"
+                  onRunCommand={(command) => submitNew(command)}
+                  disabled={loading}
+                />
+              )
             ) : null}
 
             {message.clarify ? renderClarify(message) : null}
@@ -519,23 +536,29 @@ export function AskPanel({
         </div>
       ) : null}
 
-      <form
-        className="ent-composer-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitNew(question);
-        }}
-      >
+      <form className="ent-composer-form" onSubmit={skillPalette.handleSubmit}>
         <span className="ent-composer-plus" aria-hidden="true">
           +
         </span>
         <input
+          ref={inputRef}
           className="ent-composer-input"
           value={question}
-          onChange={(event) => setQuestion(event.target.value)}
+          onChange={(event) => skillPalette.handleChange(event.target.value)}
+          onKeyDown={skillPalette.handleKeyDown}
           placeholder="Ask about attendance or scores… or type /skills"
           aria-label="Ask Alan a question or a slash command"
+          role="combobox"
+          aria-expanded={skillPalette.open}
+          aria-controls="ent-ask-skill-palette"
+          aria-autocomplete="list"
+          aria-activedescendant={
+            skillPalette.open && skillPalette.skills[skillPalette.highlight]
+              ? `ent-ask-skill-palette-${skillPalette.skills[skillPalette.highlight].skill_id}`
+              : undefined
+          }
           disabled={loading}
+          autoComplete="off"
         />
         <button
           type="submit"
@@ -546,19 +569,31 @@ export function AskPanel({
           ↑
         </button>
       </form>
+      <SkillPalette
+        id="ent-ask-skill-palette"
+        open={skillPalette.open}
+        skills={skillPalette.skills}
+        activeIndex={skillPalette.highlight}
+        loading={skillPalette.loading}
+        busy={skillPalette.busy}
+        error={skillPalette.error}
+        notice={skillPalette.notice}
+        onHover={skillPalette.setHighlight}
+        onSelect={skillPalette.selectSkill}
+      />
       <div className="ent-composer-tools">
         <button
           type="button"
           className="ent-skill-quick-btn"
-          disabled={loading}
-          onClick={() => submitNew("/skills")}
+          disabled={loading || skillPalette.busy}
+          onClick={skillPalette.openPalette}
         >
           /skills
         </button>
         <span className="ent-composer-note">
-          Type <code>/skills</code> to inspect, activate or run skills. Ask mode
-          researches connected school records and explains what it finds. To send,
-          schedule or change something, switch to Work so Alan can prepare it for approval.
+          Type <code>/skills</code> to pick a skill from the list. Choose with the
+          arrow keys or your mouse, then type what you want and press Enter. Ask
+          only reads records and explains what it finds.
         </span>
       </div>
     </div>
