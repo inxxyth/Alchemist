@@ -4,6 +4,7 @@ import { AnswerView } from "../answer/AnswerView";
 import { fetchWorkConnectors, runWork } from "../api/askWork";
 import { RefusalNotice } from "../canvas/InvestigationCanvas";
 import { plainModelName, plainStatus, plainText } from "../plain";
+import { SkillCommandPanel } from "../skills/SkillCommandPanel";
 import type {
   ApprovalItem,
   HistoryItem,
@@ -169,6 +170,14 @@ export function WorkPanel({
     const refusalResults = results.filter(
       (result) => result.kind === "refusal" && result.refusal,
     );
+    const skillPanel = response.skill_command ? (
+      <SkillCommandPanel
+        payload={response.skill_command}
+        mode="work"
+        onRunCommand={(command) => submitGoal(command)}
+        disabled={loading}
+      />
+    ) : null;
 
     if (response.status === "clarify") {
       const questions = response.questions ?? [];
@@ -283,6 +292,7 @@ export function WorkPanel({
               }
             }
           />
+          {skillPanel}
           {renderSuggestionButtons(
             (response.suggestions && response.suggestions.length > 0
               ? response.suggestions
@@ -314,6 +324,7 @@ export function WorkPanel({
           <span>{plainText(item.goal)}</span>
         </div>
         <p className="ent-answer-prose">{plainText(response.message)}</p>
+        {skillPanel}
 
         {(response.steps ?? []).length > 0 ? (
           <section className="ent-answer-block">
@@ -495,7 +506,7 @@ export function WorkPanel({
               className="ent-investigate-input"
               value={goal}
               onChange={(event) => setGoal(event.target.value)}
-              placeholder="Tell Alan what work to get done…"
+              placeholder="Tell Alan what work to get done… or type /skills"
               disabled={loading}
               autoComplete="off"
             />
@@ -511,6 +522,14 @@ export function WorkPanel({
         <div className="ent-example-row">
           <span className="ent-example-label">Try a goal</span>
           <div className="ent-chip-row">
+            <button
+              type="button"
+              className="ent-skill-quick-btn"
+              disabled={loading}
+              onClick={() => submitGoal("/skills")}
+            >
+              /skills
+            </button>
             {examples.slice(0, 4).map((example) => (
               <button
                 type="button"

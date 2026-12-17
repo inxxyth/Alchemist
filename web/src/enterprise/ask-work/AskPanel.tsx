@@ -4,12 +4,14 @@ import { AnswerView } from "../answer/AnswerView";
 import { runAsk } from "../api/askWork";
 import { RefusalNotice } from "../canvas/InvestigationCanvas";
 import { formatDateTime, plainModelName, plainText } from "../plain";
+import { SkillCommandPanel } from "../skills/SkillCommandPanel";
 import type {
   AskResponse,
   ClarifyOptions,
   HistoryItem,
   InvestigationArtifact,
   RefusalPayload,
+  SkillCommandPayload,
   WorkspaceMessage,
   WorkspaceThread,
 } from "../types";
@@ -40,6 +42,7 @@ interface AskMessage {
   approvalIds?: string[];
   fixtureTrace?: WorkspaceMessage["tool_trace"];
   plannerMeta?: AskResponse["planner"];
+  skillCommand?: SkillCommandPayload | null;
   createdAt?: string;
 }
 
@@ -123,6 +126,7 @@ function messageFromResponse(
     clarifyContext: context,
     followUps: response.follow_ups,
     plannerMeta: response.planner,
+    skillCommand: response.skill_command ?? null,
   };
 }
 
@@ -422,6 +426,15 @@ export function AskPanel({
               <p className="ent-answer-prose">{message.content}</p>
             ) : null}
 
+            {message.skillCommand ? (
+              <SkillCommandPanel
+                payload={message.skillCommand}
+                mode="ask"
+                onRunCommand={(command) => submitNew(command)}
+                disabled={loading}
+              />
+            ) : null}
+
             {message.clarify ? renderClarify(message) : null}
 
             {message.artifacts?.map((entry, index) => (
@@ -510,8 +523,8 @@ export function AskPanel({
           className="ent-composer-input"
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
-          placeholder="Ask about attendance, scores or anything in your school…"
-          aria-label="Ask Alan a question"
+          placeholder="Ask about attendance or scores… or type /skills"
+          aria-label="Ask Alan a question or a slash command"
           disabled={loading}
         />
         <button
@@ -523,10 +536,21 @@ export function AskPanel({
           ↑
         </button>
       </form>
-      <p className="ent-composer-note">
-        Ask mode researches connected school records and explains what it finds. To send,
-        schedule or change something, switch to Work so Alan can prepare it for approval.
-      </p>
+      <div className="ent-composer-tools">
+        <button
+          type="button"
+          className="ent-skill-quick-btn"
+          disabled={loading}
+          onClick={() => submitNew("/skills")}
+        >
+          /skills
+        </button>
+        <span className="ent-composer-note">
+          Type <code>/skills</code> to inspect, activate or run skills. Ask mode
+          researches connected school records and explains what it finds. To send,
+          schedule or change something, switch to Work so Alan can prepare it for approval.
+        </span>
+      </div>
     </div>
   );
 }

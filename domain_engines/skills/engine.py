@@ -997,7 +997,7 @@ class SkillRegistry:
     ) -> int:
         ts = self._now(now)
         self.get(actor, skill_id, now=ts)
-        if outcome not in ("accepted", "dismissed", "edited", "corrected"):
+        if outcome not in ("used", "accepted", "dismissed", "edited", "corrected"):
             raise SkillGuardrailError(f"unknown usage outcome: {outcome!r}")
         key = self._key(actor, skill_id)
         self._usage[key].append(
@@ -1315,7 +1315,7 @@ class SkillEngine:
                 "bypass_gate": False,
                 "auto_execute": False,
             },
-            autonomy_ceiling="L1",
+            autonomy_ceiling="L2",
             output_schema={
                 "type": "object",
                 "required": ["findings", "evidence_ids", "citations"],

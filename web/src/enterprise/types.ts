@@ -281,6 +281,57 @@ export interface PlannerMeta {
   tool_calls?: number;
   steps?: number;
   elapsed_ms?: number;
+  skill?: Record<string, unknown> | null;
+}
+
+export interface SkillValidationResult {
+  case_id: string;
+  check: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface SkillValidation {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  scan_findings: string[];
+  eval_results: SkillValidationResult[];
+  checksum: string;
+}
+
+export interface SkillSummary {
+  skill_id: string;
+  name: string;
+  description: string;
+  version: string;
+  status: string;
+  active: boolean;
+  category: string;
+  protected_core: boolean;
+  autonomy_ceiling: string;
+  slash_command: string;
+  invoke_command: string;
+  activate_command: string;
+  info_command: string;
+  ready_to_activate: boolean;
+  validation: SkillValidation;
+  rollback_available: boolean;
+  updated_at: string;
+}
+
+export interface SkillCommandPayload {
+  kind: string;
+  command: string;
+  message: string;
+  mode: "ask" | "work";
+  skills: SkillSummary[];
+  skill?: SkillSummary | null;
+  validation?: SkillValidation | null;
+  request?: string;
+  next_steps?: string[];
+  refusal?: RefusalPayload | null;
+  invoked?: boolean;
 }
 
 export interface ClarifyOptions {
@@ -332,6 +383,7 @@ export interface AskResponse {
   options?: ClarifyOptions;
   follow_ups?: string[];
   planner?: PlannerMeta;
+  skill_command?: SkillCommandPayload | null;
 }
 
 export interface WorkConnector {
@@ -395,6 +447,7 @@ export interface WorkResponse {
   questions?: WorkQuestion[];
   follow_ups?: string[];
   planner?: PlannerMeta;
+  skill_command?: SkillCommandPayload | null;
 }
 
 export interface ApprovalItem {

@@ -34,6 +34,15 @@ import secrets  # noqa: E402
 from datetime import timedelta  # noqa: E402
 
 from alan_platform.tenancy import ActorContext, PrivilegeViolation  # noqa: E402
+from agent_core.skill_commands import SkillCommandOutcome, SkillCommandService  # noqa: E402
+from agent_core.workspace import (  # noqa: E402
+    Citation,
+    Message,
+    Source,
+    Thread,
+    ThreadMode,
+    ToolTrace,
+)
 from domain_engines.investigation.ai_planner import investigate_with_ai  # noqa: E402
 from domain_engines.investigation.approval_inbox import (  # noqa: E402
     ApprovalInboxService,
@@ -48,6 +57,11 @@ from domain_engines.investigation.work_agent import (  # noqa: E402
     work_action_types,
     work_with_ai,
 )
+from domain_engines.skills.engine import (  # noqa: E402
+    SkillEngine,
+    SkillRegistry,
+)
+from domain_engines.skills.p0 import P0_SKILLS  # noqa: E402
 from evals.synthetic import AS_OF, generate  # noqa: E402
 from gate.action_classifier import ActionClass, AutonomyLevel  # noqa: E402
 from gate.approvals import ApprovalService, GateError  # noqa: E402
@@ -205,6 +219,148 @@ def _seed_preview_approvals() -> None:
 _seed_preview_approvals()
 INBOX = ApprovalInboxService(approvals=APPROVALS, actor=ACTOR)
 
+SKILL_REGISTRY = SkillRegistry(audit=AUDIT, clock=_PREVIEW_CLOCK)
+SKILL_ENGINE = SkillEngine(registry=SKILL_REGISTRY, audit=AUDIT, clock=_PREVIEW_CLOCK)
+for _package in P0_SKILLS:
+    SKILL_REGISTRY.register(ACTOR, _package, now=AS_OF)
+SKILL_COMMANDS = SkillCommandService(
+    registry=SKILL_REGISTRY,
+    engine=SKILL_ENGINE,
+    audit=AUDIT,
+    clock=_PREVIEW_CLOCK,
+)
+
+
+def _preview_verified_thread() -> Thread:
+    return Thread(
+        thread_id="preview-thread",
+        group_id=ACTOR.group_id,
+        school_id=ACTOR.school_id,
+        owner_actor_id=ACTOR.actor_id,
+        mode=ThreadMode.WORK,
+        title="Preview verified context",
+        project_id=None,
+        messages=(
+            Message(
+                message_id="msg_000001",
+                role="assistant",
+                content=(
+                    "Verified synthetic school context from the preview dataset "
+                    "with cited metrics."
+                ),
+                citations=(
+                    Citation(
+                        source="metrics_registry",
+                        revision="attendance_rate@1.0",
+                    ),
+                ),
+                evidence_ids=("ev_000001",),
+                tool_trace=(ToolTrace(tool_name="metrics.query", kind="read"),),
+                created_at=AS_OF.isoformat(),
+            ),
+        ),
+        outputs=(),
+        sources=(
+            Source(
+                source_id="src_000001",
+                kind="metrics_registry",
+                ref="attendance_rate@1.0",
+                title="Attendance rate definition",
+                as_of=AS_OF.isoformat(),
+            ),
+        ),
+        approval_ids=(),
+        created_at=AS_OF.isoformat(),
+        updated_at=AS_OF.isoformat(),
+    )
+
+
+def _skill_command_payload(outcome: SkillCommandOutcome) -> dict[str, Any]:
+    view = outcome.to_view()
+    view["invoked"] = outcome.kind == "skill_invoked"
+    return view
+
+
+def _ask_skill_command_response(
+    outcome: SkillCommandOutcome, question: str
+) -> dict[str, Any]:
+    if outcome.refusal is not None:
+        return {
+            "status": "refusal",
+            "question": question,
+            "answer": "",
+            "message": outcome.refusal.message,
+            "results": [],
+            "refusal": outcome.refusal.to_dict(),
+            "follow_ups": list(outcome.next_steps),
+            "planner": {
+                "provider": "skill_commands",
+                "model": "slash-command",
+                "used_model": "slash-command",
+                "tool_calls": 0,
+                "steps": 0,
+            },
+            "skill_command": _skill_command_payload(outcome),
+        }
+    return {
+        "status": "answer",
+        "question": question,
+        "answer": outcome.message,
+        "message": outcome.message,
+        "results": [],
+        "follow_ups": list(outcome.next_steps),
+        "planner": {
+            "provider": "skill_commands",
+            "model": "slash-command",
+            "used_model": "slash-command",
+            "tool_calls": 0,
+            "steps": 0,
+        },
+        "skill_command": _skill_command_payload(outcome),
+    }
+
+
+def _work_skill_command_response(
+    outcome: SkillCommandOutcome, goal: str
+) -> dict[str, Any]:
+    if outcome.refusal is not None:
+        return {
+            "status": "refusal",
+            "goal": goal,
+            "message": outcome.refusal.message,
+            "refusal": outcome.refusal.to_dict(),
+            "suggestions": list(outcome.next_steps),
+            "actions": [],
+            "results": [],
+            "questions": [],
+            "follow_ups": [],
+            "planner": {
+                "provider": "skill_commands",
+                "model": "slash-command",
+                "used_model": "slash-command",
+                "tool_calls": 0,
+                "steps": 0,
+            },
+            "skill_command": _skill_command_payload(outcome),
+        }
+    return {
+        "status": "plan",
+        "goal": goal,
+        "message": outcome.message,
+        "steps": [],
+        "actions": [],
+        "results": [],
+        "follow_ups": list(outcome.next_steps),
+        "planner": {
+            "provider": "skill_commands",
+            "model": "slash-command",
+            "used_model": "slash-command",
+            "tool_calls": 0,
+            "steps": 0,
+        },
+        "skill_command": _skill_command_payload(outcome),
+    }
+
 
 def _load_base_today() -> dict[str, Any]:
     """Load the preview's static Today cards; approval cards are replaced live."""
@@ -282,6 +438,12 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/enterprise/v1/approvals":
             self._send_json(200, INBOX.list_inbox())
+            return
+        if path == "/api/enterprise/v1/skills":
+            outcome = SKILL_COMMANDS.handle(
+                ACTOR, "/skills", mode="ask", now=AS_OF
+            )
+            self._send_json(200, _skill_command_payload(outcome))
             return
         if path.startswith("/api/enterprise/v1/approvals/"):
             parts = path.strip("/").split("/")
@@ -457,6 +619,30 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
+                command = SKILL_COMMANDS.handle(
+                    ACTOR,
+                    question,
+                    mode="ask",
+                    verified_thread=_preview_verified_thread(),
+                    now=AS_OF,
+                )
+                if command.handled:
+                    if command.kind == "skill_invoked" and command.package is not None:
+                        answer = ask_with_ai(
+                            DATASET,
+                            ACTOR,
+                            command.request,
+                            now=AS_OF,
+                            history=history,
+                            clarifications=clarifications,
+                            skill=command.package,
+                        )
+                        payload = answer.to_dict()
+                        payload["skill_command"] = _skill_command_payload(command)
+                    else:
+                        payload = _ask_skill_command_response(command, question)
+                    self._send_json(200, payload)
+                    return
                 answer = ask_with_ai(
                     DATASET,
                     ACTOR,
@@ -488,6 +674,30 @@ class PreviewHandler(BaseHTTPRequestHandler):
             )
             return
         try:
+            command = SKILL_COMMANDS.handle(
+                ACTOR,
+                goal,
+                mode="work",
+                verified_thread=_preview_verified_thread(),
+                now=AS_OF,
+            )
+            if command.handled:
+                if command.kind == "skill_invoked" and command.package is not None:
+                    answer = work_with_ai(
+                        DATASET,
+                        ACTOR,
+                        command.request,
+                        now=AS_OF,
+                        approvals=APPROVALS,
+                        history=history,
+                        skill=command.package,
+                    )
+                    payload = answer.to_dict()
+                    payload["skill_command"] = _skill_command_payload(command)
+                else:
+                    payload = _work_skill_command_response(command, goal)
+                self._send_json(200, payload)
+                return
             answer = work_with_ai(
                 DATASET,
                 ACTOR,

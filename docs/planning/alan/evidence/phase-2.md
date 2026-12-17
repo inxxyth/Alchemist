@@ -228,3 +228,59 @@ English default behavior intact. No assertion was weakened or skipped.
   `607a3d2` → `6d07a04` → `7f4f8f3`; this evidence/ADR/test-expectation update
   follows as the final Phase 2 docs commit.
 - Nothing pushed to origin.
+
+## Post-closure addendum — skill activation and slash commands in Ask & Work (2026-12-17)
+
+The founder identified a product gap: after Phase 2, skills could be validated and
+promoted in the backend registry but there was no user-facing way to approve a
+skill draft, make it active, and invoke active skills from Ask or Work.
+
+### Added
+- `agent_core/skill_commands.py`: `SkillCommandService` handles slash commands
+  in both Ask and Work:
+  - `/skills` (or `/skills list`) — lists installed skills with status,
+    validation/security summary and the exact activation/use command.
+  - `/skill info <skill_id>` — shows security scan, eval results and next step.
+  - `/skill activate <skill_id>` (or `/skills activate <skill_id>`) — requires
+    principal/deputy/academic lead/IT admin authority; runs the security/PII/
+    injection scan and eval suite, blocks with a plain-English refusal if
+    anything fails, otherwise promotes through the Phase 2 registry
+    (`draft → shadow → active`) with audit events `skill.promoted`,
+    `skill.command.activated` and usage metadata. Invalid packages never
+    activate and stay drafts.
+  - `/skill <skill_id> [request]`, `/skill use <skill_id> [request]`,
+    `/skill run <skill_id> [request]` and direct `/<skill_id> [request]` —
+    runs an active skill in the current mode; refuses inactive skills with the
+    activation command in the next steps.
+  - `/create skill <name>` — creates a Phase 2 draft-only skill package from
+    verified thread context; refuses unverified context; never activates or
+    schedules.
+- `domain_engines/skills/runtime.py` + Ask/Work agents: active skill context
+  (procedure, checks, output schema, approval policy, autonomy ceiling) is
+  injected into the model prompt; `planner.skill` records which skill ran;
+  inactive/foreign skills are refused before any model call. Work mode enforces
+  the skill autonomy ceiling on every staged action (e.g. an L2 skill cannot
+  stage an L3 external send and still stages internal tasks through the Gate).
+  `SkillRegistry.record_usage` now accepts `"used"` telemetry.
+- Preview harness (`web/scripts/enterprise_preview_api.py`): seeds the 10 P0
+  skills as drafts in an in-memory registry, serves `GET /api/enterprise/v1/skills`,
+  routes `/ask` and `/work` slash commands before any AI call, and attaches
+  `skill_command` metadata to responses. `/create skill` in preview uses the
+  synthetic verified preview context; production uses real verified threads.
+- Ask & Work UI (`web/src/enterprise/skills/SkillCommandPanel.tsx`, AskPanel,
+  WorkPanel, types, CSS): `/skills` quick button in both composers, clickable
+  skill cards showing draft/active status, security scan and eval pass/fail
+  checks, and one-click “Run security tests & activate” / “Use in Ask/Work”
+  actions. Refusals stay plain English with machine code only in attributes.
+- Tests: `evals/phase2/test_skill_slash_commands.py` (3) covering list, role
+  authorization, activation, invalid-skill blocking, repeat activation,
+  direct/alias invocation, `/create skill` draft-only/unverified refusal, Ask
+  and Work skill prompt context, Gate staging and autonomy-ceiling enforcement;
+  `web/src/enterprise/skills/SkillCommandPanel.test.ts` (2).
+
+### Proof after addendum
+- `python3 -m pytest evals/phase2/test_skill_slash_commands.py -q` → `3 passed`.
+- `python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `167 passed`.
+- `MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q` → `167 passed`.
+- `cd web && npx tsc --noEmit` → exit 0; `npm test -- --run` → 33 files / 318 tests passed; `npm run build` succeeded.
+- Preview HTTP smoke: `POST /api/enterprise/v1/ask {"question":"/skill activate attendance.daily_brief"}` activated with security scan passed and 6/6 evals; `POST /api/enterprise/v1/ask {"question":"/attendance.daily_brief grade 8 attendance this week"}` returned a grounded answer with `planner.skill.skill_id=attendance.daily_brief` and an evidence artifact. Preview API was then restarted to reset the in-memory registry to 10 drafts for review.

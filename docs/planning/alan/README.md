@@ -15,8 +15,10 @@
   engine + 5 sentinels, investigation v1 + persistence, memory/KG v1, skills
   engine + 10 P0 skills + ladder, approval channels + standing rules, eval
   harness/observability/ROI, AR/EN RTL QA, shadow→L3 promotion + pilot
-  scorecard; 164 Phase 0+1+2 tests pass normal and offline; commercial exit
-  criteria remain owner-reported and synthetic data only).
+  scorecard; 167 Phase 0+1+2 tests pass normal and offline; commercial exit
+  criteria remain owner-reported and synthetic data only). Ask/Work slash
+  commands for skills: `/skills`, `/skill info <id>`, `/skill activate <id>`,
+  `/skill <id> [request]`, `/<id> [request]`, `/create skill <name>`.
 - Synthetic/sandbox data only until the adult/entity/DPA/security gate is signed.
 
 **Enterprise implementation contracts (2026-12-16):**

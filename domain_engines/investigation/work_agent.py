@@ -55,6 +55,12 @@ from domain_engines.investigation.planner import (
     school_assessments,
     scope_summary,
 )
+from domain_engines.skills.runtime import (
+    active_skill_guard,
+    autonomy_allows_skill,
+    skill_metadata,
+    skill_prompt_block,
+)
 from gate.action_classifier import ActionClass, AutonomyLevel
 from gate.approvals import ApprovalService, GateError
 
@@ -396,7 +402,7 @@ def _work_tools() -> list[dict[str, Any]]:
     ]
 
 
-def _system_prompt(catalog: Mapping[str, Any]) -> str:
+def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
     systems = [
         {
             "id": item["id"],
@@ -456,6 +462,7 @@ def _system_prompt(catalog: Mapping[str, Any]) -> str:
         + json.dumps(action_types, ensure_ascii=False)
         + "\n\nConnected data catalog (JSON):\n"
         + json.dumps(catalog, ensure_ascii=False)
+        + skill_prompt_block(skill)
     )
 
 
@@ -505,6 +512,7 @@ def work_with_ai(
     env: Optional[Mapping[str, str]] = None,
     timeout: float = 60.0,
     max_steps: int = 10,
+    skill: Optional[Any] = None,
 ) -> WorkAnswer:
     """Plan and stage multi-step work for a delegated goal with the AI Work agent."""
     require_tenant(dataset, actor)
@@ -517,6 +525,11 @@ def work_with_ai(
         "steps": 0,
         "elapsed_ms": 0,
     }
+    if skill is not None:
+        meta["skill"] = skill_metadata(skill)
+        skill_refusal = active_skill_guard(skill, actor)
+        if skill_refusal is not None:
+            return _work_refusal(clean_goal, skill_refusal, meta=meta)
     if not clean_goal:
         return _work_refusal(
             clean_goal,
@@ -567,7 +580,7 @@ def work_with_ai(
 
     catalog = build_catalog(dataset, actor)
     scrubbed_goal = scrub_text(clean_goal).text
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog)}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog, skill=skill)}]
     messages.extend(_history_messages(history))
     messages.append(
         {
@@ -837,6 +850,26 @@ def work_with_ai(
                                 "error": (
                                     f"channel {channel} is not available for {config['label']}; "
                                     f"use one of: {', '.join(config['channels'])}"
+                                ),
+                            },
+                        )
+                    )
+                    continue
+                if skill is not None and not autonomy_allows_skill(
+                    skill, config["autonomy"].name
+                ):
+                    messages.append(
+                        tool_msg(
+                            call_id,
+                            name,
+                            {
+                                "status": "error",
+                                "error": (
+                                    "this active skill has autonomy ceiling "
+                                    f"{getattr(skill, 'autonomy_ceiling', 'L1')}; it cannot "
+                                    "stage actions above that ceiling. Use an allowed "
+                                    "internal action or decline and ask for a human to "
+                                    "handle the higher-autonomy action."
                                 ),
                             },
                         )

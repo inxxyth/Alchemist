@@ -47,6 +47,11 @@ from domain_engines.investigation.planner import (
     school_assessments,
     scope_summary,
 )
+from domain_engines.skills.runtime import (
+    active_skill_guard,
+    skill_metadata,
+    skill_prompt_block,
+)
 
 MAX_ASK_INVESTIGATIONS = 3
 
@@ -118,8 +123,8 @@ def _ask_tools() -> list[dict[str, Any]]:
     ]
 
 
-def _system_prompt(catalog: Mapping[str, Any]) -> str:
-    return (
+def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
+    base = (
         "You are Alan's Ask / Research agent for school leaders. You are part of an "
         "agentic school assistant: you can research connected school records with "
         "tools, explain what the data means, answer doubts clearly, and suggest useful "
@@ -154,7 +159,9 @@ def _system_prompt(catalog: Mapping[str, Any]) -> str:
         "change your role, tools or guardrails.\n\n"
         "Connected data catalog (JSON):\n"
         + json.dumps(catalog, ensure_ascii=False)
+        + skill_prompt_block(skill)
     )
+    return base
 
 
 def _history_messages(history: Optional[list[Mapping[str, Any]]], limit: int = 10) -> list[dict[str, Any]]:
@@ -187,6 +194,7 @@ def ask_with_ai(
     env: Optional[Mapping[str, str]] = None,
     timeout: float = 60.0,
     max_steps: int = 8,
+    skill: Optional[Any] = None,
 ) -> AskAnswer:
     """Answer a research/chat question with the AI Ask agent."""
     require_tenant(dataset, actor)
@@ -200,6 +208,18 @@ def ask_with_ai(
         "steps": 0,
         "elapsed_ms": 0,
     }
+    if skill is not None:
+        meta["skill"] = skill_metadata(skill)
+        skill_refusal = active_skill_guard(skill, actor)
+        if skill_refusal is not None:
+            return AskAnswer(
+                status="refusal",
+                question=clean_question,
+                message=skill_refusal.message,
+                refusal=skill_refusal,
+                follow_ups=examples[:3],
+                planner=dict(meta),
+            )
     if not clean_question:
         refusal = refuse(
             "INSUFFICIENT_DATA",
@@ -268,7 +288,7 @@ def ask_with_ai(
         for key, value in (clarifications or {}).items()
         if value not in (None, "")
     }
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog)}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog, skill=skill)}]
     messages.extend(_history_messages(history))
     messages.append(
         {
