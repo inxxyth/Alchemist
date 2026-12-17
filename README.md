@@ -2,10 +2,12 @@
 
 > **Artificial Intelligence is THE CORE MAIN MOAT, BODY AND SERVICE for THIS COMPANY.**
 
-This repository contains the **Phase 0–2 enterprise Alan build** on synthetic
+This repository contains the **Phase 0–3 enterprise Alan build** on synthetic
 data: the platform foundation, the Gate and outbox, governed data and metrics,
 the investigation/Ask/Work engines, proactive engine, memory, skills, approval
-expansion, evals/observability/ROI, bilingual refusals, and the enterprise
+expansion, evals/observability/ROI, bilingual refusals, enterprise-readiness
+contracts (group tenancy, connector SDK/schema discovery, deployment/BYOK,
+compliance/DR, admin console, coordination and resilience), and the enterprise
 review SPA with its preview API. Superseded prototype code and docs were
 removed; the planning source of truth and phase evidence are kept under
 [`docs/planning/alan/`](docs/planning/alan/).
@@ -26,24 +28,25 @@ shadow deployment require the signed adult/entity/DPA/security gate first.
 
 | Path | Purpose |
 |---|---|
-| `alan_platform/` | Tenancy, identity/SCIM contracts, policy matrix, PII, settings, i18n, evaluation, observability, ROI, promotion |
+| `alan_platform/` | Tenancy, identity/SCIM contracts, policy matrix, PII, settings, i18n, evaluation, observability, ROI, promotion, group console, deployment/BYOK, compliance, tenant controls, admin console, resilience |
 | `agent_core/` | Model gateway, tool gateway, work queue, workspace threads, refusal envelope, slash-command service |
+| `domain_engines/coordination/` | Coordination graph, task routing/handoffs/Waiting-on, commitments, decision log, briefs, anti-fatigue, service-identity review |
 | `gate/` | Human approval Gate, action classifier, audit, outbox, evidence, disclosure/curfew, approval channels, standing rules |
 | `domain_engines/` | Investigation/Ask/Work agents, proactive engine, memory/KG, skills engine/runtime/P0 catalog, parent messaging, Policy MCP |
 | `data/` | CSDM entities, governed views, metrics registry, data-quality checks, ETL pipeline and additive migrations |
-| `connectors/` | Connector SDK/manifest, production-tier registry, certified/universal/Bridge adapters and isolated pilot file-drop proof |
+| `connectors/` | Connector SDK/manifest/mapping/HTTP client/signing, Schema Discovery Agent, production-tier registry, certified/universal/Bridge adapters, Bridge hardening and isolated pilot file-drop proof |
 | `infra/` | Infrastructure package seam |
-| `evals/` | Deterministic synthetic fixture and Phase 0–2 pytest suites |
+| `evals/` | Deterministic synthetic fixture and Phase 0–3 pytest suites |
 | `web/` | Enterprise review SPA (`web/src/enterprise/`), preview API (`web/scripts/enterprise_preview_api.py`) and `web/enterprise-review.html` |
 | `Alan V1 commercialization blueprint/` | Static commercial demo/preview of the blueprint |
-| `docs/planning/alan/` | Blueprint, execution plan, ADRs, implementation contracts and Phase 0–2 evidence |
+| `docs/planning/alan/` | Blueprint, execution plan, ADRs, implementation contracts and Phase 0–3 evidence |
 
 ## Verify
 
 ```bash
-# Phase 0–2 Python suites (normal and offline fallback)
-python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q
-MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 -q
+# Phase 0–3 Python suites (normal and offline fallback)
+python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 -q
+MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 -q
 
 # Web typecheck, tests and build
 cd web && npx tsc --noEmit && npm test -- --run && npm run build

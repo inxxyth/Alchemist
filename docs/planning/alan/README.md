@@ -17,6 +17,16 @@
   shadow→L3 promotion + pilot scorecard. Evidence:
   [`evidence/phase-2.md`](evidence/phase-2.md) (168 Phase 0+1+2 tests pass
   normal and offline; commercial exit criteria remain owner-reported).
+- **Phase 3 — Enterprise readiness: SYNTHETIC SCOPE COMPLETE.** P3.1–P3.7
+  delivered: group console/multi-school tenancy + aggregate benchmarks, connector
+  SDK/Schema Discovery/signed certification, deployment profiles/BYOK/Bridge
+  hardening, security/compliance pack + DR/retention/audit export, admin
+  console + tenant controls, coordination graph/task routing/commitments,
+  scale/resilience/SLA/runbooks. Evidence:
+  [`evidence/phase-3.md`](evidence/phase-3.md) (191 Phase 0–3 tests pass normal
+  and offline). **P3.8 UI surfacing of Phase 2 capabilities is explicitly
+  deferred and not wired in the preview.** Live connectors/cloud KMS/independent
+  certification remain external gates.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
@@ -46,10 +56,10 @@ layers and anti-hallucination rules.
 - [`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter
   agentic investigation planner (tool loop, scope validation, guardrails,
   preview API).
-- [`adr/`](adr/) — ADR 0001–0013 for package layout, API namespace, additive
+- [`adr/`](adr/) — ADR 0001–0014 for package layout, API namespace, additive
   schema, refusal envelope, evidence item, Gate token/outbox, Policy MCP,
   model gateway config, feature flags and Phase 1–2 contracts.
-- [`evidence/`](evidence/) — Phase 0, Phase 1 and Phase 2 closure evidence and
+- [`evidence/`](evidence/) — Phase 0, Phase 1, Phase 2 and Phase 3 closure evidence and
   verification commands.
 
 **Commercialization blueprint demo:**
