@@ -59,6 +59,12 @@ investigation engines, RBAC matrix, Gate), commercial model and roadmap
 Phase 0–4 work packages, global invariants, contracts, exit gates, verification
 layers and anti-hallucination rules.
 
+**Completion plan (PLAN ONLY, owner review before execution):**
+[`PHASE-5-COMPLETION-PLAN.md`](PHASE-5-COMPLETION-PLAN.md) — Phase 5+
+production, persistence/API/workers, full seven-surface frontend, remaining
+blueprint functionality/integrations, enterprise/docs/acceptance and external
+gate checklist to close the remaining blueprint gaps.
+
 **Implementation contracts:**
 - [`ANSWER-PRESENTATION.md`](ANSWER-PRESENTATION.md) — shared answer-first
   response style (`web/src/enterprise/answer/AnswerView.tsx` + test); every new
