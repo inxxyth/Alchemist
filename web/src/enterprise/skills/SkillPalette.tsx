@@ -43,6 +43,25 @@ export function SkillPalette({
   onHover: (index: number) => void;
   onSelect: (skill: SkillSummary) => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const container = listRef.current;
+    if (!container) return;
+    const selected = container.querySelector<HTMLElement>(
+      '[role="option"][aria-selected="true"]',
+    );
+    if (!selected) return;
+    const containerRect = container.getBoundingClientRect();
+    const selectedRect = selected.getBoundingClientRect();
+    if (selectedRect.top < containerRect.top) {
+      container.scrollTop -= containerRect.top - selectedRect.top;
+    } else if (selectedRect.bottom > containerRect.bottom) {
+      container.scrollTop += selectedRect.bottom - containerRect.bottom;
+    }
+  }, [open, activeIndex, skills]);
+
   if (!open && !notice) return null;
   return (
     <>
@@ -69,7 +88,7 @@ export function SkillPalette({
             </div>
           ) : null}
           {skills.length > 0 ? (
-            <div className="ent-skill-palette-list">
+            <div className="ent-skill-palette-list" ref={listRef}>
               {skills.map((skill, index) => {
                 const highlighted = index === activeIndex;
                 const evals = skill.validation.eval_results ?? [];

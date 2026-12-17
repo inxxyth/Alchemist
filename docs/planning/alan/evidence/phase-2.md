@@ -343,6 +343,8 @@ skill draft, make it active, and invoke active skills from Ask or Work.
 - Slash commands remain available as the one intentional technical input; the
   composer shows `/skill <id> <request>` after selection and manual `/skills ...`
   forms keep working.
+- The skill picker auto-scrolls the highlighted row into view as the person moves
+  with ↑/↓, so the selected skill is always visible in the scrolled list.
 - Tests: added `skillPaletteState.test.ts`, `SkillPalette.test.ts`; updated
   `SkillCommandPanel.test.ts`, `SkillLibrary.test.ts`, `Investigate.test.ts`.
   Playwright smoke on the running preview verified the picker in Investigate, Ask
