@@ -26,6 +26,17 @@
   [`evidence/phase-3.md`](evidence/phase-3.md) (191 Phase 0–3 tests pass normal
   and offline). Live connectors/cloud KMS/independent certification remain
   external gates.
+- **Phase 4 — Network & depth: SYNTHETIC SCOPE COMPLETE.** P4.1–P4.5
+  delivered: signed quarantined skill marketplace/packs with curation telemetry,
+  advanced analytics (forecasts, human-reviewed early warning, fairness,
+  cover optimisation, mock inspection), voice briefings/meeting transcripts/
+  quarantined document ingestion/two-way parent conversations, UAE-local
+  inference residency routing with ZDR-gated fallback, and GCC regional
+  configuration/dialects/residency/partner and regulator Policy MCP contracts.
+  Evidence: [`evidence/phase-4.md`](evidence/phase-4.md) (208 Phase 0–4 tests
+  pass normal and offline). Real marketplace/curator program, live regulator
+  credentials, local GPU/DPA, production TTS/OCR/transcription and native
+  Arabic dialect review remain external gates.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
@@ -55,11 +66,11 @@ layers and anti-hallucination rules.
 - [`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter
   agentic investigation planner (tool loop, scope validation, guardrails,
   preview API).
-- [`adr/`](adr/) — ADR 0001–0014 for package layout, API namespace, additive
+- [`adr/`](adr/) — ADR 0001–0015 for package layout, API namespace, additive
   schema, refusal envelope, evidence item, Gate token/outbox, Policy MCP,
-  model gateway config, feature flags and Phase 1–2 contracts.
-- [`evidence/`](evidence/) — Phase 0, Phase 1, Phase 2 and Phase 3 closure evidence and
-  verification commands.
+  model gateway config, feature flags and Phase 1–4 contracts.
+- [`evidence/`](evidence/) — Phase 0–4 closure evidence and verification
+  commands.
 
 **Commercialization blueprint demo:**
 [`../../../Alan V1 commercialization blueprint/`](../../../Alan%20V1%20commercialization%20blueprint/README.md)
