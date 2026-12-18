@@ -40,9 +40,12 @@
 - **Phase 5 — Production completion: IN PROGRESS.** P5.1 delivered the
   owner-approved FastAPI stack/config skeleton (`app/`), fail-closed settings,
   `/health`, `/ready`, `/api/enterprise/v1/meta`, structured error/refusal
-  envelopes and request/security/CORS/rate-limit middleware; ADR 0016; evidence
-  [`evidence/phase-5.md`](evidence/phase-5.md) (`235 passed` normal and
-  offline). Next package: P5.2 additive Postgres migrations/RLS.
+  envelopes and request/security/CORS/rate-limit middleware; ADR 0016. P5.2
+  delivered the additive first-slice Postgres schema (22 tables), RLS policies,
+  append-only audit trigger, idempotent migration runner/CLI and ephemeral
+  local Postgres 16 test harness; ADR 0017. Evidence:
+  [`evidence/phase-5.md`](evidence/phase-5.md) (`240 passed` normal and
+  offline). Next package: P5.3 auth/session/SSO/SCIM middleware.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
@@ -80,10 +83,10 @@ plan.**
 - [`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter
   agentic investigation planner (tool loop, scope validation, guardrails,
   preview API).
-- [`adr/`](adr/) — ADR 0001–0016 for package layout, API namespace, additive
+- [`adr/`](adr/) — ADR 0001–0017 for package layout, API namespace, additive
   schema, refusal envelope, evidence item, Gate token/outbox, Policy MCP,
-  model gateway config, feature flags, Phase 1–4 contracts and P5.1 production
-  stack/config skeleton.
+  model gateway config, feature flags, Phase 1–4 contracts, P5.1 production
+  stack/config skeleton and P5.2 additive schema/RLS.
 - [`evidence/`](evidence/) — Phase 0–5 closure/execution evidence and
   verification commands.
 
