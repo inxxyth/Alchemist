@@ -3,8 +3,9 @@
 - **Last updated:** 2026-12-18 (Round 0 bench verification by setup agent)
 - **Bench:** simulated ERP `:8100`, review API `:8000`, Vite `:5173`, launcher
   `:5199`, PostgreSQL `:55432` (container `alan-bench-pg`)
-- **Current milestone:** bench ready/verified; Core-100% battle tests pending.
-  Full-100% pending Classroom/Microsoft/WhatsApp fixtures and credentials.
+- **Current milestone:** bench ready/verified; Google Classroom fixture now live
+  (1 teacher, 2 students, 2 coursework, 1 announcement). Core-100% battle tests
+  still pending; Microsoft/WhatsApp credentials pending.
 - **Command run:** `bash bench/verify_bench.sh`
 - **Result:** exit 0, `BENCH_READY=true`; 19 bench checks PASS; Google token
   refresh/Gmail/Classroom API PASS; Classroom active_courses=0 (WARN); Microsoft
@@ -14,10 +15,10 @@
 
 | Status | Count |
 |---|---:|
-| PASS | 12 |
+| PASS | 13 |
 | FAIL | 1 |
-| BLOCKED | 6 |
-| PENDING | 29 |
+| BLOCKED | 3 |
+| PENDING | 31 |
 
 ## Check log
 
@@ -57,9 +58,9 @@
 | BT-GMAIL-01 | PASS | `verify_bench`: token refresh PASS, Gmail profile PASS, account masked; scopes 11 |
 | BT-GMAIL-02 | PENDING | live adapter smoke with `bench/with_google_token.sh` (allowlisted test recipient only) |
 | BT-GMAIL-03 | PENDING | inbound reply/injection/curfew/Gate staging |
-| BT-GCLASS-01 | BLOCKED | Classroom API 200, `active_courses=0`; user must create test class + teacher/students in connected Google account or provide class fixture |
-| BT-GCLASS-02 | BLOCKED | awaiting Classroom test class/roster fixture |
-| BT-GCLASS-03 | BLOCKED | awaiting Classroom content fixture |
+| BT-GCLASS-01 | PASS | `bench/verify_bench.sh` Classroom API 200; active_courses=1 (Synthetic Battle Test Class — 7A; 1 teacher, 2 students, 2 coursework, 1 announcement) |
+| BT-GCLASS-02 | PENDING | Classroom fixture exists (1 teacher, 2 students, 2 coursework, 1 announcement); run read/sync/ACL test |
+| BT-GCLASS-03 | PENDING | Classroom content fixture exists; run injection/privacy test |
 | BT-UI-01 | PENDING | |
 | BT-UI-02 | PENDING | |
 | BT-UI-03 | PENDING | |
