@@ -1070,6 +1070,125 @@ class MemoryService:
             if r.group_id == actor.group_id and r.school_id == actor.school_id
         )
 
+    def export_state(self, actor: ActorContext) -> dict[str, Any]:
+        """Return tenant-scoped JSON-ready entries and receipts for persistence."""
+        entries = [
+            entry.to_dict()
+            for entry in sorted(self._entries.values(), key=lambda item: item.entry_id)
+            if entry.group_id == actor.group_id and entry.school_id == actor.school_id
+        ]
+        receipts = [
+            receipt.to_dict() for receipt in self.receipts(actor)
+        ]
+        return {"entries": entries, "receipts": receipts, "counter": self._counter}
+
+    def import_state(
+        self,
+        actor: ActorContext,
+        state: Mapping[str, Any],
+        *,
+        replace: bool = True,
+    ) -> int:
+        """Restore tenant-scoped entries/receipts from persisted JSON state."""
+        raw_entries = state.get("entries", [])
+        raw_receipts = state.get("receipts", [])
+        if not isinstance(raw_entries, list) or not isinstance(raw_receipts, list):
+            raise MemoryPolicyError("persisted memory state is malformed")
+        restored: dict[str, MemoryEntry] = {}
+        for raw in raw_entries:
+            if not isinstance(raw, Mapping):
+                raise MemoryPolicyError("persisted memory entry is malformed")
+            if raw.get("group_id") != actor.group_id or raw.get("school_id") != actor.school_id:
+                raise TenantViolation("persisted memory entry belongs to another tenant")
+            try:
+                entry = MemoryEntry(
+                    entry_id=str(raw["entry_id"]),
+                    group_id=str(raw["group_id"]),
+                    school_id=str(raw["school_id"]),
+                    store=str(raw["store"]),
+                    kind=str(raw["kind"]),
+                    subject=str(raw["subject"]),
+                    content=str(raw["content"]),
+                    structured=dict(raw.get("structured", {})),
+                    acl_domains=tuple(str(item) for item in raw.get("acl_domains", [])),
+                    acl_roles=tuple(str(item) for item in raw.get("acl_roles", [])),
+                    sensitivity=str(raw["sensitivity"]),
+                    provenance=dict(raw.get("provenance", {})),
+                    confidence=float(raw["confidence"]),
+                    source_priority=int(raw["source_priority"]),
+                    effective_from=str(raw["effective_from"]),
+                    effective_to=raw.get("effective_to"),
+                    expires_at=raw.get("expires_at"),
+                    subject_ref=raw.get("subject_ref"),
+                    owner_actor_id=raw.get("owner_actor_id"),
+                    status=str(raw["status"]),
+                    quarantined=bool(raw["quarantined"]),
+                    quarantine_reason=str(raw.get("quarantine_reason", "")),
+                    conflict_with=tuple(str(item) for item in raw.get("conflict_with", [])),
+                    checksum=str(raw["checksum"]),
+                    version=int(raw["version"]),
+                    created_at=str(raw["created_at"]),
+                    is_evidence=False,
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise MemoryPolicyError("persisted memory entry is invalid") from exc
+            if entry.store not in MEMORY_STORES:
+                raise MemoryPolicyError("persisted memory entry has unknown store")
+            restored[entry.entry_id] = entry
+        restored_receipts: list[DeletionReceipt] = []
+        for raw in raw_receipts:
+            if not isinstance(raw, Mapping):
+                raise MemoryPolicyError("persisted memory receipt is malformed")
+            if raw.get("group_id") != actor.group_id or raw.get("school_id") != actor.school_id:
+                raise TenantViolation("persisted memory receipt belongs to another tenant")
+            try:
+                restored_receipts.append(
+                    DeletionReceipt(
+                        receipt_id=str(raw["receipt_id"]),
+                        group_id=str(raw["group_id"]),
+                        school_id=str(raw["school_id"]),
+                        subject_ref=str(raw["subject_ref"]),
+                        reason=str(raw["reason"]),
+                        requested_by=str(raw["requested_by"]),
+                        stores_covered=tuple(str(item) for item in raw["stores_covered"]),
+                        deleted_counts={str(k): int(v) for k, v in dict(raw["deleted_counts"]).items()},
+                        graph_nodes_removed=int(raw["graph_nodes_removed"]),
+                        graph_edges_removed=int(raw["graph_edges_removed"]),
+                        sessions_removed=int(raw["sessions_removed"]),
+                        audit_id=str(raw["audit_id"]),
+                        created_at=str(raw["created_at"]),
+                    )
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise MemoryPolicyError("persisted memory receipt is invalid") from exc
+        if replace:
+            for entry_id, entry in list(self._entries.items()):
+                if entry.group_id == actor.group_id and entry.school_id == actor.school_id:
+                    del self._entries[entry_id]
+            self._receipts = [
+                receipt
+                for receipt in self._receipts
+                if receipt.group_id != actor.group_id or receipt.school_id != actor.school_id
+            ]
+            self._entries.update(restored)
+            self._receipts.extend(restored_receipts)
+            counter = state.get("counter")
+            if isinstance(counter, int) and counter > self._counter:
+                self._counter = counter
+        else:
+            self._entries.update(restored)
+            self._receipts.extend(restored_receipts)
+        self._audit.append(
+            group_id=actor.group_id,
+            school_id=actor.school_id,
+            actor_id=actor.actor_id,
+            event_type="memory.state.loaded",
+            subject_id="memory",
+            payload={"entries": len(restored), "receipts": len(restored_receipts)},
+            occurred_at=self._now(),
+        )
+        return len(restored)
+
     def snapshot(
         self,
         actor: ActorContext,

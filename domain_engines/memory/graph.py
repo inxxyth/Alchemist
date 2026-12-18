@@ -548,6 +548,98 @@ class SchoolKnowledgeGraph:
             nodes=tuple(allowed_nodes), edges=tuple(edges), filtered_count=filtered
         )
 
+    def export_state(self, actor: ActorContext) -> dict[str, Any]:
+        nodes = [
+            node.to_dict()
+            for node in sorted(self._nodes.values(), key=lambda item: item.node_id)
+            if node.group_id == actor.group_id and node.school_id == actor.school_id
+        ]
+        edges = [
+            edge.to_dict()
+            for edge in sorted(self._edges.values(), key=lambda item: item.edge_id)
+            if edge.group_id == actor.group_id and edge.school_id == actor.school_id
+        ]
+        return {"nodes": nodes, "edges": edges}
+
+    def import_state(
+        self,
+        actor: ActorContext,
+        state: Mapping[str, Any],
+        *,
+        replace: bool = True,
+    ) -> int:
+        raw_nodes = state.get("nodes", [])
+        raw_edges = state.get("edges", [])
+        if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+            raise GraphError("persisted graph state is malformed")
+        nodes: dict[tuple[str, str, str], GraphNode] = {}
+        for raw in raw_nodes:
+            if not isinstance(raw, Mapping):
+                raise GraphError("persisted graph node is malformed")
+            if raw.get("group_id") != actor.group_id or raw.get("school_id") != actor.school_id:
+                raise TenantViolation("persisted graph node belongs to another tenant")
+            try:
+                node = GraphNode(
+                    group_id=str(raw["group_id"]),
+                    school_id=str(raw["school_id"]),
+                    node_id=str(raw["node_id"]),
+                    node_type=str(raw["node_type"]),
+                    domain=str(raw["domain"]),
+                    properties=dict(raw.get("properties", {})),
+                    source_ref=str(raw["source_ref"]),
+                    valid_from=raw.get("valid_from"),
+                    valid_to=raw.get("valid_to"),
+                    created_at=str(raw.get("created_at", "")),
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GraphError("persisted graph node is invalid") from exc
+            if node.node_type not in _NODE_TYPES or node.domain not in _DOMAINS:
+                raise GraphError("persisted graph node has invalid type or domain")
+            nodes[(node.group_id, node.school_id, node.node_id)] = node
+        edges: dict[tuple[str, str, str], GraphEdge] = {}
+        for raw in raw_edges:
+            if not isinstance(raw, Mapping):
+                raise GraphError("persisted graph edge is malformed")
+            if raw.get("group_id") != actor.group_id or raw.get("school_id") != actor.school_id:
+                raise TenantViolation("persisted graph edge belongs to another tenant")
+            try:
+                edge = GraphEdge(
+                    group_id=str(raw["group_id"]),
+                    school_id=str(raw["school_id"]),
+                    edge_id=str(raw["edge_id"]),
+                    source_id=str(raw["source_id"]),
+                    target_id=str(raw["target_id"]),
+                    edge_type=str(raw["edge_type"]),
+                    source_ref=str(raw["source_ref"]),
+                    valid_from=raw.get("valid_from"),
+                    valid_to=raw.get("valid_to"),
+                    created_at=str(raw.get("created_at", "")),
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GraphError("persisted graph edge is invalid") from exc
+            if edge.edge_type not in _EDGE_TYPES:
+                raise GraphError("persisted graph edge has invalid type")
+            edges[(edge.group_id, edge.school_id, edge.edge_id)] = edge
+        if replace:
+            for key, node in list(self._nodes.items()):
+                if node.group_id == actor.group_id and node.school_id == actor.school_id:
+                    del self._nodes[key]
+            for key, edge in list(self._edges.items()):
+                if edge.group_id == actor.group_id and edge.school_id == actor.school_id:
+                    del self._edges[key]
+        self._nodes.update(nodes)
+        self._edges.update(edges)
+        self._audit.append(
+            group_id=actor.group_id,
+            school_id=actor.school_id,
+            actor_id=actor.actor_id,
+            event_type="memory.graph.state_loaded",
+            subject_id="graph",
+            payload={"nodes": len(nodes), "edges": len(edges)},
+            occurred_at=self._now(),
+        )
+        return len(nodes)
+
     def ingest_policy_snapshot(
         self,
         actor: ActorContext,
