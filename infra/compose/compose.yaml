@@ -1,0 +1,78 @@
+# Alan local/staging/private-cloud/on-prem topology (P5.28).
+# Profiles: dev | staging | private-cloud | on-prem.
+# No real cloud provisioning or secrets are committed. Values come from the
+# operator environment (see env.template); managed DB/KMS/SIEM can replace the
+# local postgres service in private-cloud/on-prem deployments.
+services:
+  postgres:
+    image: postgres:16
+    profiles: ["dev", "staging", "private-cloud", "on-prem"]
+    environment:
+      POSTGRES_DB: ${MSOE_POSTGRES_DB:-alan}
+      POSTGRES_USER: ${MSOE_POSTGRES_USER:-alan}
+      POSTGRES_PASSWORD: ${MSOE_POSTGRES_PASSWORD:?set MSOE_POSTGRES_PASSWORD outside the repo}
+    volumes:
+      - alan-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    profiles: ["dev", "staging", "private-cloud", "on-prem"]
+    environment:
+      MSOE_APP_ENV: ${MSOE_APP_ENV:-development}
+      MSOE_AUTH_MODE: ${MSOE_AUTH_MODE:-local_synthetic}
+      MSOE_DATABASE_URL: ${MSOE_DATABASE_URL:?set MSOE_DATABASE_URL outside the repo}
+      MSOE_SESSION_SECRET: ${MSOE_SESSION_SECRET:?set MSOE_SESSION_SECRET outside the repo}
+      MSOE_LLM_EXTERNAL: ${MSOE_LLM_EXTERNAL:-off}
+      MSOE_FEATURE_FLAGS: ${MSOE_FEATURE_FLAGS:-}
+      MSOE_HOST_EMBED_ORIGINS: ${MSOE_HOST_EMBED_ORIGINS:-}
+      MSOE_CORS_ORIGINS: ${MSOE_CORS_ORIGINS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    profiles: ["dev", "staging", "private-cloud", "on-prem"]
+    command: ["python3", "-m", "app.worker", "--max-iterations", "1", "--offline"]
+    environment:
+      MSOE_APP_ENV: ${MSOE_APP_ENV:-development}
+      MSOE_DATABASE_URL: ${MSOE_DATABASE_URL:?set MSOE_DATABASE_URL outside the repo}
+      MSOE_LLM_EXTERNAL: off
+      MSOE_ALAN_DURABLE_WORKER: "on"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: ../../web
+      dockerfile: Dockerfile
+    profiles: ["dev", "staging", "private-cloud", "on-prem"]
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  alan-pg-data:
