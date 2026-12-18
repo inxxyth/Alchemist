@@ -1,0 +1,429 @@
+/* Live Today surface. Scoped to .alan-today-* so shared app.css stays untouched. */
+
+.alan-today {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  color: var(--alan-app-ink, #13221f);
+  font-family: var(--alan-app-font-sans, "Instrument Sans", "Segoe UI", system-ui, sans-serif);
+  line-height: 1.55;
+  min-inline-size: 0;
+}
+
+.alan-today *,
+.alan-today *::before,
+.alan-today *::after {
+  box-sizing: border-box;
+}
+
+.alan-today[dir="rtl"] {
+  font-family: Tahoma, "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif;
+  line-height: 1.75;
+}
+
+.alan-today :is(a, button):focus-visible {
+  outline: 3px solid var(--alan-app-focus, #1b6fa3);
+  outline-offset: 3px;
+}
+
+.alan-today-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.alan-today-eyebrow {
+  margin: 0;
+  color: var(--alan-app-brand-2, #155e50);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.alan-today[dir="rtl"] .alan-today-eyebrow {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.alan-today-title {
+  margin: 0;
+  color: var(--alan-app-ink, #13221f);
+  font-family: var(--alan-app-font-serif, "Fraunces", Georgia, serif);
+  font-size: clamp(1.55rem, 3vw, 2.1rem);
+  line-height: 1.2;
+}
+
+.alan-today[dir="rtl"] .alan-today-title {
+  font-family: Tahoma, "Segoe UI", "Noto Naskh Arabic", serif;
+}
+
+.alan-today-subtitle {
+  margin: 0;
+  color: var(--alan-app-muted, #5d6b65);
+  max-inline-size: 62ch;
+}
+
+.alan-today-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.alan-today-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-block: 0.3rem;
+  padding-inline: 0.65rem;
+  border: 1px solid var(--alan-app-line, #e3ddd0);
+  border-radius: 999px;
+  background: var(--alan-app-panel, #fffdf8);
+  color: var(--alan-app-ink-2, #34423e);
+  font-size: 0.82rem;
+}
+
+.alan-today-state {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 1.25rem;
+  border: 1px solid var(--alan-app-line, #e3ddd0);
+  border-radius: var(--alan-app-radius, 16px);
+  background: var(--alan-app-panel, #fffdf8);
+  box-shadow: var(--alan-app-shadow, 0 1px 2px rgba(19, 34, 31, 0.04));
+}
+
+.alan-today-state-title {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--alan-app-ink, #13221f);
+}
+
+.alan-today-state-body {
+  margin: 0;
+  color: var(--alan-app-ink-2, #34423e);
+}
+
+.alan-today-spinner {
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  border: 3px solid var(--alan-app-line, #e3ddd0);
+  border-block-start-color: var(--alan-app-brand-2, #155e50);
+  border-radius: 50%;
+  animation: alan-today-spin 0.9s linear infinite;
+}
+
+@keyframes alan-today-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.alan-today-error {
+  border-color: var(--alan-app-danger-line, #eec4bb);
+  background: var(--alan-app-danger-soft, #f9e4df);
+}
+
+.alan-today-error-headline {
+  margin: 0;
+  color: var(--alan-app-danger, #b33a2d);
+  font-weight: 600;
+}
+
+.alan-today-error-detail {
+  margin: 0;
+  color: var(--alan-app-ink-2, #34423e);
+}
+
+.alan-today-error-section h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+.alan-today-error-section ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.alan-today-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.alan-today-button,
+.alan-today-action {
+  appearance: none;
+  border: 1px solid var(--alan-app-line-strong, #cfc7b6);
+  border-radius: var(--alan-app-radius-sm, 10px);
+  background: var(--alan-app-panel, #fffdf8);
+  color: var(--alan-app-ink, #13221f);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding-block: 0.45rem;
+  padding-inline: 0.8rem;
+  cursor: pointer;
+}
+
+.alan-today-button:hover,
+.alan-today-action:hover:not(:disabled) {
+  border-color: var(--alan-app-brand-2, #155e50);
+  background: var(--alan-app-brand-soft, #e8f2ee);
+}
+
+.alan-today-button:disabled,
+.alan-today-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.alan-today-low-signal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--alan-app-gold, #b7862f);
+  border-radius: var(--alan-app-radius-sm, 10px);
+  background: var(--alan-app-gold-soft, #f7efdc);
+}
+
+.alan-today-tag {
+  align-self: flex-start;
+  padding-block: 0.15rem;
+  padding-inline: 0.5rem;
+  border-radius: 999px;
+  background: var(--alan-app-gold, #b7862f);
+  color: #fffdf8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.alan-today-low-signal-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.alan-today-low-signal p {
+  margin: 0;
+  color: var(--alan-app-ink-2, #34423e);
+}
+
+.alan-today-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-today-count {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--alan-app-line, #e3ddd0);
+  border-radius: var(--alan-app-radius-sm, 10px);
+  background: var(--alan-app-panel, #fffdf8);
+}
+
+.alan-today-count-num {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.alan-today-count-label {
+  font-size: 0.8rem;
+  color: var(--alan-app-muted, #5d6b65);
+}
+
+.alan-today-buckets {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.alan-today-bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.alan-today-bucket-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.alan-today-bucket-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.alan-today-bucket-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.6rem;
+  padding-block: 0.1rem;
+  padding-inline: 0.4rem;
+  border-radius: 999px;
+  background: var(--alan-app-brand-soft, #e8f2ee);
+  color: var(--alan-app-brand, #0e3a32);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.alan-today-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-today-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--alan-app-line, #e3ddd0);
+  border-radius: var(--alan-app-radius, 16px);
+  background: var(--alan-app-panel, #fffdf8);
+  box-shadow: var(--alan-app-shadow, 0 1px 2px rgba(19, 34, 31, 0.04));
+}
+
+.alan-today-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.alan-today-pill {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 0.15rem;
+  padding-inline: 0.55rem;
+  border-radius: 999px;
+  background: var(--alan-app-coral-soft, #fbe8e1);
+  color: var(--alan-app-coral, #e05a3a);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.alan-today-priority {
+  font-size: 0.78rem;
+  color: var(--alan-app-muted, #5d6b65);
+}
+
+.alan-today-card-title {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.alan-today-card-summary,
+.alan-today-why {
+  margin: 0;
+  color: var(--alan-app-ink-2, #34423e);
+}
+
+.alan-today-why-label {
+  color: var(--alan-app-brand, #0e3a32);
+}
+
+.alan-today-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 0.82rem;
+}
+
+.alan-today-source {
+  color: var(--alan-app-brand-2, #155e50);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.alan-today-evidence,
+.alan-today-due {
+  color: var(--alan-app-muted, #5d6b65);
+}
+
+.alan-today-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--alan-app-line, #e3ddd0);
+}
+
+.alan-today-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.alan-today-feedback-note,
+.alan-today-feedback-unavailable,
+.alan-today-feedback-status,
+.alan-today-feedback-ok {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--alan-app-muted, #5d6b65);
+}
+
+.alan-today-feedback-ok {
+  color: var(--alan-app-ok, #1c7a54);
+  font-weight: 600;
+}
+
+.alan-today-feedback-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--alan-app-danger-line, #eec4bb);
+  border-radius: var(--alan-app-radius-sm, 10px);
+  background: var(--alan-app-danger-soft, #f9e4df);
+  color: var(--alan-app-danger, #b33a2d);
+  font-size: 0.82rem;
+}
+
+.alan-today-feedback-error p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .alan-today-meta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .alan-today-chip {
+    justify-content: flex-start;
+  }
+
+  .alan-today-card {
+    padding: 0.85rem;
+  }
+
+  .alan-today-feedback-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alan-today-spinner {
+    animation: none;
+  }
+}
