@@ -17,7 +17,9 @@ from app import __version__
 from app.auth import AuthRuntime, build_auth_router, build_host_router
 from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
+from app.observability_router import build_observability_router
 from app.scim import ScimProvisioningService, ScimStore, build_scim_router
+from app.security import install_pii_log_guard, install_security_middleware
 from app.errors import (
     ApiError,
     error_payload,
@@ -78,6 +80,7 @@ def create_app(
     auth_clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     resolved = settings if settings is not None else load_settings()
+    install_pii_log_guard()
     if rate_limiter is None:
         rate_limiter = FixedWindowRateLimiter(
             limit=DEFAULT_RATE_LIMIT,
@@ -187,6 +190,7 @@ def create_app(
     app.include_router(build_auth_router(auth_runtime))
     app.include_router(build_host_router(auth_runtime))
     app.include_router(build_scim_router(auth_runtime, scim_service))
+    app.include_router(build_observability_router(resolved))
 
     app.add_middleware(AuthMiddleware, runtime=auth_runtime)
     app.add_middleware(
@@ -209,6 +213,7 @@ def create_app(
             ],
             expose_headers=["X-Request-ID", "Retry-After"],
         )
+    install_security_middleware(app, resolved)
     return app
 
 
