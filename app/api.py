@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from datetime import datetime
+from typing import Any, Callable
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,7 +14,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from agent_core.refusal import Refusal
 from alan_platform.settings import FEATURE_FLAG_NAMES
 from app import __version__
+from app.auth import AuthRuntime, build_auth_router, build_host_router
+from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
+from app.scim import ScimProvisioningService, ScimStore, build_scim_router
 from app.errors import (
     ApiError,
     error_payload,
@@ -71,6 +75,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     rate_limiter: RateLimitHook | None = None,
+    auth_clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     resolved = settings if settings is not None else load_settings()
     if rate_limiter is None:
@@ -78,6 +83,14 @@ def create_app(
             limit=DEFAULT_RATE_LIMIT,
             window_seconds=DEFAULT_RATE_WINDOW_SECONDS,
         )
+    auth_runtime = AuthRuntime(settings=resolved, clock=auth_clock)
+    scim_store = ScimStore(dsn=resolved.database_url) if resolved.database_url else None
+    scim_service = ScimProvisioningService(
+        sessions=auth_runtime.sessions,
+        audit=auth_runtime.audit,
+        store=scim_store,
+        clock=auth_runtime.clock,
+    )
 
     app = FastAPI(
         title="Alan Enterprise API",
@@ -87,6 +100,8 @@ def create_app(
         openapi_url="/api/enterprise/v1/openapi.json",
     )
     app.state.settings = resolved
+    app.state.auth = auth_runtime
+    app.state.scim = scim_service
 
     @app.exception_handler(ApiError)
     async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
@@ -169,7 +184,11 @@ def create_app(
         }
 
     app.include_router(router)
+    app.include_router(build_auth_router(auth_runtime))
+    app.include_router(build_host_router(auth_runtime))
+    app.include_router(build_scim_router(auth_runtime, scim_service))
 
+    app.add_middleware(AuthMiddleware, runtime=auth_runtime)
     app.add_middleware(
         RequestContextMiddleware,
         settings=resolved,
