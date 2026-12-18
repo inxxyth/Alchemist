@@ -18,6 +18,10 @@ from app.auth import AuthRuntime, build_auth_router, build_host_router
 from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
 from app.observability_router import build_observability_router
+from app.routes_enterprise import build_enterprise_router
+from app.routes_gate import build_gate_router
+from app.routes_knowledge import build_knowledge_router
+from app.routes_workspace import build_workspace_router
 from app.scim import ScimProvisioningService, ScimStore, build_scim_router
 from app.security import install_pii_log_guard, install_security_middleware
 from app.errors import (
@@ -191,6 +195,11 @@ def create_app(
     app.include_router(build_host_router(auth_runtime))
     app.include_router(build_scim_router(auth_runtime, scim_service))
     app.include_router(build_observability_router(resolved))
+    auth_clock = auth_runtime.clock
+    app.include_router(build_gate_router(resolved, clock=auth_clock))
+    app.include_router(build_workspace_router(resolved, clock=auth_clock))
+    app.include_router(build_knowledge_router(resolved, clock=auth_clock))
+    app.include_router(build_enterprise_router(resolved, clock=auth_clock))
 
     app.add_middleware(AuthMiddleware, runtime=auth_runtime)
     app.add_middleware(

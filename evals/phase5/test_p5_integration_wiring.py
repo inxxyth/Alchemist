@@ -22,6 +22,10 @@ def _app() -> Any:
                 "MSOE_AUTH_MODE": "host_launch",
                 "MSOE_SESSION_SECRET": SYN_SECRET,
                 "MSOE_HOST_EMBED_ORIGINS": "https://sis.example.invalid",
+                "MSOE_FEATURE_FLAGS": (
+                    "enterprise.today.v1,enterprise.ask_work.v1,"
+                    "enterprise.investigation_canvas.v1,enterprise.skills.v1"
+                ),
             }
         ),
         auth_clock=clock,
@@ -38,7 +42,7 @@ def _launch(client: TestClient) -> None:
             "actor_id": "syn-actor-wiring-admin",
             "group_id": "syn-group-wiring-001",
             "school_id": "syn-school-wiring-alpha",
-            "role_ids": ["principal"],
+            "role_ids": ["principal", "it_admin"],
             "scopes": ["school:syn-school-wiring-alpha"],
             "mfa_verified": True,
             "locale": "en",
@@ -82,3 +86,54 @@ def test_observability_router_and_security_middleware_are_wired() -> None:
     # Unknown observability path still requires auth; no legacy public bypass.
     unknown = client.get("/api/enterprise/v1/observability/does-not-exist")
     assert unknown.status_code == 404
+
+
+def test_p5_6_routers_are_mounted_behind_auth_and_csrf() -> None:
+    app = _app()
+    client = TestClient(app)
+
+    for path in (
+        "/api/enterprise/v1/today",
+        "/api/enterprise/v1/approvals",
+        "/api/enterprise/v1/threads",
+        "/api/enterprise/v1/proactive/signals",
+        "/api/enterprise/v1/admin/access-matrix",
+        "/api/enterprise/v1/gcc/regions",
+        "/api/enterprise/v1/skills",
+    ):
+        response = client.get(path)
+        assert response.status_code == 401, path
+
+    _launch(client)
+    today = client.get("/api/enterprise/v1/today")
+    assert today.status_code == 200, today.text
+    approvals = client.get("/api/enterprise/v1/approvals")
+    assert approvals.status_code == 200 and approvals.json()["approvals"] == []
+    threads = client.get("/api/enterprise/v1/threads")
+    assert threads.status_code == 200 and threads.json()["threads"] == []
+    signals = client.get("/api/enterprise/v1/proactive/signals")
+    assert signals.status_code == 200 and signals.json()["empty"] is True
+    matrix = client.get("/api/enterprise/v1/admin/access-matrix")
+    assert matrix.status_code == 200 and "access_matrix" in matrix.json()
+    regions = client.get("/api/enterprise/v1/gcc/regions")
+    assert regions.status_code == 200 and regions.json()["regions"]
+    skills = client.get("/api/enterprise/v1/skills")
+    assert skills.status_code == 200 and "skills" in skills.json()
+
+    # Cookie mutation requires CSRF; with the cookie token it reaches the router
+    # and returns the honest policy-unavailable refusal (no invented clause).
+    no_csrf = client.post("/api/enterprise/v1/policy/lookup", json={"query": "attendance"})
+    assert no_csrf.status_code == 403
+    assert no_csrf.json()["code"] == "CSRF_FAILED"
+    csrf = client.cookies.get("alan_csrf")
+    assert csrf
+    lookup = client.post(
+        "/api/enterprise/v1/policy/lookup",
+        json={"query": "attendance"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert lookup.status_code == 422
+    body = lookup.json()
+    assert body["status"] == "refused"
+    assert body["code"] == "POLICY_MCP_UNAVAILABLE"
+    assert "I can't" in body["message"]
