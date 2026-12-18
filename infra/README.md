@@ -43,13 +43,18 @@ fail-closed checks.
 
 ## Seed / reset / workers
 
-- Deterministic synthetic seed: `python3 -m app.seed --database-url "$MSOE_DATABASE_URL"`
-  (P5.30; idempotent, synthetic only, no real PII).
+- Deterministic synthetic seed: `bash infra/scripts/seed.sh` (wraps
+  `python3 -m app.seed --database-url "$MSOE_DATABASE_URL"`; P5.30; idempotent,
+  synthetic only, no real PII).
 - Migrations: `bash infra/scripts/migrate.sh` (additive idempotent SQL only).
 - Worker: `bash infra/scripts/worker.sh` (bounded one cycle by default; set
   `MSOE_ALAN_DURABLE_WORKER=on` for durable queue operation).
-- Demo reset: re-run migrations + seed; never run destructive DDL against a
-  shared database. No DROP/TRUNCATE migration exists.
+- One-shot local demo: `bash infra/scripts/demo.sh` (migrate + seed + one
+  offline worker cycle).
+- Demo reset: `bash infra/scripts/reset.sh` deletes only mutable rows for the
+  synthetic seed tenants (`syn-group-001` / `syn-school-alpha|beta`), keeps the
+  append-only audit log and never touches other tenants; never runs destructive
+  DDL. No DROP/TRUNCATE migration exists.
 
 ## Backup / restore
 

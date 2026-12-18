@@ -93,6 +93,9 @@ def test_runbook_scripts_syntax_and_executable_bits():
         "worker.sh",
         "backup.sh",
         "restore.sh",
+        "seed.sh",
+        "reset.sh",
+        "demo.sh",
     }
     for path in scripts:
         text = path.read_text(encoding="utf-8")
