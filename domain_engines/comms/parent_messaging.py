@@ -384,6 +384,17 @@ class ReceiptLedger:
         ts = self._now(now)
         return self._tenant_find(actor, message_key, ts=ts)
 
+    def system_by_provider_ref(
+        self, group_id: str, school_id: str, provider_ref: str
+    ) -> Optional[DeliveryReceipt]:
+        """Resolve a webhook provider reference within one tenant only."""
+        if not provider_ref.strip():
+            return None
+        for (gid, sid, _key), receipt in self._receipts.items():
+            if gid == group_id and sid == school_id and receipt.provider_ref == provider_ref:
+                return receipt
+        return None
+
     def receipts(self, actor: ActorContext) -> tuple[DeliveryReceipt, ...]:
         return tuple(
             sorted(
