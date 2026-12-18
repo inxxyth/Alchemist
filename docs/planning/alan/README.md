@@ -37,19 +37,26 @@
   pass normal and offline). Real marketplace/curator program, live regulator
   credentials, local GPU/DPA, production TTS/OCR/transcription and native
   Arabic dialect review remain external gates.
-- **Phase 5 — Production completion: IN PROGRESS.** P5.1–P5.19 delivered:
-  FastAPI/config/auth/SCIM/security/observability, first-slice Postgres
-  schema/RLS, repositories, worker queue/scheduler, encrypted backup/SIEM
-  exports, production SPA shell, all P5.6 surface routes mounted behind
-  auth/CSRF, remaining sentinels, live UI surfaces for Today, Ask & Work,
-  Investigation Canvas, Work Queue & Approvals, Library/Skills/Marketplace,
-  Graph & Memory, Connect & Admin/Group/Compliance, and advanced
-  analytics/ingestion/parent-inbox/GCC/local-inference views, plus P5.18 QA
-  guards and Playwright smoke. ADRs 0016–0024; evidence
-  [`evidence/phase-5.md`](evidence/phase-5.md) (`365` Python tests
-  normal/offline; web 25 files / 186 tests, `tsc` 0, both entries built,
-  Playwright 4 passed). Next: P5.20–P5.26 adapters/capabilities, P5.27–P5.30
-  deployment/docs/acceptance.
+- **Phase 5 — Production completion: SYNTHETIC/STAGING SCOPE COMPLETE**
+  (2026-12-18). P5.1–P5.30 delivered: FastAPI/config/auth/SCIM/security/
+  observability, additive Postgres schema/RLS/migrations 0001–0006,
+  repositories, durable worker queue/scheduler, encrypted backup/SIEM exports,
+  production SPA shell with all seven surfaces plus advanced views and
+  EN/AR RTL/accessibility/Playwright QA, remaining sentinels, production-shaped
+  adapter/runtime contracts (certified connectors/Bridge, Policy MCP and GCC
+  routing, memory/graph persistence, skills production, parent channels,
+  voice/document ingestion, local inference/GCC persistence), security/
+  compliance execution pack, deployment manifests/runbooks, API/operator/school/
+  user documentation, and deterministic synthetic seed/reset/demo plus full-
+  stack acceptance. ADRs 0016–0030; ledger `docs/IMPLEMENTATION-LEDGER.md`;
+  traceability `BLUEPRINT-TRACEABILITY.md`; gap report `FINAL-GAP-CLOSURE.md`;
+  evidence [`evidence/phase-5.md`](evidence/phase-5.md) (`405` Python tests
+  normal/offline; web 25 files / 186 tests, `tsc` 0, both entries built, bundle
+  budget ok, Playwright 7 passed, security scan 0 findings). External gates
+  E1–E10 remain owner/external actions; honest residual engineering gaps are
+  listed in the gap report (route persistence wiring, connector health feed,
+  marketplace signer, backup scope for 0006, multipart package, image build
+  smoke, live credentials).
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
@@ -87,7 +94,7 @@ plan.**
 - [`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter
   agentic investigation planner (tool loop, scope validation, guardrails,
   preview API).
-- [`adr/`](adr/) — ADR 0001–0024 for package layout, API namespace, additive
+- [`adr/`](adr/) — ADR 0001–0030 for package layout, API namespace, additive
   schema, refusal envelope, evidence item, Gate token/outbox, Policy MCP,
   model gateway config, feature flags, Phase 1–4 contracts, P5.1 stack/config,
   P5.2 schema/RLS, P5.3 auth, P5.4 repositories, P5.5 workers, P5.19 sentinels,

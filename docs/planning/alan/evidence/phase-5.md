@@ -346,3 +346,36 @@ migration/RLS guardrail was weakened.
 - P5.4 skill round-trip initially failed because JSONB key reordering changed `SkillPackage.materialize_files()`/`skill.yaml` bytes; fixed in repository by persisting an explicit ordered snapshot JSON string and verifying checksum on load/tamper detection (no assertion weakened).
 - P5.9 initial agent hit step limit before tests; resumed agent completed build/typecheck/tests. A minor defense-in-depth note: frontend host-origin allowlist accepts `"*"` if a host contract ever returned it, but backend config validation rejects wildcard origins (`MSOE_HOST_EMBED_ORIGINS`).
 - Remaining Phase 5A package: P5.6 full API surface route wiring/SSE is **not yet done**; only meta/auth/host/scim/observability routes are mounted. P5.10–P5.18 surface UI, P5.20–P5.26 remaining adapters/capabilities, P5.27–P5.30 docs/deployment/acceptance, and external owner gates E1–E10 remain open. Cloud/HSM adapter is an explicit fail-closed stub; `python-multipart` is not installed locally so upload validation is bytes-level helper; backup covers first-slice tables only; P5.19 pipeline is in-memory until route/persistence wiring.
+
+### Wave 6 — P5.20–P5.30 adapters, security, deployment, docs and acceptance (2026-12-18)
+
+| Package | Deliverable | Proof |
+|---|---|---|
+| P5.20 | Certified connector adapters (iSAMS, ManageBac/Faria, Microsoft 365, Google Workspace), tenant-scoped certification/health store with secret-field rejection and drift re-certification, outbound-only Bridge deployment manifest; ADR 0025 | `test_p5_20_connectors.py` → 6 passed |
+| P5.21 | Policy MCP runtime from env names only, persistent immutable snapshot store, refresh `policy.published` review task, GCC regulator router with fake transport and fail-closed unconfigured state; ADR 0026 | `test_p5_21_policy_gcc.py` → 6 passed |
+| P5.22 | Additive migration `0006_ent_memory_graph.sql` (tenant RLS + FTS), Postgres memory/graph store, export/import on `MemoryService` and `SchoolKnowledgeGraph` with cross-tenant rejection; ADR 0026 | `test_p5_22_memory_persistence.py` → 2 passed (restart/RLS/erasure) |
+| P5.23 | Skills production draft-only reflection, eval runner, marketplace signer env helper; slash commands wired into `POST /threads/{id}/messages` when skills flag enabled; ADR 0026 | `test_p5_23_skills_production.py` → 4 passed |
+| P5.24 | Gmail/Outlook/WhatsApp Cloud channel adapters, approved templates, verified webhook idempotent receipt/reply, signed staff callback replay protection, tenant-scoped receipt lookup; ADR 0027 | `test_p5_24_parent_channels.py` → 5 passed |
+| P5.25 | TTS/transcript/OCR ingestion adapters with offline fallback, injection quarantine and dual-control Gate document import; ADR 0027 | `test_p5_25_voice_ingestion_adapters.py` → 4 passed |
+| P5.26 | Inference runtime env status, fail-closed residency gateway, route evaluation store, residency profile export, GCC state persistence with export/import, `infra/local-gpu` contract; ADR 0028 | `test_p5_26_inference_gcc.py` → 5 passed |
+| P5.27 | Security/compliance execution pack (`docs/security/*`: README, DPIA, DPA, subprocessors, threat model, runbooks, secure SDLC, ISO/SOC 2 readiness, pen-test scope) with `not_certified`; scanner false-positive fix and clean repo scan; ADR 0029 | `test_p5_27_security_pack.py` → 4 passed; security scan 0 findings |
+| P5.28 | Root/web Dockerfiles, nginx proxy, Compose profiles (`dev/staging/private-cloud/on-prem`), env template, migrate/worker/backup/restore scripts, `infra/README.md`; ADR 0029 | `test_p5_28_deployment.py` → 4 passed; `podman-compose ... config` exit 0 |
+| P5.29 | ADRs 0025–0030; API reference, operator runbook, school onboarding pack, seven surface user guides, blueprint traceability matrix, final gap-closure report, implementation ledger, planning README update; ADR 0030 | `test_p5_29_docs.py` → 1 passed |
+| P5.30 | Deterministic synthetic Postgres seed (`app/seed.py`), seed/reset/demo scripts, idempotent reset preserving append-only audit and other tenants, API+DB+SCIM+worker acceptance, RLS/ACL checks, backup/restore drill, load simulation, Playwright acceptance paths | `test_p5_30_acceptance.py` → 3 passed |
+
+### Wave 6 full gate (exact commands/results)
+
+- `cd /home/inxxyth/Desktop/Alchemist && python3 -m pytest evals -q` → **405 passed** (1 existing Starlette/httpx deprecation warning).
+- `MSOE_LLM_EXTERNAL=off python3 -m pytest evals -q` → **405 passed**.
+- `cd web && npx tsc --noEmit` → exit 0.
+- `cd web && npm test -- --run` → **25 test files / 186 tests passed**.
+- `cd web && npm run build` → both `dist/enterprise-app.html` and `dist/enterprise-review.html` built.
+- `cd web && node scripts/qa_bundle_budget.mjs` → status `ok`, no failures.
+- `cd web && npx playwright test` (synthetic review stack `http://127.0.0.1:5199/` → production shell on Vite `:5173` → offline FastAPI `:8000`) → **7 passed** (4 smoke + 3 acceptance critical paths).
+- `python3 -m app.security_scan --requirements requirements.txt` → exit 0, `status ok`, 129 files scanned, 0 findings.
+- `podman-compose -f infra/compose/compose.yaml --profile dev config` → exit 0 (secrets supplied in env at validation time; not committed).
+- `git diff --check` → clean.
+- First-pass test defect notes: P5.28 test expected shell-form CMD while Dockerfile uses exec-form JSON (test updated to match exec form); env template safe defaults moved to comments so template lines stay empty; P5.27 test wording avoided false "certified" substring while P5.27 docs remain honest `not_certified`; P5.20–P5.21 test/hygiene caught banned policy token in regulator display names and invalid example scope, fixed in production seed/runtime/test; P5.30 backup count/reset assertions adjusted for shared session DB and correct reset deletion count.
+- Review stack note: dev-only launcher `/tmp/opencode/alan_review_launcher.py` serves the production shell `enterprise-app.html` on `http://127.0.0.1:5199/`; backend requires `MSOE_CORS_ORIGINS=http://127.0.0.1:5173,http://127.0.0.1:5199` and host embed origin `http://127.0.0.1:5199`; launcher posts one signed host-launch message after app bootstrap (not repeated) and shows "Welcome, Principal".
+- Honest limits: compose image build/start not run offline; most P5.6 route state is still in-memory per router; P5.22/P5.26 persistence modules are not all wired into routes; connector health feed not wired; marketplace signer absent in review (honest 503); backup covers 0001/0002/0005 not 0006; `python-multipart` approved but not installed locally; external gates E1–E10 remain owner/external. No real school data, live provider credentials or certification claim.
+- Commits: P5.20 `019b4ea`; P5.21 `36c088c`; P5.22 `58869f3`; P5.23 `1c11f3e`; P5.24 `36ecc88`; P5.25 `820923e`; P5.26 `40a5333`; P5.27 `60d1307`; P5.28 `086fede`; P5.29/P5.30 final commit recorded in git log.

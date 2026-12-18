@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **IN EXECUTION — P5.1–P5.19 complete; P5.20–P5.26 next** |
+| Status | **ENGINEERING COMPLETE (synthetic/staging scope) — P5.1–P5.30 delivered; external gates E1–E10 pending** |
 | Date | 2026-12-17 (plan); execution started 2026-12-18 |
 | Baseline | Branch `phase-1-foundation`, commit `d46dc37` (Phase 0–4 synthetic contracts); P5.1 `0af98e9`; P5.2 `e22a135`; wave 2 `c3e7fb0`…`df4b263`; P5.6 `47af65a`…`349d7c9`; wave 4 `da82b5f`…`22b49e9`; wave 5 `b2b00c2`…`3b3e55b` |
 | Normative source | [`ENTERPRISE-K12-AGENT-BLUEPRINT.md`](ENTERPRISE-K12-AGENT-BLUEPRINT.md) (blueprint wins on conflict) |
@@ -32,9 +32,10 @@ that are still open.
   (relative to repo root: `docs/planning/alan/PHASE-5-COMPLETION-PLAN.md`).
   The blueprint remains normative if this plan conflicts with it; fix the plan
   by ADR before coding rather than silently diverging.
-- **Next package:** P5.20–P5.26 adapters/capabilities, then P5.27–P5.30
-  docs/deployment/acceptance unless the owner says otherwise. Do not skip
-  package order or claim later packages are done.
+- **Status:** P5.1–P5.30 are delivered at synthetic/staging scope (see
+  `evidence/phase-5.md`, `FINAL-GAP-CLOSURE.md`, `BLUEPRINT-TRACEABILITY.md`).
+  External gates E1–E10 remain owner/external actions; do not claim certification
+  or real-school readiness.
 
 ### Read order for a fresh session (bounded, do not dump whole files)
 
@@ -55,12 +56,12 @@ that are still open.
 
 ### Current truth — verify, do not hallucinate
 
-As of wave 5 completion (2026-12-18):
+As of Phase 5 completion (P5.1–P5.30, 2026-12-18):
 
 - **Phase 0–4 synthetic contracts exist** in `alan_platform/`, `agent_core/`,
   `gate/`, `domain_engines/`, `data/`, `connectors/`, `evals/`. There are 208
-  passing Python tests in `evals/phase0`–`evals/phase4`; Phase 5 now adds 157
-  tests in `evals/phase5/` (365 total; auth, repositories, workers, security,
+  passing Python tests in `evals/phase0`–`evals/phase4`; Phase 5 adds 197
+  tests in `evals/phase5/` (405 total; auth, repositories, workers, security,
   observability, wiring, schema/RLS, sentinels and four routed surface lanes;
   P5.2/P5.5 start an ephemeral local Postgres 16 via podman or use
   `MSOE_TEST_DATABASE_URL`). Web has 25 Vitest files / 186 tests, builds both
@@ -71,7 +72,7 @@ As of wave 5 completion (2026-12-18):
   `grep -n "class \|def "` before referencing a symbol). The existing services
   are predominantly **in-memory**; Phase 5 adds persistence/API/UI/workers
   around them and must preserve every invariant.
-- **P5.1–P5.19 production foundation and full surface UI exist; live adapters and deployment remain:**
+- **P5.1–P5.30 production foundation, surfaces, adapters/runtime contracts, security pack, deployment artifacts, docs and synthetic acceptance exist (external gates remain):**
   `app/` has config, auth/session/SCIM/host launch, security middleware/KMS/D4
   helper, observability/SIEM/backup, Postgres repositories, worker
   queue/scheduler, migration runner/CLI, all P5.6 route modules mounted behind
@@ -94,10 +95,16 @@ As of wave 5 completion (2026-12-18):
   bundle budget and a11y/RTL/mobile checks. The legacy preview harness
   (`web/enterprise-review.html` + `web/scripts/enterprise_preview_api.py`)
   remains for old preview tests only and is not the founder review target.
-  Still **no** live connectors/Bridge deployment, live Policy MCP credentials,
-  real email/WhatsApp/Teams transports, live adapters P5.20–P5.26,
-  deployment/security pack/docs/acceptance P5.27–P5.30, or GPU/regulator
-  integrations; `infra/` is still empty.
+  P5.20–P5.26 add certified connector/Bridge, Policy MCP/GCC, memory/graph
+  persistence, skills production, channel/ingestion adapters and inference/GCC
+  runtime contracts (fake transports; live credentials remain E3/E5/E10).
+  P5.27–P5.30 add `docs/security/*`, `infra/` containers/compose/scripts, ADRs
+  0016–0030, API/operator/onboarding/user docs, traceability/gap reports,
+  deterministic `app.seed` synthetic seed/demo/reset and full-stack acceptance
+  tests. Honest limits: most P5.6 routes remain in-memory, connector health feed
+  is not wired, marketplace signer absent in review, backup covers 0001/0002/
+  0005 not 0006, `python-multipart` not installed locally, compose config
+  validates but image build/start was not run offline.
 - **No real school data, no paid pilots, no certification/pen-test/DPA/legal
   sign-off, no commercial results** exist. Those are external gates E1–E10 in
   §7, not coding tasks.
