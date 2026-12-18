@@ -1,0 +1,21 @@
+{
+  "name": "Alan — School workspace",
+  "short_name": "Alan",
+  "description": "Grounded school workspace with named staff approval for every action.",
+  "start_url": "./enterprise-app.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f2ea",
+  "theme_color": "#0e3a32",
+  "lang": "en",
+  "dir": "ltr",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

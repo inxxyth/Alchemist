@@ -3,13 +3,16 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  // Relative asset URLs let the enterprise review build run from a
+  // Relative asset URLs let the enterprise review and app builds run from a
   // subpath or reverse proxy without rebuilding.
   base: "./",
   plugins: [react()],
   build: {
     rollupOptions: {
-      input: "enterprise-review.html",
+      input: {
+        review: "enterprise-review.html",
+        app: "enterprise-app.html",
+      },
     },
   },
   server: {
