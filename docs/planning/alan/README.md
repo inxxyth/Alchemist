@@ -37,14 +37,15 @@
   pass normal and offline). Real marketplace/curator program, live regulator
   credentials, local GPU/DPA, production TTS/OCR/transcription and native
   Arabic dialect review remain external gates.
-- **Phase 5 — Production completion: IN PROGRESS.** P5.1–P5.9 and P5.19
-  delivered: FastAPI skeleton/config/auth/SCIM/security/observability, first-slice
-  Postgres schema/RLS, repositories, durable worker queue/scheduler, encrypted
-  backup/SIEM exports, production SPA shell with EN/AR RTL, remaining five
-  sentinels, and all P5.6 surface route modules mounted behind auth/CSRF.
-  ADRs 0016–0024; evidence [`evidence/phase-5.md`](evidence/phase-5.md)
-  (`365 passed` normal and offline; web 16 files / 70 tests and both entries
-  built). Next: P5.10–P5.18 surface UI, P5.20–P5.26 adapters and P5.27–P5.30.
+- **Phase 5 — Production completion: IN PROGRESS.** P5.1–P5.13 and P5.19
+  delivered: FastAPI/config/auth/SCIM/security/observability, first-slice
+  Postgres schema/RLS, repositories, worker queue/scheduler, encrypted
+  backup/SIEM exports, production SPA shell, all P5.6 surface routes mounted
+  behind auth/CSRF, remaining sentinels, and live UI surfaces for Today,
+  Ask & Work, Investigation Canvas and Work Queue & Approvals. ADRs 0016–0024;
+  evidence [`evidence/phase-5.md`](evidence/phase-5.md) (`365` Python tests
+  normal/offline; web 20 files / 145 tests, `tsc` 0, both entries built). Next:
+  P5.14–P5.18 remaining surfaces/QA, P5.20–P5.26 adapters, P5.27–P5.30.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual

@@ -22,6 +22,11 @@ green normal and offline.
 | P5.19 | Remaining five sentinels + registry/pipeline wiring all 10 to priority/push/Today/cases, ADR 0021 | `2efacae` |
 | Integr. | Wire observability router, security middleware and PII log guard into `app/api.py`; integration wiring test | `df4b263` |
 | P5.6 | Four surface route modules (gate/today/workqueue/notifications/artifacts, workspace/investigation/skills/marketplace, policy/memory/proactive/comms, admin/group/coordination/analytics/ingestion/GCC/local-inference), mounted behind auth/CSRF, ADR 0024 | `47af65a`, `1562c98`, `2ad1c9b`, `df41b2b`, `349d7c9` |
+| P5.10 | Today live surface (`surfaces/today/**`): buckets, why/source/evidence, push budget/quiet-hours, feedback/snooze/accept/dismiss/correct, EN/AR RTL, 22 tests | `da82b5f` |
+| P5.11 | Ask & Work workspace (`surfaces/ask-work/**`): Chat/Research+Work modes, threads, finite SSE `Last-Event-ID`, citations/sources, Worked for Xs, read-only approval cards, work tasks/handoff, upload PII warning, 21 tests | `b9a8959` |
+| P5.12 | Investigation Canvas (`surfaces/investigate/**`): generic artifact renderer, list/create/detail/subscribe/export JSON+HTML, refusals/flag-off, read-only action cards, 7 tests | `4ee1f9e` |
+| P5.13 | Work Queue & Approvals (`surfaces/work-queue/**`): tasks/handoffs/decisions, proof-gated completion, approvals single/dual L5, explicit execute/retry, notifications/quiet-hours, 24 tests | `7ecea51` |
+| UI wiring | Render connected P5.10–P5.13 surfaces in AppShell via optional `renderSurface` prop; preserve fallback tests; main mounts them | `22b49e9` |
 
 ## P5.1 — Stack approval, config module and service skeleton
 
@@ -296,6 +301,23 @@ migration/RLS guardrail was weakened.
 - Web unchanged from P5.9: 16 files / 70 tests, `tsc` 0, both entries built.
 - No leftover `alan-p5-pg*` containers; `git diff --check` clean before commits.
 - Honest limits: most P5.6 route state is in-memory per router for contract tests (not yet wired to Postgres repositories); marketplace signer and workspace dataset must be host-injected; no live Policy MCP/providers/channels; P5.10–P5.18 surface UI, P5.20–P5.26 adapters, P5.27–P5.30 docs/deployment/acceptance and E1–E10 remain.
+
+### Wave 4 surface UI (P5.10–P5.13, 2026-12-18)
+
+- **P5.10 Today** (`22 tests passed`): live `/today` loading/empty/low-signal/ready; five buckets order; why/source/evidence/priority/due; optional push budget/quiet-hours; four feedback actions with CSRF and plain errors; EN/AR/RTL; no bare codes or PII.
+- **P5.11 Ask & Work** (`21 passed`): offline Chat/Research + Work modes, persisted threads, SSE incremental parser + Last-Event-ID reconnect, sources/citations, trace duration, read-only approval cards, work tasks/handoff, upload type/size/PII warning, honest unavailable states, AR/RTL.
+- **P5.12 Investigation Canvas** (`7 passed`): generic artifact renderer reused across attendance/assessment/clinic/finance/admissions; citations/caveats/DQ/evidence grades/KPI/driver/trend-funnel charts; list/create/subscribe/export JSON/HTML with CSRF; flag-off/refusal/loading/empty; read-only approval cards; HTML escaping; AR/RTL. Implemented by lead after two subagent lanes were blocked by worktree write permissions.
+- **P5.13 Work Queue & Approvals** (`24 passed`): task/handoff/decision filters and SLA, Gate+outbox proof-gated completion, approval list/detail with explicit approve/reject/request-changes/execute/retry, CSRF, dual-control L5 state (two distinct approvers, no fake second), failed/dead-letter retry display, notifications/quiet-hours, accessible mobile/RTL.
+- **Shell integration** (`22b49e9`): `AppShell` optional `renderSurface` prop renders connected surfaces while keeping honest not-connected fallback for unwired Graph/Memory, Library/Skills, Connect/Admin; `main.tsx` mounts Today, Ask & Work, Investigation Canvas, Work Queue with shared session actor/locale; shell tests verify both connected and fallback paths.
+- **Review fixes:** P5.11 test assertions corrected for reconnect-safe flush, copy text and attribute ordering plus strict TS parameters; P5.13 test render helper widened; P5.12 test expected plainText output without "Synthetic" after shared plain-language filter and optional chaining fixed.
+
+### Wave 4 full gate (exact commands/results)
+
+- `cd web && npx tsc --noEmit` → exit 0.
+- `cd web && npm test -- --run` → **20 test files / 145 tests passed** (preview 10/26 preserved; P5.9 app shell + 4 new surfaces).
+- `cd web && npm run build` → both `dist/enterprise-app.html` and `dist/enterprise-review.html` built with CSS/assets.
+- Backend unchanged in wave 4; last backend full gate `365 passed` normal and offline (wave 3), no leftover containers.
+- Limits: P5.10–P5.13 are wired to P5.6 in-memory routes; Graph & Memory (P5.15), Library/Skills (P5.14), Connect/Admin (P5.16), advanced views (P5.17), QA/a11y/RTL audit (P5.18), P5.20–P5.26 adapters, P5.27–P5.30 docs/deployment/acceptance and E1–E10 remain. No live browser Playwright run yet.
 
 ### Wave 2 test-defect notes and residual gaps
 
