@@ -37,6 +37,12 @@
   pass normal and offline). Real marketplace/curator program, live regulator
   credentials, local GPU/DPA, production TTS/OCR/transcription and native
   Arabic dialect review remain external gates.
+- **Phase 5 — Production completion: IN PROGRESS.** P5.1 delivered the
+  owner-approved FastAPI stack/config skeleton (`app/`), fail-closed settings,
+  `/health`, `/ready`, `/api/enterprise/v1/meta`, structured error/refusal
+  envelopes and request/security/CORS/rate-limit middleware; ADR 0016; evidence
+  [`evidence/phase-5.md`](evidence/phase-5.md) (`235 passed` normal and
+  offline). Next package: P5.2 additive Postgres migrations/RLS.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
@@ -59,7 +65,7 @@ investigation engines, RBAC matrix, Gate), commercial model and roadmap
 Phase 0–4 work packages, global invariants, contracts, exit gates, verification
 layers and anti-hallucination rules.
 
-**Completion plan (PLAN ONLY, owner review before execution):**
+**Completion plan:**
 [`PHASE-5-COMPLETION-PLAN.md`](PHASE-5-COMPLETION-PLAN.md) — Phase 5+
 production, persistence/API/workers, full seven-surface frontend, remaining
 blueprint functionality/integrations, enterprise/docs/acceptance and external
@@ -74,11 +80,12 @@ plan.**
 - [`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter
   agentic investigation planner (tool loop, scope validation, guardrails,
   preview API).
-- [`adr/`](adr/) — ADR 0001–0015 for package layout, API namespace, additive
+- [`adr/`](adr/) — ADR 0001–0016 for package layout, API namespace, additive
   schema, refusal envelope, evidence item, Gate token/outbox, Policy MCP,
-  model gateway config, feature flags and Phase 1–4 contracts.
-- [`evidence/`](evidence/) — Phase 0–4 closure evidence and verification
-  commands.
+  model gateway config, feature flags, Phase 1–4 contracts and P5.1 production
+  stack/config skeleton.
+- [`evidence/`](evidence/) — Phase 0–5 closure/execution evidence and
+  verification commands.
 
 **Commercialization blueprint demo:**
 [`../../../Alan V1 commercialization blueprint/`](../../../Alan%20V1%20commercialization%20blueprint/README.md)

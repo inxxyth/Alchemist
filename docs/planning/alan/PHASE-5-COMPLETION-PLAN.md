@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | **PLAN ONLY — owner review before execution** |
-| Date | 2026-12-17 |
-| Baseline | Branch `phase-1-foundation`, commit `d46dc37` (Phase 0–4 synthetic contracts, 208 Python tests green, web tests/build green) |
+| Status | **IN EXECUTION — P5.1 complete (2026-12-18); P5.2 next** |
+| Date | 2026-12-17 (plan); execution started 2026-12-18 |
+| Baseline | Branch `phase-1-foundation`, commit `d46dc37` (Phase 0–4 synthetic contracts); P5.1 code commit `0af98e9` |
 | Normative source | [`ENTERPRISE-K12-AGENT-BLUEPRINT.md`](ENTERPRISE-K12-AGENT-BLUEPRINT.md) (blueprint wins on conflict) |
 | Existing build plan | [`ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md`](ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md) (Phase 0–4 synthetic technical track) |
 | Purpose | Close the remaining ~75–85% of the blueprint: production API/DB/workers, full seven-surface frontend, remaining functionality/integrations, enterprise/security/deployment, docs and end-to-end acceptance — while keeping every external/legal/commercial gate explicit |
@@ -24,15 +24,17 @@ that are still open.
   `phase-1-foundation`. Do not work in the OpenCode worktree copy
   (`/home/inxxyth/.local/share/opencode/worktree/...`) unless the owner moves
   the session there first.
-- **Plan baseline:** commit `3445337` (this plan + planning README link).
-  Pre-plan green baseline: `d46dc37` (Phase 4 closure). Working tree should be
+- **Plan baseline:** commit `bb3f03a` (bootstrap plan). Phase 5 execution
+  started 2026-12-18: **P5.1 is DONE** (code commit `0af98e9`, evidence
+  `docs/planning/alan/evidence/phase-5.md`, ADR 0016). Working tree should be
   clean; nothing is pushed to origin.
 - **This file is the scope contract for Phase 5+:** `PHASE-5-COMPLETION-PLAN.md`
   (relative to repo root: `docs/planning/alan/PHASE-5-COMPLETION-PLAN.md`).
   The blueprint remains normative if this plan conflicts with it; fix the plan
   by ADR before coding rather than silently diverging.
-- **Not started yet:** no Phase 5 package has been executed. Treat P5.1 as the
-  first package unless the owner says otherwise.
+- **Next package:** P5.2 (additive migrations/RLS for the first vertical slice
+  on the approved local ephemeral Postgres 16 container) unless the owner says
+  otherwise. Do not skip package order or claim later packages are done.
 
 ### Read order for a fresh session (bounded, do not dump whole files)
 
@@ -53,24 +55,28 @@ that are still open.
 
 ### Current truth — verify, do not hallucinate
 
-As of the plan commit:
+As of P5.1 completion (2026-12-18):
 
 - **Phase 0–4 synthetic contracts exist** in `alan_platform/`, `agent_core/`,
   `gate/`, `domain_engines/`, `data/`, `connectors/`, `evals/`. There are 208
-  passing Python tests in `evals/phase0`–`evals/phase4`; web has 10 Vitest files
-  / 26 tests and a passing build.
+  passing Python tests in `evals/phase0`–`evals/phase4`; P5.1 adds 27 tests in
+  `evals/phase5/` (235 total). Web has 10 Vitest files / 26 tests and a passing
+  build.
 - **Do not rebuild the domain logic.** Reuse existing service classes,
   functions and models (read the actual files and use `rg -n <symbol>` /
   `grep -n "class \|def "` before referencing a symbol). The existing services
   are predominantly **in-memory**; Phase 5 adds persistence/API/UI/workers
   around them and must preserve every invariant.
-- **Production platform does NOT exist yet:** no FastAPI app, no runtime
-  Postgres/RLS application, no durable workers/queue, no real connectors/
-  Bridge deployment, no live Policy MCP credentials, no real email/WhatsApp/
-  Teams transports, no deployed GPU/regulator integrations. There is only one
-  additive SQL migration file (`data/migrations/0001_ent_identity_tenancy.sql`);
-  `requirements.txt` currently has only `pytest` and `python-dotenv`; `infra/`
-  is empty.
+- **P5.1 production skeleton exists; the production platform is still far from
+  complete:** `app/` has fail-closed config, `/health`, `/ready`,
+  `/api/enterprise/v1/meta`, error/refusal envelopes and request/security/
+  rate-limit middleware, with approved deps in `requirements.txt` (ADR 0016).
+  There is still **no** runtime Postgres/RLS application (only additive
+  migration `data/migrations/0001_ent_identity_tenancy.sql`), no repositories/
+  audit/outbox persistence, durable workers/queue, auth/session enforcement,
+  full surface routes/SSE, real connectors/Bridge deployment, live Policy MCP
+  credentials, real email/WhatsApp/Teams transports, or deployed GPU/regulator
+  integrations. `infra/` is still empty.
 - **Frontend is a review preview, not the seven-surface product:**
   `web/enterprise-review.html` + `web/scripts/enterprise_preview_api.py`
   (stdlib in-memory server) expose preview views for Investigate, Today,
@@ -85,20 +91,20 @@ As of the plan commit:
   below at the start of a session. If a baseline test fails before you changed
   anything, stop and report it; do not "fix" unrelated tests.
 
-### Baseline verification commands (expected green before P5.1 edits)
+### Baseline verification commands (expected green before P5.2+ edits)
 
 ```bash
 cd /home/inxxyth/Desktop/Alchemist
-python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 evals/phase4 -q
-MSOE_LLM_EXTERNAL=off python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 evals/phase4 -q
+python3 -m pytest evals -q
+MSOE_LLM_EXTERNAL=off python3 -m pytest evals -q
 cd web && npx tsc --noEmit && npm test -- --run && npm run build
 ```
 
-Expected baseline: `208 passed` in both Python runs; web typecheck exit 0,
-`10` test files / `26` tests passed, build green. `.claude/validate.cmd` is a
-legacy file referencing purged legacy modules (`main.py`, etc.) and is
-read-only/not the current product gate — do not edit it; use the current
-commands above and Phase 5 evidence commands.
+Expected baseline: `235 passed` in both Python runs (208 Phase 0–4 + 27 P5.1);
+web typecheck exit 0, `10` test files / `26` tests passed, build green.
+`.claude/validate.cmd` is a legacy file referencing purged legacy modules
+(`main.py`, etc.) and is read-only/not the current product gate — do not edit
+it; use the current commands above and Phase 5 evidence commands.
 
 ### Hard constraints for every fresh session
 
@@ -135,10 +141,12 @@ commands above and Phase 5 evidence commands.
 1. **Orient:** verify repo path/branch/status/log, read the read-order docs,
    run baseline commands, read `.claude/state/todo.md` and latest
    `evidence/phase-5.md` if present.
-2. **Confirm next action:** if starting from the plan baseline, wait for/ask
-   owner confirmation of P5.1's dependency/config list in one concise message
-   (do not invent approval). Then amend `.claude/state/todo.md` with the
-   package goal, in-scope files, proving tests and rollback ref.
+2. **Confirm next action:** P5.1's dependency/config list is approved in ADR 0016,
+   and P5.2's ephemeral local Postgres 16 container (cached image, synthetic
+   data only) was approved 2026-12-18. If a new package needs any other
+   dependency/config/schema/wire change, ask in one concise message first. Then
+   amend `.claude/state/todo.md` with the package goal, in-scope files, proving
+   tests and rollback ref.
 3. **Execute one package at a time** in the order in §8 (start P5.1 → P5.2 →
    P5.3–P5.6 → P5.7–P5.8, then frontend/capability packages in parallel lanes
    once API contracts are stable; P5.27–P5.30 last). Do not start a later
@@ -167,9 +175,11 @@ commands above and Phase 5 evidence commands.
   keys live in ignored local `.env` files and must never be printed or
   committed. `MSOE_LLM_EXTERNAL=off` must remain zero-call deterministic for
   every critical path.
-- P5.1's proposed dependency/config names are **proposals needing explicit owner
-  confirmation**, not already approved facts. If the owner approved only part,
-  implement only that part and ask about the rest.
+- P5.1's dependency/config/env-name list is **approved** (ADR 0016, 2026-12-18);
+  P5.2's local ephemeral Postgres 16 container is approved for P5.2 integration
+  tests. Any new dependency/config/schema/wire change in a later
+  package still requires explicit owner confirmation before coding. If the owner
+  approved only part, implement only that part and ask about the rest.
 - Do not assume a new file/module/class exists because this plan names a
   concept; inspect the actual tree first. New packages/files are allowed only
   per the current package's todo plan and architectural boundary rules.
