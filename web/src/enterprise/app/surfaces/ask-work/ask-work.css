@@ -1,0 +1,439 @@
+/* Scoped Ask & Work workspace surface styles. Imported by the lead at integration. */
+.alan-askwork {
+  --alan-askwork-panel: var(--alan-app-panel, #fffdf8);
+  --alan-askwork-panel-2: var(--alan-app-panel-2, #faf8f2);
+  --alan-askwork-line: var(--alan-app-line, #e3ddd0);
+  --alan-askwork-ink: var(--alan-app-ink, #13221f);
+  --alan-askwork-muted: var(--alan-app-muted, #5d6b65);
+  --alan-askwork-brand: var(--alan-app-brand, #0e3a32);
+  --alan-askwork-brand-soft: var(--alan-app-brand-soft, #e8f2ee);
+  --alan-askwork-danger: var(--alan-app-danger, #b33a2d);
+  --alan-askwork-danger-soft: var(--alan-app-danger-soft, #f9e4df);
+  --alan-askwork-focus: var(--alan-app-focus, #1b6fa3);
+  --alan-askwork-radius: var(--alan-app-radius-sm, 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--alan-askwork-ink);
+}
+
+.alan-askwork *,
+.alan-askwork *::before,
+.alan-askwork *::after {
+  box-sizing: border-box;
+}
+
+.alan-askwork :is(button, input, textarea, a):focus-visible {
+  outline: 3px solid var(--alan-askwork-focus);
+  outline-offset: 2px;
+}
+
+.alan-askwork-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--alan-askwork-panel);
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+}
+
+.alan-askwork-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--alan-askwork-muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.alan-askwork-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.4rem;
+  line-height: 1.25;
+}
+
+.alan-askwork-intro,
+.alan-askwork-meta,
+.alan-askwork-hint,
+.alan-askwork-mode-hint {
+  margin: 0;
+  color: var(--alan-askwork-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.alan-askwork-head-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.alan-askwork-badge {
+  padding: 0.2rem 0.55rem;
+  background: var(--alan-askwork-brand-soft);
+  color: var(--alan-askwork-brand);
+  border-radius: 999px;
+  font-size: 0.78rem;
+}
+
+.alan-askwork-mode {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  background: var(--alan-askwork-panel-2);
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: 999px;
+}
+
+.alan-askwork-mode-button {
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--alan-askwork-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.alan-askwork-mode-button[aria-pressed="true"] {
+  background: var(--alan-askwork-brand);
+  color: #fffdf8;
+}
+
+.alan-askwork-grid {
+  display: grid;
+  grid-template-columns: minmax(13rem, 0.85fr) minmax(0, 2.2fr) minmax(13rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.alan-askwork-sidebar,
+.alan-askwork-center,
+.alan-askwork-panel,
+.alan-askwork-panel-section,
+.alan-askwork-new-thread,
+.alan-askwork-composer,
+.alan-askwork-uploads {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.alan-askwork-sidebar,
+.alan-askwork-center,
+.alan-askwork-panel {
+  padding: 0.9rem;
+  background: var(--alan-askwork-panel);
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+}
+
+.alan-askwork-section-title,
+.alan-askwork-panel-title {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.alan-askwork-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.alan-askwork-project-title {
+  margin: 0 0 0.3rem;
+  font-size: 0.85rem;
+  color: var(--alan-askwork-muted);
+}
+
+.alan-askwork-count {
+  font-weight: 400;
+}
+
+.alan-askwork-thread-list,
+.alan-askwork-messages,
+.alan-askwork-output-list,
+.alan-askwork-source-list,
+.alan-askwork-task-list,
+.alan-askwork-upload-list,
+.alan-askwork-citation-list,
+.alan-askwork-trace-steps,
+.alan-askwork-followup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.alan-askwork-thread-button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--alan-askwork-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.alan-askwork-thread-button[aria-current="true"] {
+  border-color: var(--alan-askwork-brand);
+  background: var(--alan-askwork-brand-soft);
+}
+
+.alan-askwork-thread-meta,
+.alan-askwork-kind {
+  color: var(--alan-askwork-muted);
+  font-size: 0.76rem;
+}
+
+.alan-askwork-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.alan-askwork input[type="text"],
+.alan-askwork textarea {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.alan-askwork textarea {
+  resize: vertical;
+}
+
+.alan-askwork-primary,
+.alan-askwork-secondary,
+.alan-askwork-suggestion {
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--alan-askwork-radius);
+  font: inherit;
+  cursor: pointer;
+}
+
+.alan-askwork-primary {
+  border: 1px solid var(--alan-askwork-brand);
+  background: var(--alan-askwork-brand);
+  color: #fffdf8;
+}
+
+.alan-askwork-secondary,
+.alan-askwork-suggestion {
+  border: 1px solid var(--alan-askwork-line);
+  background: var(--alan-askwork-panel-2);
+  color: inherit;
+  text-align: start;
+}
+
+.alan-askwork-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.alan-askwork-thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.alan-askwork-thread-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.alan-askwork-thread-sub {
+  margin: 0;
+  color: var(--alan-askwork-muted);
+  font-size: 0.82rem;
+}
+
+.alan-askwork-live {
+  font-size: 0.76rem;
+  color: var(--alan-askwork-muted);
+}
+
+.alan-askwork-messages {
+  gap: 0.75rem;
+}
+
+.alan-askwork-message {
+  padding: 0.75rem;
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+  background: var(--alan-askwork-panel-2);
+}
+
+.alan-askwork-message-user {
+  background: var(--alan-askwork-brand-soft);
+}
+
+.alan-askwork-author {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.alan-askwork-message-text {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.alan-askwork-subhead {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.82rem;
+}
+
+.alan-askwork-trace summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--alan-askwork-muted);
+}
+
+.alan-askwork-approval {
+  margin-top: 0.5rem;
+  padding: 0.6rem;
+  border: 1px dashed var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+  background: #fff;
+}
+
+.alan-askwork-approval-title {
+  margin: 0 0 0.2rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.alan-askwork-approval-body {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--alan-askwork-muted);
+}
+
+.alan-askwork-refusal,
+.alan-askwork-alert {
+  padding: 0.7rem;
+  border: 1px solid var(--alan-askwork-danger);
+  border-radius: var(--alan-askwork-radius);
+  background: var(--alan-askwork-danger-soft);
+}
+
+.alan-askwork-refusal-title {
+  margin: 0 0 0.3rem;
+  font-size: 0.95rem;
+}
+
+.alan-askwork-refusal-body {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.alan-askwork-refusal-list h4 {
+  margin: 0.5rem 0 0.2rem;
+  font-size: 0.82rem;
+}
+
+.alan-askwork-refusal-list ul {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+
+.alan-askwork-notice {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+  background: var(--alan-askwork-brand-soft);
+  font-size: 0.84rem;
+}
+
+.alan-askwork-warning {
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+  background: var(--alan-askwork-panel-2);
+  font-size: 0.82rem;
+}
+
+.alan-askwork-error {
+  margin: 0;
+  color: var(--alan-askwork-danger);
+  font-size: 0.84rem;
+}
+
+.alan-askwork-empty,
+.alan-askwork-state,
+.alan-askwork-messages-empty {
+  margin: 0;
+  color: var(--alan-askwork-muted);
+  font-size: 0.86rem;
+}
+
+.alan-askwork-upload-list li,
+.alan-askwork-output-list li,
+.alan-askwork-source-list li,
+.alan-askwork-task {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.5rem;
+  border: 1px solid var(--alan-askwork-line);
+  border-radius: var(--alan-askwork-radius);
+  background: var(--alan-askwork-panel-2);
+}
+
+.alan-askwork-upload-list li[data-upload-ok="false"] {
+  border-color: var(--alan-askwork-danger);
+}
+
+.alan-askwork-task-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.alan-askwork-task-status {
+  color: var(--alan-askwork-brand);
+  font-size: 0.78rem;
+}
+
+.alan-askwork-handoff-form,
+.alan-askwork-task-create,
+.alan-askwork-new-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.alan-askwork-handoff summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 960px) {
+  .alan-askwork-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.alan-askwork[dir="rtl"] .alan-askwork-thread-button,
+.alan-askwork[dir="rtl"] .alan-askwork-suggestion {
+  text-align: start;
+}
