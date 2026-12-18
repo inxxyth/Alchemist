@@ -299,6 +299,43 @@ def test_thread_create_message_reload_and_plain_offline_refusal() -> None:
     assert "[PHONE_REDACTED]" in serialized
 
 
+def test_offline_roster_count_answers_from_connected_records_only() -> None:
+    app, _ = _app(_settings(), actors={"alpha": _alpha(), "beta": _beta()})
+    dataset = generate(as_of=AS_OF)
+    app.state.workspace_dataset = dataset
+    client = _client(app, "alpha")
+    thread_id = _create_chat_thread(client)["thread_id"]
+
+    response = client.post(
+        f"/api/enterprise/v1/threads/{thread_id}/messages",
+        json={"content": "What is the current school roster count?"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    alpha_count = sum(
+        1
+        for student in dataset.students
+        if student.school_id == "syn-school-alpha" and student.active
+    )
+    beta_count = sum(
+        1
+        for student in dataset.students
+        if student.school_id == "syn-school-beta" and student.active
+    )
+    assert body["status"] == "ok"
+    assert body.get("refusal") is None
+    assistant_text = body["thread"]["messages"][-1]["content"]
+    assert str(alpha_count) in assistant_text
+    # Tenant scoping: another school's roster size never leaks into the answer.
+    assert beta_count != alpha_count
+    assert f"{beta_count} active students" not in assistant_text
+    assert "connected roster" in assistant_text.lower()
+    assert "no external ai" in assistant_text.lower()
+    _assert_plain(assistant_text, "PLANNER_UNAVAILABLE")
+    assert body["thread"]["messages"][-1]["role"] == "assistant"
+
+
 def test_work_thread_message_can_stage_internal_task_only() -> None:
     app, _ = _app(_settings(), actors={"alpha": _alpha()})
     client = _client(app, "alpha")

@@ -72,11 +72,25 @@ def _policy_fixtures() -> tuple[PolicyFixture, ...]:
     return tuple(fixtures)
 
 
-def workspace_dataset_from_erp(erp: dict[str, Any]) -> SyntheticDataset:
-    """Convert a simulated ERP snapshot into the canonical workspace dataset."""
+def workspace_dataset_from_erp(
+    erp: dict[str, Any],
+    *,
+    synced_at: datetime | None = None,
+) -> SyntheticDataset:
+    """Convert a simulated ERP snapshot into the canonical workspace dataset.
+
+    ``synced_at`` is when the bench last pulled the snapshot from the simulated
+    ERP.  It defaults to the dataset's own ``as_of`` so generation stays
+    deterministic; the live review backend passes the injection time so its
+    freshness gate reflects the actual sync rather than the seed date.
+    """
     as_of = datetime.fromisoformat(erp["as_of"])
     if as_of.tzinfo is None:
         as_of = as_of.replace(tzinfo=timezone.utc)
+    if synced_at is None:
+        synced_at = as_of
+    elif synced_at.tzinfo is None:
+        synced_at = synced_at.replace(tzinfo=timezone.utc)
     group_id = erp["group_id"]
     schools = tuple(
         School(
@@ -265,8 +279,8 @@ def workspace_dataset_from_erp(erp: dict[str, Any]) -> SyntheticDataset:
                     school_id=school.school_id,
                     source_system="simulated-sis",
                     dataset="attendance",
-                    last_success_at=as_of - timedelta(hours=1),
-                    as_of=as_of,
+                    last_success_at=synced_at - timedelta(hours=1),
+                    as_of=synced_at,
                     rows=len(school_events),
                     watermark="erp-bench",
                 ),
@@ -275,8 +289,8 @@ def workspace_dataset_from_erp(erp: dict[str, Any]) -> SyntheticDataset:
                     school_id=school.school_id,
                     source_system="simulated-sis",
                     dataset="gradebook",
-                    last_success_at=as_of - timedelta(hours=2),
-                    as_of=as_of,
+                    last_success_at=synced_at - timedelta(hours=2),
+                    as_of=synced_at,
                     rows=len(school_grades),
                     watermark="erp-bench",
                 ),
@@ -285,8 +299,8 @@ def workspace_dataset_from_erp(erp: dict[str, Any]) -> SyntheticDataset:
                     school_id=school.school_id,
                     source_system="simulated-finance",
                     dataset="fees",
-                    last_success_at=as_of - timedelta(hours=3),
-                    as_of=as_of,
+                    last_success_at=synced_at - timedelta(hours=3),
+                    as_of=synced_at,
                     rows=len(school_fees),
                     watermark="erp-bench",
                 ),
@@ -392,6 +406,7 @@ def build_workspace_dataset(
     *,
     profile: str = "standard",
     seed: int = DEFAULT_SEED,
+    synced_at: datetime | None = None,
 ) -> SyntheticDataset:
     erp = generate_erp_dataset(SimulationConfig(profile=profile, seed=seed))
-    return workspace_dataset_from_erp(erp)
+    return workspace_dataset_from_erp(erp, synced_at=synced_at)

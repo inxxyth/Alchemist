@@ -42,6 +42,22 @@ def test_workspace_bridge_maps_erp_roster_and_school_data() -> None:
     assert dataset.policy_fixtures
 
 
+def test_workspace_bridge_sync_freshness_follows_injection_time() -> None:
+    from datetime import timedelta
+
+    from data.csdm.quality import preflight
+
+    dataset = build_workspace_dataset(profile="compact")
+    actor = _actor(dataset)
+    injected_at = dataset.as_of + timedelta(days=3)
+    fresh = build_workspace_dataset(profile="compact", synced_at=injected_at)
+    stale_report = preflight(dataset, actor=actor, now=injected_at)
+    fresh_report = preflight(fresh, actor=actor, now=injected_at)
+
+    assert stale_report.stale_for("attendance") is not None
+    assert fresh_report.stale_for("attendance") is None
+
+
 def test_workspace_bridge_supports_planner_catalog_and_tenant_scope() -> None:
     dataset = build_workspace_dataset(profile="compact")
     actor = _actor(dataset)

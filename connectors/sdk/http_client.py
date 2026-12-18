@@ -195,9 +195,12 @@ class SdkHttpClient:
         next_key: str = "next_cursor",
         params: Optional[Mapping[str, Any]] = None,
         max_pages: int = 50,
+        max_items: Optional[int] = None,
     ) -> tuple[Any, ...]:
         if max_pages < 1:
             raise HttpClientError("max_pages must be >= 1", code="CONFIG_ERROR")
+        if max_items is not None and max_items < 1:
+            raise HttpClientError("max_items must be >= 1", code="CONFIG_ERROR")
         cursor: Optional[str] = None
         seen: set[str] = set()
         items: list[Any] = []
@@ -209,6 +212,8 @@ class SdkHttpClient:
             if not isinstance(data, Mapping) or items_key not in data:
                 raise HttpClientError("paginated response missing items", code="INVALID_RESPONSE")
             items.extend(data.get(items_key) or ())
+            if max_items is not None and len(items) >= max_items:
+                return tuple(items)
             cursor = data.get(next_key)
             if not cursor:
                 return tuple(items)

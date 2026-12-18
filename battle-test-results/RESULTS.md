@@ -1,45 +1,45 @@
 # Veylora/Alan battle-test scoreboard
 
-- **Last updated:** 2026-12-18 (Round 0 bench verification by setup agent)
+- **Last updated:** 2026-12-19 (Round 1: BT-ENV/BT-ERP/BT-DATA battle-tested, 2 product fixes + 1 bench fix)
 - **Bench:** simulated ERP `:8100`, review API `:8000`, Vite `:5173`, launcher
   `:5199`, PostgreSQL `:55432` (container `alan-bench-pg`)
-- **Current milestone:** bench ready/verified; Google Classroom fixture now live
-  (1 teacher, 2 students, 2 coursework, 1 announcement). Core-100% battle tests
-  still pending; Microsoft/WhatsApp credentials pending.
+- **Current milestone:** Round 1 in progress — BT-ENV, BT-ERP, BT-DATA all PASS.
+  BT-CHAT/BT-GATE/BT-SEC/BT-GMAIL/BT-GCLASS-02/03/BT-UI/BT-PERF/BT-REL pending.
+  Microsoft/WhatsApp credentials pending (BLOCKED).
 - **Command run:** `bash bench/verify_bench.sh`
-- **Result:** exit 0, `BENCH_READY=true`; 19 bench checks PASS; Google token
-  refresh/Gmail/Classroom API PASS; Classroom active_courses=0 (WARN); Microsoft
-  and WhatsApp not configured (expected pending provider gate).
+- **Result:** exit 0, `BENCH_READY=true`; 23 bench checks PASS; Google token
+  refresh/Gmail/Classroom API PASS; Classroom active_courses=1; Microsoft and
+  WhatsApp not configured (expected pending provider gate).
 
 ## Score summary
 
 | Status | Count |
 |---|---:|
-| PASS | 13 |
-| FAIL | 1 |
+| PASS | 18 |
+| FAIL | 0 |
 | BLOCKED | 3 |
-| PENDING | 31 |
+| PENDING | 27 |
 
 ## Check log
 
 | ID | Status | Evidence / notes |
 |---|---|---|
-| BT-ENV-01 | PASS | `bash bench/verify_bench.sh` → `BENCH_READY=true`; ERP 732 (516/216), Postgres 41,386 CSDM rows/732 Student rows, workspace bridge, review auth/health/ready/workspace dataset injection, Vite/launcher reachable, Google refresh/Gmail/Classroom reachable |
-| BT-ENV-02 | PASS | `python3 -m pytest evals/simulation -q` → 9 passed (ERP + workspace bridge tests) |
+| BT-ENV-01 | PASS | `bash bench/verify_bench.sh` after fixes → 23 PASS checks, exit 0, `BENCH_READY=true`; ERP 732 (516/216), Postgres 41,386/732, workspace dataset injection grounded answer, Vite/launcher, Google checks PASS |
+| BT-ENV-02 | PASS | `python3 -m pytest evals/simulation -q` → 10 passed (incl. new sync-freshness bridge test) |
 | BT-ENV-03 | PASS | `python3 -m simulated_erp stats --profile standard`; dataset hash `703880d3e2f379d9b9647bafa941cbd8cf2b41cc4ff2cea88f5cb6ccb0e8f6c8` |
 | BT-ENV-04 | PASS | `bash bench/start_bench.sh` idempotent; tracked pids/logs under `~/.cache/alan-bench/`; all four ports up |
 | BT-ENV-05 | PASS | `cd web && npx playwright test` → 7 passed against `http://127.0.0.1:5199/`; production shell authenticated as Principal; no fallback |
-| BT-ERP-01 | PASS | verified in `verify_bench`: `roster_counts={alpha:516,beta:216}`, `/health` 200, `/` 404 API-only |
-| BT-ERP-02 | PASS | verified in `verify_bench`: students pagination `total=732` and `next_cursor`; full pagination/error checks still needed in battle test |
-| BT-ERP-03 | PENDING | full auth/tenant matrix (`verify_bench` checked no-auth 401 only) |
-| BT-ERP-04 | PASS | verified in `verify_bench`: POST students → 405 `READ_ONLY_SIMULATION`; full audit/leak check pending |
-| BT-ERP-05 | PENDING | run full module/field/edge-case audit (dataset generation verified by `evals/simulation` compact tests; standard details need battle pass) |
-| BT-ERP-06 | PENDING | run incremental `/changes` checks per key |
-| BT-ERP-07 | PENDING | connector compatibility/scale check; known `max_pages` risk |
-| BT-DATA-01 | PASS | `python3 -m pytest evals/simulation -q` (bridge compact) and `verify_bench` standard (732 students / 44 sections); markers/roster counts match; emails `@example.invalid` |
-| BT-DATA-02 | PASS | `verify_bench`: `review_workspace_dataset_injected` code `PLANNER_UNAVAILABLE`, not `NO_EVIDENCE`; full catalog/investigation checks pending |
-| BT-DATA-03 | PASS | `verify_bench`: Postgres `students=732`, `total=41386`; full RLS/migration idempotency battle checks pending |
-| BT-DATA-04 | FAIL (open) | expected from screenshot/known offline limitation: offline chat cannot answer roster count yet (`PLANNER_UNAVAILABLE`); fix/document under battle test |
+| BT-ERP-01 | PASS | `bench/battle_erp.py`: meta 200 `roster_counts={alpha:516,beta:216}`; `/health` 200 ok; `GET /` 404 API-only |
+| BT-ERP-02 | PASS | `bench/battle_erp.py`: cursor walk limit=50 → 732 unique IDs; limit=5 count=5 next_cursor present; invalid cursor → 400 `INVALID_CURSOR`; limit=0/10000 → 400 `INVALID_LIMIT` |
+| BT-ERP-03 | PASS | `bench/battle_erp.py`: no key 401 `AUTH_REQUIRED`; bad key 401 `AUTH_INVALID`; alpha sees 516 Alpha only; beta sees 216 Beta only; alpha→beta school_id 403 `TENANT_FORBIDDEN`; cross-school detail 404; `/__sim/requests` alpha 403, group 200 |
+| BT-ERP-04 | PASS | `bench/battle_erp.py`: POST/PUT/PATCH/DELETE → 405 `READ_ONLY_SIMULATION` (4 paths); audit log recorded writes (status 405) and leaked zero API keys |
+| BT-ERP-05 | PASS | `bench/battle_erp.py`: 20/20 modules non-empty; 0 non-`@example.invalid` emails, 0 non-synthetic phones; statuses P/A/L/E; unmarked sessions; 1 hidden draft assessment; expired/withdrawn/missing consents; paid/partial/pending/overdue invoices; 8-visit flu cluster; pending docs + open staff absences |
+| BT-ERP-06 | PASS | `bench/battle_erp.py`: `/changes?since=0` ordered cursors 1..24, `since=latest` empty, full walk=24 rows, alpha/beta changes scoped to own school |
+| BT-ERP-07 | PASS | `bench/battle_erp.py`: SimulatedERPClient 732 students; CertifiedProviderAdapter iSAMS students=100/timetable=100; attendance=100 in 0.02s after bounded-read fix (`max_items` in `paginate`); wrong token fails closed `ConnectorError`. Regression: `evals/phase5/test_p5_20_connectors.py` |
+| BT-DATA-01 | PASS | `bench/battle_data.py`: compact 22 students/4 sections markers {alpha:18,beta:4}; standard 732/44 markers {alpha:516,beta:216}; 0 missing refs; 0 non-`@example.invalid` emails |
+| BT-DATA-02 | PASS | `bench/battle_data.py`: live review backend Ask roster count → grounded 516 answer (`connected roster`); investigation attendance grade 8 → 201 with 27 evidence items (after bench sync-freshness fix) |
+| BT-DATA-03 | PASS | `bench/battle_data.py`: Postgres 732 Student rows / 41,386 `simulated_erp` CSDM rows; reseed skipped idempotently; 5 migrations re-applied idempotently; RLS non-owner role: alpha=28,995 beta=12,391 sum=41,386, no-context=0, cross-group=0 |
+| BT-DATA-04 | PASS | `bench/battle_data.py` + `verify_bench`: signed-in Alpha principal asks roster count → `The connected roster shows 516 active students ... as of 2026-12-16; no external AI was used.` Grounded, tenant-scoped, no invented numbers; attendance/other offline questions still honestly refuse `PLANNER_UNAVAILABLE`. Regression: `test_offline_roster_count_answers_from_connected_records_only` |
 | BT-CHAT-01 | PENDING | |
 | BT-CHAT-02 | PENDING | |
 | BT-CHAT-03 | PENDING | |
@@ -74,6 +74,25 @@
 | BT-WHATSAPP-01 | BLOCKED | WhatsApp Business Cloud credentials not supplied |
 
 ## Round notes
+
+- **Round 1 (battle-test agent, 2026-12-19):** full detail in `round-01.md`.
+  - BT-ENV re-verified: verify 23 PASS checks, simulation 10 passed.
+  - BT-ERP 34/34 checks PASS via new `bench/battle_erp.py`.
+    - Fixed `CertifiedProviderAdapter.read` walking every page into `max_pages`
+      on large datasets (attendance 27,776 rows): `SdkHttpClient.paginate` gained
+      `max_items`; bounded reads now stop at `limit`. Red-first regression test
+      added in `evals/phase5/test_p5_20_connectors.py`.
+  - BT-DATA 9/9 checks PASS via new `bench/battle_data.py`.
+    - Fixed offline roster-count chat: `ask_with_ai` now answers a narrow set of
+      roster-count questions deterministically from connected records (tenant
+      scoped, evidence in planner metadata) instead of `PLANNER_UNAVAILABLE`.
+      Regression test in `evals/phase5/test_p5_6_workspace_routes.py`.
+    - Fixed bench staleness: workspace bridge stamps sync watermarks at injection
+      time (`synced_at`) so live investigations are not refused `STALE_DATA`
+      because the seed date is days old. Regression test in
+      `evals/simulation/test_bench_bridge.py`.
+  - `verify_bench.py` now asserts the grounded roster answer as dataset-injection
+    proof (previously asserted the refusal).
 
 - **Round 0 (setup agent):** Built simulated ERP (standard + compact profiles),
   workspace bridge, Postgres CSDM seed (41,386 rows / 732 students), bench

@@ -1,6 +1,7 @@
 """P5.20 production connector fabric, registry store and Bridge deployment."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -51,6 +52,24 @@ class FakePortalTransport:
                 return 200, {}, b'{"items":[{"id":"s1","updated_at":"2026-12-17"}],"next_cursor":"page2"}'
             return 200, {}, b'{"items":[{"id":"s2","updated_at":"2026-12-18"}],"next_cursor":null}'
         return 404, {}, b"{}"
+
+
+class DeepPagedTransport:
+    """Transport with far more pages than the default ``max_pages`` bound."""
+
+    def __init__(self, pages: int = 200) -> None:
+        self.pages = pages
+        self.calls: list[dict] = []
+
+    def request(self, method, url, *, headers, params, body, timeout):
+        self.calls.append({"url": url, "params": dict(params or {})})
+        offset = int((params or {}).get("cursor") or 0)
+        next_cursor = str(offset + 1) if offset + 1 < self.pages else None
+        payload = {
+            "items": [{"id": f"s{offset:03d}", "updated_at": "2026-12-18"}],
+            "next_cursor": next_cursor,
+        }
+        return 200, {}, json.dumps(payload).encode("utf-8")
 
 
 def env_for(provider_key: str) -> dict[str, str]:
@@ -140,6 +159,20 @@ def test_certified_adapter_reads_with_pagination_since_and_bounded_retry():
     with pytest.raises(ConnectorConfigError):
         build_provider_adapter("unknown-provider", env={}, transport=FakePortalTransport())
     assert missing.manifest.tier == 1
+
+
+def test_certified_adapter_bounded_read_stops_at_limit_before_max_pages():
+    """A small page request must not walk the whole dataset into max_pages."""
+
+    transport = DeepPagedTransport(pages=200)
+    adapter = build_provider_adapter(
+        "isams", env=env_for("isams"), transport=transport, max_retries=0
+    )
+
+    rows = adapter.read(entity="students", limit=3)
+
+    assert [row["id"] for row in rows] == ["s000", "s001", "s002"]
+    assert len(transport.calls) == 3
 
 
 def test_unhealthy_or_http_failure_never_raises_from_health_and_reads_redact_secrets():

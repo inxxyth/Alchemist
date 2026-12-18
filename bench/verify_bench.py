@@ -192,12 +192,19 @@ def _review_checks() -> tuple[bool, str | None]:
                 print(f"FAIL review_thread_message status={response.status_code}")
                 return False, "thread message failed"
             payload = response.json()
-            refusal = payload.get("refusal") or {}
-            code = refusal.get("code", "")
+            assistant_text = ""
+            messages = (payload.get("thread") or {}).get("messages") or []
+            if messages and isinstance(messages[-1], dict):
+                assistant_text = str(messages[-1].get("content") or "")
+            grounded = (
+                payload.get("status") == "ok"
+                and "connected roster" in assistant_text.lower()
+                and any(ch.isdigit() for ch in assistant_text)
+            )
             ok &= _check(
-                payload.get("status") == "refused" and code == "PLANNER_UNAVAILABLE",
+                grounded,
                 "review_workspace_dataset_injected",
-                f"code={code or 'none'}",
+                f"status={payload.get('status')} grounded={grounded}",
             )
             threads = client.get(f"{API_BASE}/api/enterprise/v1/threads")
             ok &= _check(threads.status_code == 200, "review_threads_list")

@@ -181,6 +181,112 @@ def _history_messages(history: Optional[list[Mapping[str, Any]]], limit: int = 1
     return messages
 
 
+_ROSTER_TERMS = (
+    "roster",
+    "student count",
+    "number of students",
+    "how many students",
+    "students enrolled",
+    "enrolment",
+    "enrollment",
+    "headcount",
+    "roll count",
+)
+_ROSTER_EXCLUDES = (
+    "absent",
+    "absence",
+    "attendance",
+    "late",
+    "excused",
+    "grade",
+    "score",
+    "assessment",
+    "clinic",
+    "invoice",
+    "fee",
+    "staff",
+    "teacher",
+    "section",
+    "class",
+    "transport",
+)
+
+
+def _asks_roster_count(question: str) -> bool:
+    """True only for a plain roster/student count question.
+
+    Deliberately narrow: any attendance, grade, section or staff qualifier means
+    the question needs a real investigation, not the deterministic count path.
+    """
+    text = " ".join(question.lower().split())
+    if not any(term in text for term in _ROSTER_TERMS):
+        return False
+    return not any(term in text for term in _ROSTER_EXCLUDES)
+
+
+def _offline_grounded_answer(
+    dataset: Any,
+    actor: ActorContext,
+    question: str,
+    *,
+    examples: tuple[str, ...],
+    meta: dict[str, Any],
+) -> Optional[AskAnswer]:
+    """Deterministic, tenant-scoped answer for simple roster counts offline.
+
+    Offline mode must stay first-class.  A roster count is a direct aggregate of
+    connected records, so it needs no model: returning it is grounded, and
+    returning a planner refusal would wrongly imply the records are missing.
+    """
+    if not _asks_roster_count(question):
+        return None
+    school = next(
+        (
+            item
+            for item in dataset.schools
+            if item.group_id == actor.group_id and item.school_id == actor.school_id
+        ),
+        None,
+    )
+    if school is None:
+        return None
+    active = [
+        student
+        for student in dataset.students
+        if student.group_id == actor.group_id
+        and student.school_id == actor.school_id
+        and student.active
+    ]
+    count = len(active)
+    as_of = dataset.as_of.date().isoformat()
+    message = (
+        f"The connected roster shows {count} active students at {school.name}. "
+        f"This count comes from the school's synced records as of {as_of}; "
+        "no external AI was used."
+    )
+    meta = dict(meta)
+    meta.update(
+        {
+            "provider": "deterministic",
+            "used_model": None,
+            "evidence": {
+                "source": "connected_roster",
+                "school": school.name,
+                "active_students": count,
+                "as_of": as_of,
+            },
+        }
+    )
+    return AskAnswer(
+        status="answer",
+        question=question,
+        answer=message,
+        message=message,
+        follow_ups=examples[:3],
+        planner=meta,
+    )
+
+
 def ask_with_ai(
     dataset: Any,
     actor: ActorContext,
@@ -239,6 +345,15 @@ def ask_with_ai(
         )
 
     if transport is None and not external_enabled(env):
+        offline_answer = _offline_grounded_answer(
+            dataset,
+            actor,
+            clean_question,
+            examples=examples,
+            meta=meta,
+        )
+        if offline_answer is not None:
+            return offline_answer
         refusal = refuse(
             "PLANNER_UNAVAILABLE",
             detail=(

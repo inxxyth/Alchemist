@@ -7,6 +7,7 @@ synthetic school roster. Configuration comes from environment variables only.
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 
 from app.api import create_app
 from app.config import load_settings
@@ -18,7 +19,12 @@ def create_bench_app():
     app = create_app(settings)
     profile = os.environ.get("MSOE_BENCH_PROFILE", "standard").strip() or "standard"
     seed_raw = os.environ.get("MSOE_BENCH_SEED", "20261216").strip() or "20261216"
-    app.state.workspace_dataset = build_workspace_dataset(profile=profile, seed=int(seed_raw))
+    # The snapshot is pulled at backend start, so its sync watermark is "now".
+    app.state.workspace_dataset = build_workspace_dataset(
+        profile=profile,
+        seed=int(seed_raw),
+        synced_at=datetime.now(timezone.utc),
+    )
     return app
 
 

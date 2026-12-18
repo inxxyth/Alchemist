@@ -328,6 +328,11 @@ class CertifiedProviderAdapter(ConnectorAdapter):
                     items_key=self.profile.items_key,
                     next_key=self.profile.next_key,
                     params={"since": since, "limit": limit} if since else {"limit": limit},
+                    # Bounded reads must stop once ``limit`` rows are collected
+                    # instead of walking the whole dataset into max_pages.
+                    # With ``since`` the server may filter less than requested,
+                    # so keep the full-scan bound there.
+                    max_items=None if since else max(1, int(limit)),
                 )
             else:
                 payload = client.request_json(
