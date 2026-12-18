@@ -1,0 +1,264 @@
+.alan-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  color: var(--alan-app-ink);
+}
+
+.alan-advanced-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.alan-advanced-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--alan-app-coral);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.alan-advanced-header h1 {
+  margin: 0;
+  font-family: var(--alan-app-font-serif);
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.alan-advanced-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-block-end: 1px solid var(--alan-app-line);
+  padding-block-end: 0.55rem;
+}
+
+.alan-advanced-tab {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 999px;
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink-2);
+  padding: 0.42rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.alan-advanced-tab-active {
+  border-color: var(--alan-app-brand);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  font-weight: 600;
+}
+
+.alan-advanced-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.alan-advanced-panel h2,
+.alan-advanced-card h3,
+.alan-advanced-form h3 {
+  margin: 0;
+}
+
+.alan-advanced-panel h2 {
+  font-size: 1.15rem;
+}
+
+.alan-advanced-panel h3 {
+  font-size: 0.95rem;
+}
+
+.alan-advanced-intro,
+.alan-advanced-meta,
+.alan-advanced-state,
+.alan-advanced-empty,
+.alan-advanced-notice {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.alan-advanced-intro,
+.alan-advanced-meta,
+.alan-advanced-state,
+.alan-advanced-empty {
+  color: var(--alan-app-muted);
+}
+
+.alan-advanced-banner {
+  margin: 0;
+  border: 1px solid var(--alan-app-gold);
+  border-radius: 8px;
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.alan-advanced-notice {
+  border: 1px solid #b7dcc7;
+  border-radius: 8px;
+  background: var(--alan-app-ok-soft);
+  color: #14533a;
+  padding: 0.65rem 0.85rem;
+}
+
+.alan-advanced-forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.9rem;
+}
+
+.alan-advanced-card,
+.alan-advanced-form {
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow-wrap: anywhere;
+  box-shadow: var(--alan-app-shadow);
+}
+
+.alan-advanced-form {
+  gap: 0.65rem;
+}
+
+.alan-advanced-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: 0.82rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-advanced-field input,
+.alan-advanced-field textarea,
+.alan-advanced-field select {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink);
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+.alan-advanced-button {
+  align-self: flex-start;
+  border: 1px solid var(--alan-app-brand);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  padding: 0.55rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alan-advanced-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.alan-advanced-button-quiet {
+  border-color: var(--alan-app-line-strong);
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink);
+}
+
+.alan-advanced-selected {
+  border-color: var(--alan-app-brand);
+  background: var(--alan-app-brand-soft);
+}
+
+.alan-advanced-pre {
+  margin: 0;
+  padding: 0.65rem;
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  border: 1px solid var(--alan-app-line);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.alan-advanced-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-advanced-item {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  padding: 0.65rem 0.75rem;
+  font-size: 0.86rem;
+}
+
+.alan-advanced-item p {
+  margin: 0.3rem 0 0;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.6rem;
+}
+
+.alan-advanced-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 999px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink-2);
+  padding: 0.1rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.alan-advanced-chip-warn {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
+
+.alan-advanced-alert {
+  margin: 0;
+  border: 1px solid var(--alan-app-danger-line);
+  border-radius: 8px;
+  background: var(--alan-app-danger-soft);
+  color: #7d261d;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+.alan-advanced-alert p {
+  margin: 0.25rem 0 0;
+}
+
+.alan-advanced-refusal {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
