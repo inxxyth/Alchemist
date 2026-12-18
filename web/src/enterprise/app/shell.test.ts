@@ -297,4 +297,32 @@ describe("enterprise app shell", () => {
     const noRenderer = renderShell(state, "/today");
     expect(noRenderer).toContain('data-unavailable-reason="not-connected"');
   });
+
+  it("renders library, graph-memory and connect-admin through renderSurface", () => {
+    const state = baseState({
+      flags: {
+        ...DEFAULT_ENTERPRISE_FLAGS,
+        "enterprise.skills.v1": true,
+      },
+    });
+    for (const [path, id] of [
+      ["/library", "library"],
+      ["/graph-memory", "graph-memory"],
+      ["/connect-admin", "connect-admin"],
+    ] as const) {
+      const html = renderShell(state, path, {
+        renderSurface: (surface) =>
+          surface.id === id
+            ? createElement(
+                "section",
+                { "data-test-surface": id, "data-live": "true" },
+                `Connected ${id} surface`,
+              )
+            : null,
+      });
+      expect(html).toContain(`data-test-surface="${id}"`);
+      expect(html).toContain(`data-live="true"`);
+      expect(html).not.toContain('data-unavailable-reason="not-connected"');
+    }
+  });
 });

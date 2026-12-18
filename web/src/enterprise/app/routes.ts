@@ -29,9 +29,9 @@ export interface SurfaceDefinition {
 
 /**
  * The seven Phase 5 workspace surfaces. Flagged surfaces stay hidden until the
- * backend meta endpoint reports the flag as true. Backend surface endpoints are
- * not wired yet, so every direct route resolves to an honest unavailable state
- * rather than invented content.
+ * backend meta endpoint reports the flag as true. The production shell mounts
+ * each connected surface; routes without a mounted view render an honest
+ * unavailable state rather than invented content.
  */
 export const SURFACES: readonly SurfaceDefinition[] = [
   {
@@ -200,6 +200,7 @@ export function resolveRoute(
   if (!isSurfaceEnabled(surface, safeFlags)) {
     return { kind: "unavailable", surface, reason: "flag-disabled" };
   }
-  // No backend surface routes are wired in this phase; stay honest.
+  // The shell reports unwired surfaces as not connected; main.tsx supplies
+  // connected views via renderSurface.
   return { kind: "unavailable", surface, reason: "not-connected" };
 }

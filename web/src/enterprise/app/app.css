@@ -604,3 +604,17 @@ body:has(.alan-app-shell) {
     outline: 2px solid Highlight;
   }
 }
+
+.alan-app-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+
+.alan-app-views [role="tab"][aria-selected="true"] {
+  border-color: var(--alan-app-brand);
+  background: var(--alan-app-brand-soft);
+  color: var(--alan-app-brand);
+  font-weight: 700;
+}

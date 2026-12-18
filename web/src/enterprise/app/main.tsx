@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import "./app.css";
 import "./surfaces/ask-work/ask-work.css";
@@ -7,10 +7,61 @@ import { AppErrorBoundary, AppShell } from "./AppShell";
 import { EnterpriseApi } from "./api";
 import { readRoutePath, type SurfaceDefinition } from "./routes";
 import { attachHostMessageListener, createSessionStore, type SessionState } from "./session";
+import { AdvancedSurface } from "./surfaces/advanced/AdvancedSurface";
 import { AskWorkSurface } from "./surfaces/ask-work/AskWorkSurface";
+import { ConnectAdminSurface } from "./surfaces/connect-admin/ConnectAdminSurface";
+import { GraphMemorySurface } from "./surfaces/graph-memory/GraphMemorySurface";
 import { InvestigateSurface } from "./surfaces/investigate/InvestigateSurface";
+import { LibrarySurface } from "./surfaces/library/LibrarySurface";
 import { TodaySurface } from "./surfaces/today/TodaySurface";
 import { WorkQueueSurface } from "./surfaces/work-queue/WorkQueueSurface";
+
+function ConnectAdminWorkspace({
+  actor,
+  locale,
+}: {
+  actor: NonNullable<SessionState["actor"]>;
+  locale: SessionState["locale"];
+}): ReactNode {
+  const [view, setView] = useState<"admin" | "advanced">("admin");
+  const labels =
+    locale === "ar"
+      ? { admin: "إدارة المدرسة", advanced: "العروض المتقدمة" }
+      : { admin: "School admin", advanced: "Advanced views" };
+  return (
+    <div>
+      <div className="alan-app-views" role="tablist" aria-label={labels.admin}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "admin"}
+          className={
+            view === "admin"
+              ? "alan-app-button alan-app-button-quiet"
+              : "alan-app-button alan-app-button-quiet"
+          }
+          onClick={() => setView("admin")}
+        >
+          {labels.admin}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "advanced"}
+          className="alan-app-button alan-app-button-quiet"
+          onClick={() => setView("advanced")}
+        >
+          {labels.advanced}
+        </button>
+      </div>
+      {view === "admin" ? (
+        <ConnectAdminSurface actor={actor} locale={locale} />
+      ) : (
+        <AdvancedSurface actor={actor} locale={locale} />
+      )}
+    </div>
+  );
+}
 
 function renderConnectedSurface(
   surface: SurfaceDefinition,
@@ -27,6 +78,12 @@ function renderConnectedSurface(
       return <InvestigateSurface {...props} />;
     case "work-queue":
       return <WorkQueueSurface {...props} />;
+    case "library":
+      return <LibrarySurface {...props} />;
+    case "graph-memory":
+      return <GraphMemorySurface {...props} />;
+    case "connect-admin":
+      return <ConnectAdminWorkspace {...props} />;
     default:
       return null;
   }
