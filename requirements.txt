@@ -1,3 +1,11 @@
 # Phase 0–2 enterprise Alan test and offline tooling.
 pytest>=8.0
 python-dotenv>=1.0
+
+# Phase 5 production API/runtime (owner-approved 2026-12-18, ADR 0016).
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+httpx>=0.27
+psycopg[binary]>=3.2
+python-multipart>=0.0.9
