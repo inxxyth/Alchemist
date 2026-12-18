@@ -1,0 +1,278 @@
+.alan-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  color: var(--alan-app-ink);
+}
+
+.alan-admin-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.alan-admin-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--alan-app-coral);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.alan-admin-header h1 {
+  margin: 0;
+  font-family: var(--alan-app-font-serif);
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.alan-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-block-end: 1px solid var(--alan-app-line);
+  padding-block-end: 0.55rem;
+}
+
+.alan-admin-tab {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 999px;
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink-2);
+  padding: 0.42rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.alan-admin-tab-active {
+  border-color: var(--alan-app-brand);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  font-weight: 600;
+}
+
+.alan-admin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.alan-admin-panel h2,
+.alan-admin-card h3,
+.alan-admin-form h3,
+.alan-admin-receipt h3 {
+  margin: 0;
+}
+
+.alan-admin-panel h2 {
+  font-size: 1.15rem;
+}
+
+.alan-admin-card h3,
+.alan-admin-form h3,
+.alan-admin-receipt h3 {
+  font-size: 0.95rem;
+}
+
+.alan-admin-intro,
+.alan-admin-note,
+.alan-admin-state,
+.alan-admin-empty {
+  margin: 0;
+  color: var(--alan-app-muted);
+  font-size: 0.9rem;
+}
+
+.alan-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.9rem;
+}
+
+.alan-admin-card,
+.alan-admin-form,
+.alan-admin-receipt {
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow-wrap: anywhere;
+  box-shadow: var(--alan-app-shadow);
+}
+
+.alan-admin-card p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-admin-note {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  padding: 0.65rem 0.85rem;
+}
+
+.alan-admin-list {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  font-size: 0.86rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-admin-pre {
+  margin: 0;
+  padding: 0.65rem;
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  border: 1px solid var(--lan-app-line, var(--alan-app-line));
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.alan-admin-forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.9rem;
+}
+
+.alan-admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: 0.82rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-admin-field input,
+.alan-admin-field select {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink);
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+}
+
+.alan-admin-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+}
+
+.alan-admin-button {
+  border: 1px solid var(--alan-app-brand);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  padding: 0.55rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alan-admin-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.alan-admin-button-quiet {
+  border-color: var(--alan-app-line-strong);
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink);
+}
+
+.alan-admin-receipt {
+  border-color: #b7dcc7;
+  background: var(--alan-app-ok-soft);
+}
+
+.alan-admin-receipt p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #14533a;
+}
+
+.alan-admin-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.alan-admin-facts dt {
+  color: #14533a;
+  font-weight: 600;
+}
+
+.alan-admin-facts dd {
+  margin: 0;
+}
+
+.alan-admin-benchmarks {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.alan-admin-benchmark {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  padding: 0.7rem 0.8rem;
+}
+
+.alan-admin-benchmark h4 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+.alan-admin-benchmark p {
+  margin: 0 0 0.25rem;
+  font-size: 0.84rem;
+}
+
+.alan-admin-notice {
+  margin: 0;
+  border: 1px solid #b7dcc7;
+  border-radius: 8px;
+  background: var(--alan-app-ok-soft);
+  color: #14533a;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.88rem;
+}
+
+.alan-admin-alert {
+  margin: 0;
+  border: 1px solid var(--alan-app-danger-line);
+  border-radius: 8px;
+  background: var(--alan-app-danger-soft);
+  color: #7d261d;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+.alan-admin-alert p {
+  margin: 0.25rem 0 0;
+}
+
+.alan-admin-refusal {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
