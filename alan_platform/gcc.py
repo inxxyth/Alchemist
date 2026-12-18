@@ -502,6 +502,41 @@ class RegionalConfigService:
         config = self.config(actor, school_id=school_id, now=now)
         return config.to_rhythm()
 
+    def export_configs(self) -> list[dict[str, Any]]:
+        return [config.to_dict() for _key, config in sorted(self._configs.items())]
+
+    def import_configs(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        restored: dict[tuple[str, str], RegionalConfig] = {}
+        for raw in rows:
+            if not isinstance(raw, Mapping):
+                raise GccError("persisted regional config is malformed", code="INVALID_INPUT")
+            try:
+                config = RegionalConfig(
+                    group_id=str(raw["group_id"]),
+                    school_id=str(raw["school_id"]),
+                    country_code=str(raw["country_code"]),
+                    timezone=str(raw["timezone"]),
+                    locale=str(raw["locale"]),
+                    dialect=str(raw["dialect"]),
+                    calendar=str(raw["calendar"]),
+                    school_days=tuple(int(day) for day in raw["school_days"]),
+                    weekend_days=tuple(int(day) for day in raw["weekend_days"]),
+                    curfew_start=str(raw["curfew_start"]),
+                    curfew_end=str(raw["curfew_end"]),
+                    currency=str(raw["currency"]),
+                    residency_region=str(raw["residency_region"]),
+                    regulator_ids=tuple(str(item) for item in raw["regulator_ids"]),
+                    term_start=_as_optional_date(raw.get("term_start"), "term_start"),
+                    term_end=_as_optional_date(raw.get("term_end"), "term_end"),
+                    updated_by=str(raw.get("updated_by", "")),
+                    updated_at=str(raw.get("updated_at", "")),
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GccError("persisted regional config is invalid", code="INVALID_INPUT") from exc
+            restored[(config.group_id, config.school_id)] = config
+        self._configs.update(restored)
+        return len(restored)
+
 
 @dataclass(frozen=True)
 class RegulatorConnector:

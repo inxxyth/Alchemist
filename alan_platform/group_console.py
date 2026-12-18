@@ -549,6 +549,28 @@ class GroupBenchmarkService:
     def _now(self, now: Optional[datetime]) -> datetime:
         return _aware(now if now is not None else self._clock())
 
+    def export_metrics(self) -> list[dict[str, Any]]:
+        return [
+            {"group_id": group_id, "school_id": school_id, "metric": metric, "value": float(value)}
+            for (group_id, school_id, metric), value in sorted(self._metrics.items())
+        ]
+
+    def import_metrics(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        restored: dict[tuple[str, str, str], float] = {}
+        for raw in rows:
+            if not isinstance(raw, Mapping):
+                raise GroupConsoleError("persisted benchmark metric is malformed", code="INVALID_INPUT")
+            try:
+                key = (str(raw["group_id"]), str(raw["school_id"]), str(raw["metric"]))
+                value = float(raw["value"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GroupConsoleError("persisted benchmark metric is invalid", code="INVALID_INPUT") from exc
+            if value < 0:
+                raise GroupConsoleError("persisted benchmark value must be non-negative", code="INVALID_INPUT")
+            restored[key] = value
+        self._metrics.update(restored)
+        return len(restored)
+
     def record_school_metric(
         self,
         actor: ActorContext,

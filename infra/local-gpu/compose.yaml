@@ -1,0 +1,33 @@
+# Alan local GPU inference node (P5.26 deployment contract — not provisioned)
+
+This manifest is an additive deployment contract for a UAE-local GPU inference
+node. It does **not** provision hardware, cloud regions, credentials or DPAs.
+GPU procurement/residency remain external gate E5 and DPA updates remain E1/E9.
+
+- Endpoint is OpenAI-compatible behind the `alan-inference` service.
+- Credentials are referenced by environment variable names only; no values
+  are stored here.
+- Healthcheck verifies `/health`; the API status route reports `not-provisioned`
+  until a real node is attached and verified.
+- No inbound public port is published; only the private compose network.
+services:
+  alan-inference:
+    image: ${ALAN_INFERENCE_IMAGE:-ghcr.io/alchemist/alan-inference:1.0.0}
+    restart: unless-stopped
+    environment:
+      ALAN_LOCAL_MODEL: ${MSOE_LOCAL_INFERENCE_MODEL:-qwen/qwen4-35b}
+      ALAN_LOCAL_TOKEN_ENV: MSOE_LOCAL_INFERENCE_TOKEN
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
