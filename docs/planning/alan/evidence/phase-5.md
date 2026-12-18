@@ -21,6 +21,7 @@ green normal and offline.
 | P5.9 | Production SPA shell + seven-surface route tree/nav, auth/host/session state machine, EN/AR RTL, accessible responsive design, PWA manifest/service worker, tests/build; preview preserved | `81f0938` |
 | P5.19 | Remaining five sentinels + registry/pipeline wiring all 10 to priority/push/Today/cases, ADR 0021 | `2efacae` |
 | Integr. | Wire observability router, security middleware and PII log guard into `app/api.py`; integration wiring test | `df4b263` |
+| P5.6 | Four surface route modules (gate/today/workqueue/notifications/artifacts, workspace/investigation/skills/marketplace, policy/memory/proactive/comms, admin/group/coordination/analytics/ingestion/GCC/local-inference), mounted behind auth/CSRF, ADR 0024 | `47af65a`, `1562c98`, `2ad1c9b`, `df41b2b`, `349d7c9` |
 
 ## P5.1 — Stack approval, config module and service skeleton
 
@@ -277,6 +278,24 @@ migration/RLS guardrail was weakened.
 - `cd web && npx tsc --noEmit && npm test -- --run && npm run build` → tsc exit 0; 16 test files / 70 tests passed; both entries built.
 - `test_p5_integration_wiring.py` → 1 passed (observability auth/metrics/support via wired `create_app`, single CSP header, no `X-Frame-Options`, security middleware active).
 - No leftover `alan-p5-pg*` podman containers; `git diff --check` clean before commits.
+
+### Wave 3 P5.6 route wiring (2026-12-18)
+
+| Lane | Files / contract | Proof |
+|---|---|---|
+| A Gate/Today | `app/routes_gate.py` (router factory, in-memory Gate/WorkQueue/Today/notifications/artifacts; approvals stage `PENDING_HUMAN_APPROVAL`, execute/retry only via signed outbox, L5 dual control, unknown handler plain `HANDLER_UNAVAILABLE`) | `test_p5_6_gate_routes.py` → 10 passed normal + offline |
+| B Workspace | `app/routes_workspace.py` (Ask/Work threads + finite SSE `Last-Event-ID`, offline only; Work tasks/handoffs; Investigation Canvas with injected dataset only and plain refusal when absent; skills draft/eval/promote/rollback/curator; marketplace signature/quarantine/draft-only/protected-core with signer injected and fail-closed `MARKETPLACE_VERIFICATION_UNAVAILABLE` when absent) | `test_p5_6_workspace_routes.py` → 14 passed normal + offline |
+| C Knowledge/Comms | `app/routes_knowledge.py` (policy lookup/refusal no invented clause; ACL graph/memory search/summary; forget staged L5 dual approval; proactive signals/feedback/cases; comms stage + inbound reply stage only with consent/curfew/template/PII/injection checks, zero transport calls) | `test_p5_6_knowledge_routes.py` → 10 passed |
+| D Enterprise | `app/routes_enterprise.py` (admin reads + Gate-staged `admin_change` dual-control mutations never applied directly; group scope/small-cell aggregate benchmarks; advisory coordination/analytics; ingestion upload validation/quarantine + uploader≠verifier Gate-staged import; GCC/local-inference honest `not-provisioned`/no credentials; read-only controls) | `test_p5_6_enterprise_routes.py` → 8 passed |
+| Wiring | Mounted all four routers plus existing routes in `app/api.py` behind auth/CSRF; ADR 0024 | `test_p5_integration_wiring.py` → 2 passed (anonymous 401, launched reads, CSRF failure/success, policy refusal) |
+
+### Full gate (exact commands/results, wave 3)
+
+- `python3 -m pytest evals -q` → `365 passed` (1 existing Starlette/httpx deprecation warning).
+- `MSOE_LLM_EXTERNAL=off python3 -m pytest evals -q` → `365 passed`.
+- Web unchanged from P5.9: 16 files / 70 tests, `tsc` 0, both entries built.
+- No leftover `alan-p5-pg*` containers; `git diff --check` clean before commits.
+- Honest limits: most P5.6 route state is in-memory per router for contract tests (not yet wired to Postgres repositories); marketplace signer and workspace dataset must be host-injected; no live Policy MCP/providers/channels; P5.10–P5.18 surface UI, P5.20–P5.26 adapters, P5.27–P5.30 docs/deployment/acceptance and E1–E10 remain.
 
 ### Wave 2 test-defect notes and residual gaps
 

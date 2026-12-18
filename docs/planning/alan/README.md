@@ -37,14 +37,14 @@
   pass normal and offline). Real marketplace/curator program, live regulator
   credentials, local GPU/DPA, production TTS/OCR/transcription and native
   Arabic dialect review remain external gates.
-- **Phase 5 — Production completion: IN PROGRESS.** P5.1–P5.5, P5.7–P5.9 and
-  P5.19 delivered: FastAPI skeleton/config/auth/SCIM/security/observability,
-  first-slice Postgres schema/RLS, repositories, durable worker queue/scheduler,
-  encrypted backup/SIEM exports, production SPA shell with EN/AR RTL, and the
-  remaining five sentinels with unified 10-sentinel pipeline. ADRs 0016–0023;
-  evidence [`evidence/phase-5.md`](evidence/phase-5.md) (`322 passed` normal and
-  offline; web 16 files / 70 tests and both entries built). Next: P5.6 API route
-  wiring/SSE, then P5.10–P5.18 surfaces and remaining adapters/docs.
+- **Phase 5 — Production completion: IN PROGRESS.** P5.1–P5.9 and P5.19
+  delivered: FastAPI skeleton/config/auth/SCIM/security/observability, first-slice
+  Postgres schema/RLS, repositories, durable worker queue/scheduler, encrypted
+  backup/SIEM exports, production SPA shell with EN/AR RTL, remaining five
+  sentinels, and all P5.6 surface route modules mounted behind auth/CSRF.
+  ADRs 0016–0024; evidence [`evidence/phase-5.md`](evidence/phase-5.md)
+  (`365 passed` normal and offline; web 16 files / 70 tests and both entries
+  built). Next: P5.10–P5.18 surface UI, P5.20–P5.26 adapters and P5.27–P5.30.
 - **Skill slash commands (Ask / Work / Investigate):** `/skills` opens a
   keyboard/mouse skill picker that turns a draft on (local checks, no model
   call) and fills `/skill <id> ` for the person's request; manual
@@ -82,11 +82,11 @@ plan.**
 - [`AI-INVESTIGATION-PLANNER.md`](AI-INVESTIGATION-PLANNER.md) — OpenRouter
   agentic investigation planner (tool loop, scope validation, guardrails,
   preview API).
-- [`adr/`](adr/) — ADR 0001–0023 for package layout, API namespace, additive
+- [`adr/`](adr/) — ADR 0001–0024 for package layout, API namespace, additive
   schema, refusal envelope, evidence item, Gate token/outbox, Policy MCP,
   model gateway config, feature flags, Phase 1–4 contracts, P5.1 stack/config,
   P5.2 schema/RLS, P5.3 auth, P5.4 repositories, P5.5 workers, P5.19 sentinels,
-  P5.7 observability and P5.8 security.
+  P5.7 observability, P5.8 security and P5.6 route wiring.
 - [`evidence/`](evidence/) — Phase 0–5 closure/execution evidence and
   verification commands.
 

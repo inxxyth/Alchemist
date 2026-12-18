@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | **IN EXECUTION — P5.1–P5.5, P5.7–P5.9, P5.19 complete; P5.6 next** |
+| Status | **IN EXECUTION — P5.1–P5.9 + P5.19 complete; P5.10–P5.18 next** |
 | Date | 2026-12-17 (plan); execution started 2026-12-18 |
-| Baseline | Branch `phase-1-foundation`, commit `d46dc37` (Phase 0–4 synthetic contracts); P5.1 `0af98e9`; P5.2 `e22a135`; wave 2 `c3e7fb0`, `1a2dc44`, `0066c0e`, `2efacae`, `9f7b2bb`, `fd7a8c0`, `81f0938`, `df4b263` |
+| Baseline | Branch `phase-1-foundation`, commit `d46dc37` (Phase 0–4 synthetic contracts); P5.1 `0af98e9`; P5.2 `e22a135`; wave 2 `c3e7fb0`…`df4b263`; P5.6 `47af65a`…`349d7c9` |
 | Normative source | [`ENTERPRISE-K12-AGENT-BLUEPRINT.md`](ENTERPRISE-K12-AGENT-BLUEPRINT.md) (blueprint wins on conflict) |
 | Existing build plan | [`ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md`](ENTERPRISE-K12-AGENT-EXECUTION-PLAN.md) (Phase 0–4 synthetic technical track) |
 | Purpose | Close the remaining ~75–85% of the blueprint: production API/DB/workers, full seven-surface frontend, remaining functionality/integrations, enterprise/security/deployment, docs and end-to-end acceptance — while keeping every external/legal/commercial gate explicit |
@@ -25,17 +25,18 @@ that are still open.
   (`/home/inxxyth/.local/share/opencode/worktree/...`) unless the owner moves
   the session there first.
 - **Plan baseline:** commit `bb3f03a` (bootstrap plan). Phase 5 execution
-  started 2026-12-18: **P5.1–P5.5, P5.7–P5.9 and P5.19 are DONE** (evidence
-  `docs/planning/alan/evidence/phase-5.md`; ADRs 0016–0023). Working tree
+  started 2026-12-18: **P5.1–P5.9 and P5.19 are DONE** (evidence
+  `docs/planning/alan/evidence/phase-5.md`; ADRs 0016–0024). Working tree
   should be clean; nothing is pushed to origin.
 - **This file is the scope contract for Phase 5+:** `PHASE-5-COMPLETION-PLAN.md`
   (relative to repo root: `docs/planning/alan/PHASE-5-COMPLETION-PLAN.md`).
   The blueprint remains normative if this plan conflicts with it; fix the plan
   by ADR before coding rather than silently diverging.
-- **Next package:** P5.6 (production API route wiring/SSE for all surfaces) —
-  then P5.10–P5.18 full frontend, P5.20–P5.26 adapters/capabilities and
-  P5.27–P5.30 docs/deployment/acceptance unless the owner says otherwise. Do
-  not skip package order or claim later packages are done.
+- **Next package:** P5.10–P5.18 full surface frontend (Today, Ask & Work,
+  Investigation Canvas, Work Queue/Approvals, Library/Skills, Graph/Memory,
+  Connect/Admin + advanced views/QA), then P5.20–P5.26 adapters/capabilities
+  and P5.27–P5.30 docs/deployment/acceptance unless the owner says otherwise.
+  Do not skip package order or claim later packages are done.
 
 ### Read order for a fresh session (bounded, do not dump whole files)
 
@@ -56,34 +57,40 @@ that are still open.
 
 ### Current truth — verify, do not hallucinate
 
-As of wave 2 completion (2026-12-18):
+As of wave 3 completion (2026-12-18):
 
 - **Phase 0–4 synthetic contracts exist** in `alan_platform/`, `agent_core/`,
   `gate/`, `domain_engines/`, `data/`, `connectors/`, `evals/`. There are 208
-  passing Python tests in `evals/phase0`–`evals/phase4`; Phase 5 now adds 114
-  tests in `evals/phase5/` (322 total; auth, repositories, workers, security,
-  observability, wiring, schema/RLS and sentinels; P5.2/P5.5 start an ephemeral
-  local Postgres 16 via podman or use `MSOE_TEST_DATABASE_URL`). Web has 16
-  Vitest files / 70 tests and builds both `enterprise-app.html` and
-  `enterprise-review.html`.
+  passing Python tests in `evals/phase0`–`evals/phase4`; Phase 5 now adds 157
+  tests in `evals/phase5/` (365 total; auth, repositories, workers, security,
+  observability, wiring, schema/RLS, sentinels and four routed surface lanes;
+  P5.2/P5.5 start an ephemeral local Postgres 16 via podman or use
+  `MSOE_TEST_DATABASE_URL`). Web has 16 Vitest files / 70 tests and builds both
+  `enterprise-app.html` and `enterprise-review.html`.
 - **Do not rebuild the domain logic.** Reuse existing service classes,
   functions and models (read the actual files and use `rg -n <symbol>` /
   `grep -n "class \|def "` before referencing a symbol). The existing services
   are predominantly **in-memory**; Phase 5 adds persistence/API/UI/workers
   around them and must preserve every invariant.
-- **P5.1–P5.5, P5.7–P5.9 and P5.19 production foundation exists; P5.6 routes and
-  later work are still missing:** `app/` has config, auth/session/SCIM/host
-  launch, security middleware/KMS/D4 helper, observability/SIEM/backup,
-  Postgres repositories, worker queue/scheduler, migration runner/CLI,
-  `/health`, `/ready`, `/meta`, `/auth/*`, `/host`, `/scim/v2/Users`,
-  `/observability/*` and migrations 0001–0003/0005. Existing preview tests
-  remain; new production shell under `web/src/enterprise/app/` renders seven
-  surface routes with honest unavailable states (surface content not yet wired).
-  Still **no** full P5.6 surface API routes/SSE, durable surface persistence
-  wiring, live connectors/Bridge deployment, live Policy MCP credentials, real
-  email/WhatsApp/Teams transports, P5.10–P5.18 surface UI, live adapters
-  P5.20–P5.26, deployment/security pack/docs/acceptance P5.27–P5.30, or
-  GPU/regulator integrations; `infra/` is still empty.
+- **P5.1–P5.9 and P5.19 production foundation exists; surface UI/adapters remain:**
+  `app/` has config, auth/session/SCIM/host launch, security middleware/KMS/D4
+  helper, observability/SIEM/backup, Postgres repositories, worker
+  queue/scheduler, migration runner/CLI, all P5.6 route modules mounted behind
+  auth/CSRF/SSE (`/today`, `/approvals`, `/work-queue/*`, `/notifications`,
+  `/artifacts`, `/threads`, `/work/tasks`, `/investigations`, `/skills`,
+  `/marketplace/*`, `/policy/*`, `/graph/*`, `/memory/*`, `/proactive/*`,
+  `/comms/*`, `/admin/*`, `/group/*`, `/coordination/*`, `/analytics/*`,
+  `/ingestion/*`, `/gcc/*`, `/local-inference/*`, `/controls/*`), `/health`,
+  `/ready`, `/meta`, `/auth/*`, `/host`, `/scim/v2/Users`, `/observability/*`
+  and migrations 0001–0003/0005. Most P5.6 route state is in-memory per router
+  (not yet fully Postgres-persisted); marketplace signer/workspace dataset are
+  host-injected and fail closed when absent. Existing preview tests remain; new
+  production shell under `web/src/enterprise/app/` renders seven surface routes
+  with honest unavailable states. Still **no** live connectors/Bridge
+  deployment, live Policy MCP credentials, real email/WhatsApp/Teams transports,
+  P5.10–P5.18 surface UI content, live adapters P5.20–P5.26,
+  deployment/security pack/docs/acceptance P5.27–P5.30, or GPU/regulator
+  integrations; `infra/` is still empty.
 - **Frontend is a review preview, not the seven-surface product:**
   `web/enterprise-review.html` + `web/scripts/enterprise_preview_api.py`
   (stdlib in-memory server) expose preview views for Investigate, Today,
@@ -98,7 +105,7 @@ As of wave 2 completion (2026-12-18):
   below at the start of a session. If a baseline test fails before you changed
   anything, stop and report it; do not "fix" unrelated tests.
 
-### Baseline verification commands (expected green before P5.6+ edits)
+### Baseline verification commands (expected green before P5.10+ edits)
 
 ```bash
 cd /home/inxxyth/Desktop/Alchemist
@@ -107,7 +114,7 @@ MSOE_LLM_EXTERNAL=off python3 -m pytest evals -q
 cd web && npx tsc --noEmit && npm test -- --run && npm run build
 ```
 
-Expected baseline: `322 passed` in both Python runs (208 Phase 0–4 + 114
+Expected baseline: `365 passed` in both Python runs (208 Phase 0–4 + 157
 Phase 5; P5.2/P5.5 start an ephemeral local Postgres 16 via podman cached image
 or use `MSOE_TEST_DATABASE_URL`); web typecheck exit 0, `16` test files / `70`
 tests passed, both `enterprise-app.html` and `enterprise-review.html` built.
