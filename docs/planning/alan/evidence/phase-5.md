@@ -13,6 +13,14 @@ green normal and offline.
 |---|---|---|
 | P5.1 | Approved FastAPI stack/config, fail-closed `app/` skeleton, `/health`, `/ready`, `/api/enterprise/v1/meta`, structured error/refusal envelopes, request IDs, security/CSP/CORS headers, per-client rate-limit hook, ADR 0016 | `0af98e9` |
 | P5.2 | Additive first-slice Postgres schema (22 tables), RLS/tenant policies, append-only audit trigger, idempotent migration runner/CLI and tenant transaction helper, ephemeral local Postgres 16 test harness, ADR 0017 | `e22a135` |
+| P5.3 | Auth/session, signed host launch, synthetic OIDC/SAML adapters, cookie+CSRF middleware, persisted SCIM, bounded service tokens, tenant/role rejection, auth audit, host contract, ADR 0018 | `1a2dc44` |
+| P5.4 | Postgres repositories for approvals/outbox/audit/evidence/CSDM/skills/Today, content-hash binding, replay-safe outbox, hash-chained audit, restart persistence, tenant denial, ADR 0019 | `c3e7fb0` |
+| P5.5 | Durable Postgres job queue, worker loop, deterministic scheduler, retries/backoff/dead-letter, heartbeats, circuit breaker, kill switch, tenant RLS, ADR 0020 | `0066c0e` |
+| P5.7 | Redacted JSON logs, trace lineage, metrics/SLA/support registry, tenant SIEM NDJSON cursor export, encrypted backup/restore drill + RPO/RTO, read router, ADR 0022 | `9f7b2bb` |
+| P5.8 | Synthetic local KMS/D4 field encryption, PII/secret log guard, security middleware headers/CORS/body limits, upload validation/quarantine, offline secret/SBOM scanner, ADR 0023 | `fd7a8c0` |
+| P5.9 | Production SPA shell + seven-surface route tree/nav, auth/host/session state machine, EN/AR RTL, accessible responsive design, PWA manifest/service worker, tests/build; preview preserved | `81f0938` |
+| P5.19 | Remaining five sentinels + registry/pipeline wiring all 10 to priority/push/Today/cases, ADR 0021 | `2efacae` |
+| Integr. | Wire observability router, security middleware and PII log guard into `app/api.py`; integration wiring test | `df4b263` |
 
 ## P5.1 — Stack approval, config module and service skeleton
 
@@ -249,3 +257,29 @@ migration/RLS guardrail was weakened.
   idempotent. Test harness depends on local podman/cached image or
   `MSOE_TEST_DATABASE_URL` (fails loudly, never skips).
 - Existing owner/external gates E1–E10 remain unchanged.
+
+## Wave 2 parallel delivery (2026-12-18)
+
+| Package | Files / contract | Proof |
+|---|---|---|
+| P5.3 auth | `app/auth.py`, `app/auth_middleware.py`, `app/scim.py`, `app/api.py` wiring, `data/migrations/0003_ent_auth_phase5.sql`, ADR 0018 | `test_p5_3_auth.py` → 12 passed; `test_p5_1_skeleton.py` → 27 passed. Valid/expired/replayed/tampered launch, MFA, synthetic OIDC/SAML with production fail-closed, cookie expiry/revocation, CSRF+Origin for cookie mutations, bearer/API-key CSRF-exempt but bounded, persisted SCIM upsert/deactivate/revoke, client tenant/role header/query rejection, auth failure audit rows without token/secret leaks. |
+| P5.4 repositories | `app/repositories.py`, ADR 0019 | `test_p5_4_repositories.py` → 12 passed. Approval hash binding/idempotent replay, outbox replay/retry/dead-letter, hash-chained append-only audit verification/tamper detection, evidence ledger round-trip, CSDM/metrics, skills/evals/telemetry/marketplace with ordered snapshot checksum stability, proactive Today CRUD, restart persistence, cross-tenant denial, no secret/PII leaks. |
+| P5.5 workers | `app/queue.py`, `app/worker.py`, `app/scheduler.py`, `data/migrations/0005_ent_worker_queue.sql`, ADR 0020 | `test_p5_5_workers.py` → 12 passed. `FOR UPDATE SKIP LOCKED` claims, idempotent enqueue, lease/heartbeat/visibility timeout, bounded backoff, dead-letter retention, 12 deterministic scheduler families with dedupe, circuit breaker, kill-switch audit, offline worker CLI, tenant isolation/RLS, secret/PII scrubbing. |
+| P5.7 observability | `app/observability.py`, `app/siem.py`, `app/backup.py`, `app/observability_router.py`, ADR 0022 | `test_p5_7_observability.py` → 6 passed. PII/secret-redacted JSON logs/safe exceptions, trace lineage request/trace IDs through plan→tool→evidence→approval→outbox→outcome, deterministic metrics/SLA/support, SIEM NDJSON cursor export with no duplicates/tenant isolation, encrypted backup/restore drill with tamper rejection and RPO/RTO metadata, read router auth. |
+| P5.8 security | `app/security.py`, `app/security_scan.py`, ADR 0023 | `test_p5_8_security.py` → 28 passed. Synthetic KMS/D4 field encryption with tenant+AAD binding/tamper/rotation, production config fail-closed without echoing values, PII/secret log filter, security headers/CORS/CSRF/body limits, upload magic-byte/path/type/size validation with honest quarantine findings, offline secret/SBOM scanner never printing secrets or reading `.env*`. |
+| P5.9 SPA shell | `web/src/enterprise/app/**`, `web/enterprise-app.html`, `web/public/{manifest.webmanifest,icon.svg,service-worker.js}`, multi-entry `web/vite.config.ts` | `cd web && npx tsc --noEmit` exit 0; `npm test -- --run` → 16 files / 70 tests passed (preview 10/26 preserved + 44 new); `npm run build` built both `dist/enterprise-app.html` and `dist/enterprise-review.html`. Seven surface nav/routes, flag-gated visibility, auth/host/session state machine, memory-only credentials/assertions, strict host origin allowlist, EN/AR RTL, accessible skip-link/landmarks/focus states, offline shell SW never caching `/api`, honest unavailable routes (surface content lands P5.10–P5.16). |
+| P5.19 sentinels | `domain_engines/proactive/extended_sentinels.py`, ADR 0021 | `test_p5_19_sentinels.py` → 11 passed. All 10 sentinels registered/quiet on clean data; five new sentinels emit source-ref/why signals; wellbeing human-led with D4/role suppression; compliance missing source caveat not invented clause; data-health caveat; priority/dedupe/noise budget/quiet-hours/anti-fatigue; feedback telemetry; precision/recall gate ≥0.8 with throttling; pipeline to Today/cases/tasks/handoffs; tenant isolation. |
+
+### Integration and full gate (exact commands/results)
+
+- `python3 -m pytest evals -q` → `322 passed` (1 existing Starlette/httpx deprecation warning).
+- `MSOE_LLM_EXTERNAL=off python3 -m pytest evals -q` → `322 passed`.
+- `cd web && npx tsc --noEmit && npm test -- --run && npm run build` → tsc exit 0; 16 test files / 70 tests passed; both entries built.
+- `test_p5_integration_wiring.py` → 1 passed (observability auth/metrics/support via wired `create_app`, single CSP header, no `X-Frame-Options`, security middleware active).
+- No leftover `alan-p5-pg*` podman containers; `git diff --check` clean before commits.
+
+### Wave 2 test-defect notes and residual gaps
+
+- P5.4 skill round-trip initially failed because JSONB key reordering changed `SkillPackage.materialize_files()`/`skill.yaml` bytes; fixed in repository by persisting an explicit ordered snapshot JSON string and verifying checksum on load/tamper detection (no assertion weakened).
+- P5.9 initial agent hit step limit before tests; resumed agent completed build/typecheck/tests. A minor defense-in-depth note: frontend host-origin allowlist accepts `"*"` if a host contract ever returned it, but backend config validation rejects wildcard origins (`MSOE_HOST_EMBED_ORIGINS`).
+- Remaining Phase 5A package: P5.6 full API surface route wiring/SSE is **not yet done**; only meta/auth/host/scim/observability routes are mounted. P5.10–P5.18 surface UI, P5.20–P5.26 remaining adapters/capabilities, P5.27–P5.30 docs/deployment/acceptance, and external owner gates E1–E10 remain open. Cloud/HSM adapter is an explicit fail-closed stub; `python-multipart` is not installed locally so upload validation is bytes-level helper; backup covers first-slice tables only; P5.19 pipeline is in-memory until route/persistence wiring.
