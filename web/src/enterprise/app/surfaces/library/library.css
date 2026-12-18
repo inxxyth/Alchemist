@@ -1,0 +1,316 @@
+.alan-library {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  color: var(--alan-app-ink);
+}
+
+.alan-library-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.alan-library-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--alan-app-coral);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.alan-library-header h1 {
+  margin: 0;
+  font-family: var(--alan-app-font-serif);
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.alan-library-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-block-end: 1px solid var(--alan-app-line);
+  padding-block-end: 0.55rem;
+}
+
+.alan-library-tab {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 999px;
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink-2);
+  padding: 0.42rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.alan-library-tab-active {
+  border-color: var(--alan-app-brand);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  font-weight: 600;
+}
+
+.alan-library-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.alan-library-panel h2,
+.alan-library-draft h2,
+.alan-library-draft h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.alan-library-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-library-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel);
+  padding: 0.9rem 1rem;
+  box-shadow: var(--alan-app-shadow);
+}
+
+.alan-library-card h3 {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+}
+
+.alan-library-card p {
+  margin: 0.15rem 0;
+  color: var(--alan-app-ink-2);
+  font-size: 0.88rem;
+}
+
+.alan-library-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block-start: 0.4rem !important;
+}
+
+.alan-library-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 999px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink-2);
+  padding: 0.1rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.alan-library-chip-warn {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
+
+.alan-library-chip-ok {
+  border-color: var(--alan-app-ok);
+  background: var(--alan-app-ok-soft);
+  color: var(--alan-app-ok);
+}
+
+.alan-library-button {
+  border: 1px solid var(--alan-app-brand);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  padding: 0.55rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.alan-library-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.alan-library-button-quiet {
+  border-color: var(--alan-app-line-strong);
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink);
+}
+
+.alan-library-draft,
+.alan-library-detail {
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.alan-library-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.alan-library-detail-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.alan-library-detail-head p {
+  margin: 0.25rem 0 0;
+  color: var(--alan-app-ink-2);
+  font-size: 0.9rem;
+}
+
+.alan-library-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+}
+
+.alan-library-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: 0.84rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-library-field input,
+.alan-library-field textarea {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink);
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+}
+
+.alan-library-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+}
+
+.alan-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  padding-block-start: 0.4rem;
+  border-block-start: 1px solid var(--alan-app-line);
+}
+
+.alan-library-actions .alan-library-field {
+  flex: 1 1 14rem;
+}
+
+.alan-library-block h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--alan-app-muted);
+}
+
+.alan-library-block ul {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  font-size: 0.88rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-library-pre {
+  margin: 0;
+  padding: 0.7rem;
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  border: 1px solid var(--alan-app-line);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.alan-library-state,
+.alan-library-empty {
+  margin: 0;
+  color: var(--alan-app-muted);
+  font-size: 0.92rem;
+}
+
+.alan-library-note {
+  margin: 0;
+  border: 1px solid var(--alan-app-line);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  padding: 0.7rem 0.85rem;
+  font-size: 0.86rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-library-notice {
+  margin: 0;
+  border: 1px solid #b7dcc7;
+  border-radius: 8px;
+  background: var(--alan-app-ok-soft);
+  color: #14533a;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.88rem;
+}
+
+.alan-library-alert {
+  margin: 0;
+  border: 1px solid var(--alan-app-danger-line);
+  border-radius: 8px;
+  background: var(--alan-app-danger-soft);
+  color: #7d261d;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+.alan-library-alert p {
+  margin: 0.25rem 0 0;
+}
+
+.alan-library-refusal {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
+
+@media (max-width: 720px) {
+  .alan-library-card {
+    flex-direction: column;
+  }
+
+  .alan-library-detail-head {
+    flex-direction: column;
+  }
+}
