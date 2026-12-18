@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from agent_core.refusal import RefusalEnvelope, refuse
+from agent_core.skill_commands import SkillCommandService
 from agent_core.work_queue import WorkItemStatus, WorkQueueError, WorkQueueService
 from agent_core.workspace import (
     Thread,
@@ -414,6 +415,9 @@ def build_workspace_router(
     )
     skill_registry = SkillRegistry(audit=audit, clock=_now)
     skill_engine = SkillEngine(registry=skill_registry, audit=audit, clock=_now)
+    skill_commands = SkillCommandService(
+        registry=skill_registry, engine=skill_engine, audit=audit, clock=_now
+    )
     _marketplace_services: dict[int, MarketplaceService] = {}
     _marketplace_signers: dict[int, MarketplaceSigner] = {}
 
@@ -758,8 +762,29 @@ def build_workspace_router(
         refusal_envelope: Optional[RefusalEnvelope] = None
         assistant_text = ""
         follow_ups: list[str] = []
+        slash_outcome = None
 
-        if thread.mode is ThreadMode.WORK and payload.stage_work:
+        try:
+            skills_enabled = settings.feature_enabled(ENTERPRISE_SKILLS_V1)
+        except KeyError:
+            skills_enabled = False
+        if content.startswith("/") and skills_enabled:
+            slash_outcome = skill_commands.handle(
+                actor,
+                content,
+                mode="work" if thread.mode is ThreadMode.WORK else "ask",
+                verified_thread=thread,
+                now=ts,
+            )
+
+        if slash_outcome is not None and slash_outcome.handled:
+            if slash_outcome.kind == "refused" and slash_outcome.refusal is not None:
+                refusal_envelope = slash_outcome.refusal
+                assistant_text = refusal_envelope.message
+            else:
+                assistant_text = slash_outcome.message or ""
+            follow_ups = list(slash_outcome.next_steps)
+        elif thread.mode is ThreadMode.WORK and payload.stage_work:
             try:
                 staged_item = work_queue.create(
                     actor,
@@ -881,6 +906,8 @@ def build_workspace_router(
             response["message"] = refusal_envelope.message
         if staged_item is not None:
             response["staged_work"] = staged_item.to_dict()
+        if slash_outcome is not None and slash_outcome.handled:
+            response["slash_command"] = slash_outcome.to_view()
         return response
 
     def _thread_events(thread: Thread, request_id: str) -> list[dict[str, Any]]:
