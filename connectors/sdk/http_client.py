@@ -193,6 +193,8 @@ class SdkHttpClient:
         *,
         items_key: str = "items",
         next_key: str = "next_cursor",
+        cursor_param: str = "cursor",
+        allow_missing_items: bool = False,
         params: Optional[Mapping[str, Any]] = None,
         max_pages: int = 50,
         max_items: Optional[int] = None,
@@ -207,14 +209,16 @@ class SdkHttpClient:
         for _page in range(min(max_pages, 1000)):
             page_params = dict(params or {})
             if cursor is not None:
-                page_params["cursor"] = cursor
+                page_params[cursor_param] = cursor
             data = self.request_json("GET", path, params=page_params)
-            if not isinstance(data, Mapping) or items_key not in data:
+            if not isinstance(data, Mapping) or (
+                items_key not in data and not allow_missing_items
+            ):
                 raise HttpClientError("paginated response missing items", code="INVALID_RESPONSE")
-            items.extend(data.get(items_key) or ())
+            items.extend((data.get(items_key) if isinstance(data, Mapping) else None) or ())
             if max_items is not None and len(items) >= max_items:
                 return tuple(items)
-            cursor = data.get(next_key)
+            cursor = data.get(next_key) if isinstance(data, Mapping) else None
             if not cursor:
                 return tuple(items)
             if cursor in seen:
