@@ -274,4 +274,27 @@ describe("enterprise app shell", () => {
     expect(ar).toContain('dir="rtl"');
     expect(visibleText(ar)).toContain(appT("errorBoundaryTitle", "ar"));
   });
+
+  it("renders a connected surface through renderSurface without breaking fallback", () => {
+    const state = baseState({
+      flags: { ...DEFAULT_ENTERPRISE_FLAGS, "enterprise.today.v1": true },
+    });
+    const html = renderShell(state, "/today", {
+      renderSurface: (surface) =>
+        surface.id === "today"
+          ? createElement(
+              "section",
+              { "data-test-surface": "today", "data-live": "true" },
+              "Connected live surface",
+            )
+          : null,
+    });
+    expect(html).toContain('data-test-surface="today"');
+    expect(html).toContain('data-live="true"');
+    expect(html).toContain("Connected live surface");
+    expect(html).not.toContain('data-unavailable-reason="not-connected"');
+
+    const noRenderer = renderShell(state, "/today");
+    expect(noRenderer).toContain('data-unavailable-reason="not-connected"');
+  });
 });

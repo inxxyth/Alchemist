@@ -33,6 +33,7 @@ export interface AppShellProps {
   onRetry?: () => void;
   onVerify?: () => void;
   onRevoke?: () => void;
+  renderSurface?: (surface: SurfaceDefinition, state: SessionState) => ReactNode;
 }
 
 const noop = (): void => {};
@@ -163,11 +164,13 @@ function RouteContent({
   path,
   locale,
   onNavigate,
+  renderSurface,
 }: {
   state: SessionState;
   path: string;
   locale: Locale;
   onNavigate: (path: string) => void;
+  renderSurface?: (surface: SurfaceDefinition, state: SessionState) => ReactNode;
 }) {
   const route = resolveRoute(path, state.flags);
   const available = visibleSurfaces(state.flags);
@@ -222,6 +225,9 @@ function RouteContent({
     );
   }
 
+  const connected = renderSurface ? renderSurface(surface, state) : null;
+  if (connected) return <>{connected}</>;
+
   return (
     <section
       className="alan-app-panel"
@@ -261,6 +267,7 @@ export function AppShell({
   onRetry,
   onVerify,
   onRevoke,
+  renderSurface,
 }: AppShellProps) {
   const locale = state.locale;
   const dir = state.direction;
@@ -433,6 +440,7 @@ export function AppShell({
               path={path}
               locale={locale}
               onNavigate={navigate}
+              renderSurface={renderSurface}
             />
           ) : null}
         </main>

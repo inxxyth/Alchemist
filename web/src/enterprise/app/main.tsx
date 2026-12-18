@@ -1,10 +1,36 @@
 import { createRoot } from "react-dom/client";
+import type { ReactNode } from "react";
 
 import "./app.css";
+import "./surfaces/ask-work/ask-work.css";
 import { AppErrorBoundary, AppShell } from "./AppShell";
 import { EnterpriseApi } from "./api";
-import { readRoutePath } from "./routes";
-import { attachHostMessageListener, createSessionStore } from "./session";
+import { readRoutePath, type SurfaceDefinition } from "./routes";
+import { attachHostMessageListener, createSessionStore, type SessionState } from "./session";
+import { AskWorkSurface } from "./surfaces/ask-work/AskWorkSurface";
+import { InvestigateSurface } from "./surfaces/investigate/InvestigateSurface";
+import { TodaySurface } from "./surfaces/today/TodaySurface";
+import { WorkQueueSurface } from "./surfaces/work-queue/WorkQueueSurface";
+
+function renderConnectedSurface(
+  surface: SurfaceDefinition,
+  state: SessionState,
+): ReactNode {
+  if (!state.actor) return null;
+  const props = { actor: state.actor, locale: state.locale };
+  switch (surface.id) {
+    case "today":
+      return <TodaySurface {...props} />;
+    case "ask-work":
+      return <AskWorkSurface {...props} />;
+    case "investigate":
+      return <InvestigateSurface {...props} />;
+    case "work-queue":
+      return <WorkQueueSurface {...props} />;
+    default:
+      return null;
+  }
+}
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -41,6 +67,7 @@ function render(): void {
       <AppShell
         state={state}
         path={currentPath}
+        renderSurface={renderConnectedSurface}
         onNavigate={navigate}
         onToggleLocale={() => {
           store.setLocale(store.getState().locale === "ar" ? "en" : "ar");
