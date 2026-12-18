@@ -115,7 +115,9 @@ _SCAN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?i)\b(?:api[_-]?key|secret[_-]?key|session[_-]?secret|client[_-]?secret"
             r"|access[_-]?token|refresh[_-]?token|auth[_-]?token|password|passwd"
-            r"|db[_-]?password|private[_-]?key)\b\s*[:=]\s*[\"']?([A-Za-z0-9_./+=-]{12,})[\"']?"
+            r"|db[_-]?password|private[_-]?key)\b\s*[:=]\s*"
+            r"(?![A-Za-z_][A-Za-z0-9_]*\s*(?:\(|$|[)\]},#]))"
+            r"[\"']?([A-Za-z0-9_./+=-]{12,})[\"']?"
         ),
     ),
 )
