@@ -1,0 +1,285 @@
+.alan-gm {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  color: var(--alan-app-ink);
+}
+
+.alan-gm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.alan-gm-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--alan-app-coral);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.alan-gm-header h1 {
+  margin: 0;
+  font-family: var(--alan-app-font-serif);
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.alan-gm-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-block-end: 1px solid var(--alan-app-line);
+  padding-block-end: 0.55rem;
+}
+
+.alan-gm-tab {
+  border: 1px solid var(--alan-app-line);
+  border-radius: 999px;
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink-2);
+  padding: 0.42rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.alan-gm-tab-active {
+  border-color: var(--alan-app-brand);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  font-weight: 600;
+}
+
+.alan-gm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.alan-gm-panel h2,
+.alan-gm-panel h3 {
+  margin: 0;
+}
+
+.alan-gm-panel h2 {
+  font-size: 1.15rem;
+}
+
+.alan-gm-panel h3 {
+  font-size: 0.95rem;
+}
+
+.alan-gm-intro,
+.alan-gm-meta,
+.alan-gm-state,
+.alan-gm-empty {
+  margin: 0;
+  color: var(--alan-app-muted);
+  font-size: 0.9rem;
+}
+
+.alan-gm-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.7rem;
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel);
+  padding: 0.9rem;
+}
+
+.alan-gm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: 0.82rem;
+  color: var(--alan-app-ink-2);
+}
+
+.alan-gm-field-wide {
+  flex-basis: 18rem;
+}
+
+.alan-gm-field input {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 8px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink);
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+}
+
+.alan-gm-button {
+  border: 1px solid var(--alan-app-brand);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-brand);
+  color: #fffdf8;
+  padding: 0.55rem 0.95rem;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alan-gm-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.alan-gm-button-quiet {
+  border-color: var(--alan-app-line-strong);
+  background: var(--alan-app-panel);
+  color: var(--alan-app-ink);
+}
+
+.alan-gm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+
+.alan-gm-list,
+.alan-gm-store-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alan-gm-store-list {
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+.alan-gm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel);
+  padding: 0.8rem 0.9rem;
+  box-shadow: var(--alan-app-shadow);
+  overflow-wrap: anywhere;
+}
+
+.alan-gm-card p {
+  margin: 0;
+  color: var(--alan-app-ink-2);
+  font-size: 0.86rem;
+}
+
+.alan-gm-chip {
+  align-self: flex-start;
+  border: 1px solid var(--alan-app-line-strong);
+  border-radius: 999px;
+  background: var(--alan-app-panel-2);
+  color: var(--alan-app-ink-2);
+  padding: 0.1rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.alan-gm-chip-warn {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
+
+.alan-gm-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.6rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+}
+
+.alan-gm-facts dt {
+  color: var(--alan-app-muted);
+}
+
+.alan-gm-facts dd {
+  margin: 0;
+  color: var(--alan-app-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.alan-gm-sources,
+.alan-gm-receipt {
+  border: 1px solid var(--alan-app-line);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-panel-2);
+  padding: 0.8rem 0.9rem;
+}
+
+.alan-gm-sources ul {
+  margin: 0.4rem 0 0;
+  padding-inline-start: 1.1rem;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.alan-gm-receipt {
+  border-color: #b7dcc7;
+  background: var(--alan-app-ok-soft);
+}
+
+.alan-gm-notice {
+  margin: 0;
+  border: 1px solid #b7dcc7;
+  border-radius: 8px;
+  background: var(--alan-app-ok-soft);
+  color: #14533a;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.88rem;
+}
+
+.alan-gm-alert {
+  margin: 0;
+  border: 1px solid var(--alan-app-danger-line);
+  border-radius: 8px;
+  background: var(--alan-app-danger-soft);
+  color: #7d261d;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+.alan-gm-alert p {
+  margin: 0.25rem 0 0;
+}
+
+.alan-gm-refusal {
+  border-color: var(--alan-app-gold);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+}
+
+.alan-gm-acl {
+  border: 1px solid var(--alan-app-gold);
+  border-radius: var(--alan-app-radius-sm);
+  background: var(--alan-app-gold-soft);
+  color: #6b4a12;
+  padding: 0.9rem 1rem;
+}
+
+.alan-gm-acl h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1rem;
+}
+
+.alan-gm-acl p {
+  margin: 0;
+  font-size: 0.9rem;
+}
