@@ -651,6 +651,12 @@ def reset_synthetic_tenants(conn: Any) -> dict[str, int]:
     Other tenants are never touched. No DDL/DROP/TRUNCATE is executed.
     """
     school_tables = (
+        "ent_conversation_message",
+        "ent_conversation_thread",
+        "ent_event_inbox",
+        "ent_work_item",
+        "ent_investigation_record",
+        "ent_approval_notification_state",
         "ent_worker_job",
         "ent_scheduler_run",
         "ent_worker_heartbeat",
