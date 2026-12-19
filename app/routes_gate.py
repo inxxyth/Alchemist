@@ -31,6 +31,11 @@ from alan_platform.tenancy import (
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError
+from app.proactive_runtime import (
+    ProactiveRuntime,
+    dataset_supports_actor,
+    get_runtime_for_app,
+)
 from domain_engines.investigation.approval_inbox import ApprovalInboxService
 from domain_engines.investigation.v1 import (
     InvestigationRecord,
@@ -638,13 +643,75 @@ def build_gate_router(
             for item in work_items
             if item.status.value in ("OPEN", "IN_PROGRESS")
         )
+        proactive_cards: list[dict[str, Any]] = []
+        brief_meta: dict[str, Any] = {"signals": 0, "cases": 0}
+        rhythm = None
+        dataset = getattr(request.app.state, "workspace_dataset", None)
+        if dataset_supports_actor(dataset, actor):
+            try:
+                runtime = getattr(request.app.state, "proactive_runtime", None)
+                if not isinstance(runtime, ProactiveRuntime):
+                    runtime = get_runtime_for_app(
+                        request.app,
+                        audit=state.audit,
+                        approvals=state.approvals,
+                        dispatcher=state.outbox,
+                        clock=effective_clock,
+                    )
+                brief = runtime.brief(dataset, actor, now=effective_clock())
+                if brief is not None:
+                    proactive_cards = [
+                        card.to_dict()
+                        for card in brief.today.cards
+                        if card.bucket in ("DECIDE_NOW", "APPROVE", "REVIEW_TODAY", "FYI", "WATCHING")
+                    ]
+                    brief_meta = {
+                        "signals": len(brief.signals),
+                        "cases": len(brief.cases),
+                    }
+                rhythm = runtime.calendar_for(actor).to_school_rhythm()
+            except (TenantViolation, PrivilegeViolation, ValueError):
+                # A malformed/stale tenant pipeline must not break the brief;
+                # Today falls back to approvals + work tasks honestly.
+                proactive_cards = []
+                rhythm = None
         view = TodayService(
             approvals=approvals,
             tasks=today_tasks,
             clock=effective_clock,
+            rhythm=rhythm,
         ).build(actor)
         payload = view.to_dict()
+        if proactive_cards:
+            existing = {str(card.get("card_id") or "") for card in payload.get("cards", [])}
+            merged = list(payload.get("cards", []))
+            for card in proactive_cards:
+                if str(card.get("card_id") or "") not in existing:
+                    merged.append(card)
+                    existing.add(str(card.get("card_id") or ""))
+            bucket_order = {"DECIDE_NOW": 0, "APPROVE": 1, "REVIEW_TODAY": 2, "FYI": 3, "WATCHING": 4}
+            merged.sort(
+                key=lambda card: (
+                    bucket_order.get(str(card.get("bucket") or ""), 9),
+                    -float(card.get("priority") or 0),
+                    str(card.get("card_id") or ""),
+                )
+            )
+            counts = {name: 0 for name in bucket_order}
+            for card in merged:
+                bucket = str(card.get("bucket") or "")
+                if bucket in counts:
+                    counts[bucket] += 1
+            payload["cards"] = merged
+            payload["counts"] = counts
+            payload["empty"] = not merged
+            payload["empty_message"] = None if merged else "No items need your attention right now."
+            if view.local_date is None and brief is not None:
+                payload["school_day"] = brief.today.school_day
+                payload["rhythm_note"] = brief.today.rhythm_note
+                payload["local_date"] = brief.today.local_date
         payload["feature_flag"] = TODAY_FLAG
+        payload["proactive"] = brief_meta
         return payload
 
     # ------------------------------------------------------------------

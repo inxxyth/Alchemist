@@ -1,14 +1,16 @@
 """Phase 5 P5.6 lane B: Ask & Work, Investigation Canvas and Skills/Marketplace routes.
 
-Route factory for the lead to mount in ``app/api.py``. All state is in-memory
-per router instance using the existing Phase 0-4 domain services. Authentication
-and tenancy come only from the server-injected ``request.state.auth_actor``.
-External model calls are disabled: Ask/Work replies are deterministic offline
-refusals or internal staged work, never fabricated answers.
+Route factory for the lead to mount in ``app/api.py``. Authentication and
+tenancy come only from the server-injected ``request.state.auth_actor``.
+Ask/Work use the offline deterministic path when ``MSOE_LLM_EXTERNAL`` is off
+(or not explicitly enabled), and the configured external AI transport when it
+is on. When the Gate router state is supplied, approval staging and work tasks
+share the same in-memory services as the Gate, Work Queue and Today.
 """
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -77,6 +79,22 @@ from domain_engines.skills.p0 import P0_SKILLS
 from gate.audit import AuditLog
 
 OFFLINE_ENV: Mapping[str, str] = {"MSOE_LLM_EXTERNAL": "off"}
+_TRUTHY = frozenset({"on", "1", "true", "yes"})
+
+
+def _external_ai_enabled(settings: Settings, environ: Optional[Mapping[str, str]] = None) -> bool:
+    source = os.environ if environ is None else environ
+    raw = str(source.get("MSOE_LLM_EXTERNAL", "")).strip().lower()
+    return raw in _TRUTHY and not settings.llm_external_off
+
+
+def _llm_env(settings: Settings) -> Mapping[str, str]:
+    """Build the model runtime env; default to offline unless explicitly on."""
+    if not _external_ai_enabled(settings):
+        return OFFLINE_ENV
+    env = dict(os.environ)
+    env["MSOE_LLM_EXTERNAL"] = "on"
+    return env
 
 _DEFAULT_EVAL_CASES: tuple[dict[str, str], ...] = (
     {"case_id": "tools_read_propose", "check": "only_read_propose_tools"},
@@ -388,6 +406,7 @@ def build_workspace_router(
     *,
     clock: Callable[[], datetime] | None = None,
     marketplace_signer: MarketplaceSigner | None = None,
+    gate_state: Any = None,
 ) -> APIRouter:
     """Build the P5.6 Ask/Work, Investigation and Skills/Marketplace router."""
     router = APIRouter(tags=["workspace"])
@@ -403,12 +422,18 @@ def build_workspace_router(
             )
         return ts
 
-    audit = AuditLog(clock=_now)
-    # No approval-execution path is exposed by this router: messages never
-    # create approvals and work tasks are internal-only. ApprovalService is
-    # therefore intentionally not constructed with any signing material here.
-    workspace = WorkspaceService(approvals=None, audit=audit, clock=_now)
-    work_queue = WorkQueueService(audit=audit, approvals=None, clock=_now)
+    shared_audit = getattr(gate_state, "audit", None) if gate_state is not None else None
+    audit = shared_audit if isinstance(shared_audit, AuditLog) else AuditLog(clock=_now)
+    approvals = getattr(gate_state, "approvals", None) if gate_state is not None else None
+    shared_work_queue = (
+        getattr(gate_state, "work_queue", None) if gate_state is not None else None
+    )
+    workspace = WorkspaceService(approvals=approvals, audit=audit, clock=_now)
+    work_queue = (
+        shared_work_queue
+        if isinstance(shared_work_queue, WorkQueueService)
+        else WorkQueueService(audit=audit, approvals=approvals, clock=_now)
+    )
     investigation_repo = InvestigationRepository(audit=audit, clock=_now)
     investigation_service = InvestigationServiceV1(
         audit=audit, repository=investigation_repo, clock=_now
@@ -763,6 +788,10 @@ def build_workspace_router(
         assistant_text = ""
         follow_ups: list[str] = []
         slash_outcome = None
+        answer_approval_ids: list[str] = []
+        answer_evidence_ids: list[str] = []
+        answer_trace: list[dict[str, Any]] = []
+        planner_meta: dict[str, Any] = {}
 
         try:
             skills_enabled = settings.feature_enabled(ENTERPRISE_SKILLS_V1)
@@ -824,27 +853,68 @@ def build_workspace_router(
                     ],
                 )
             elif thread.mode is ThreadMode.WORK:
-                try:
-                    answer = work_with_ai(
-                        dataset,
-                        actor,
-                        content,
-                        now=ts,
-                        approvals=None,
-                        history=history,
-                        env=OFFLINE_ENV,
-                    )
-                except TenantViolation:
-                    answer = None
+                if _external_ai_enabled(settings) and approvals is None:
                     refusal_envelope = _refuse_plain(
-                        "TENANT_DENIED",
-                        detail="I can't access school records for a different school or group.",
-                        next_steps=["Sign in to the school that owns those records"],
+                        "PLANNER_UNAVAILABLE",
+                        detail=(
+                            "Work mode cannot stage approvals right now because the approval "
+                            "gate is not connected to this workspace."
+                        ),
+                        next_steps=["Reconnect the workspace to the approval gate and try again"],
                     )
+                    answer = None
+                else:
+                    try:
+                        answer = work_with_ai(
+                            dataset,
+                            actor,
+                            content,
+                            now=ts,
+                            approvals=approvals,
+                            history=history,
+                            env=_llm_env(settings),
+                        )
+                    except TenantViolation:
+                        answer = None
+                        refusal_envelope = _refuse_plain(
+                            "TENANT_DENIED",
+                            detail="I can't access school records for a different school or group.",
+                            next_steps=["Sign in to the school that owns those records"],
+                        )
                 if answer is not None:
                     assistant_text = answer.message or answer.refusal.message if answer.refusal else answer.message
                     refusal_envelope = answer.refusal
                     follow_ups = list(answer.follow_ups or answer.suggestions[:3])
+                    planner_meta = dict(getattr(answer, "planner", {}) or {})
+                    for item in getattr(answer, "results", ()) or ():
+                        artifact = getattr(item, "artifact", None)
+                        if artifact is not None:
+                            for evidence in getattr(artifact, "evidence_ledger", ()) or ():
+                                evidence_id = getattr(evidence, "evidence_id", None)
+                                if evidence_id and evidence_id not in answer_evidence_ids:
+                                    answer_evidence_ids.append(str(evidence_id))
+                        topic = getattr(item, "topic", None) or getattr(item, "kind", "") or "records"
+                        answer_trace.append(
+                            {
+                                "tool_name": "run_investigation",
+                                "kind": "read",
+                                "status": "completed",
+                                "detail": f"{topic} evidence gathered",
+                            }
+                        )
+                    for action in getattr(answer, "actions", ()) or ():
+                        approval_id = action.get("approval_id")
+                        if approval_id and str(approval_id) not in answer_approval_ids:
+                            answer_approval_ids.append(str(approval_id))
+                        label = action.get("label") or action.get("action_type") or "Draft action"
+                        answer_trace.append(
+                            {
+                                "tool_name": "stage_work_action",
+                                "kind": "propose",
+                                "status": "completed",
+                                "detail": f"{label} staged for named-human approval",
+                            }
+                        )
             else:
                 try:
                     answer = ask_with_ai(
@@ -854,7 +924,7 @@ def build_workspace_router(
                         now=ts,
                         history=history,
                         clarifications=payload.clarifications or {},
-                        env=OFFLINE_ENV,
+                        env=_llm_env(settings),
                     )
                 except TenantViolation:
                     answer = None
@@ -867,6 +937,23 @@ def build_workspace_router(
                     assistant_text = answer.message or answer.refusal.message if answer.refusal else answer.message
                     refusal_envelope = answer.refusal
                     follow_ups = list(answer.follow_ups or ())
+                    planner_meta = dict(getattr(answer, "planner", {}) or {})
+                    for item in getattr(answer, "results", ()) or ():
+                        artifact = getattr(item, "artifact", None)
+                        if artifact is not None:
+                            for evidence in getattr(artifact, "evidence_ledger", ()) or ():
+                                evidence_id = getattr(evidence, "evidence_id", None)
+                                if evidence_id and evidence_id not in answer_evidence_ids:
+                                    answer_evidence_ids.append(str(evidence_id))
+                        topic = getattr(item, "topic", None) or getattr(item, "kind", "") or "records"
+                        answer_trace.append(
+                            {
+                                "tool_name": "run_investigation",
+                                "kind": "read",
+                                "status": "completed",
+                                "detail": f"{topic} evidence gathered",
+                            }
+                        )
 
             if not assistant_text:
                 assistant_text = (
@@ -877,16 +964,24 @@ def build_workspace_router(
 
         assistant_message_id = ""
         try:
-            tool_trace = (
-                [{"tool_name": "work_queue.propose", "kind": "propose", "status": "completed", "detail": "internal task staged"}]
-                if staged_item is not None
-                else []
-            )
+            tool_trace: list[dict[str, Any]] = []
+            if staged_item is not None:
+                tool_trace.append(
+                    {
+                        "tool_name": "work_queue.propose",
+                        "kind": "propose",
+                        "status": "completed",
+                        "detail": "internal task staged",
+                    }
+                )
+            tool_trace.extend(answer_trace)
             thread = workspace.append_message(
                 actor,
                 thread_id,
                 role="assistant",
                 content=_scrub(assistant_text),
+                evidence_ids=tuple(answer_evidence_ids),
+                approval_ids=tuple(answer_approval_ids),
                 tool_trace=tool_trace,
                 follow_ups=tuple(_scrub(item) for item in follow_ups[:3]),
                 now=ts,
@@ -906,6 +1001,12 @@ def build_workspace_router(
             response["message"] = refusal_envelope.message
         if staged_item is not None:
             response["staged_work"] = staged_item.to_dict()
+        if answer_approval_ids:
+            response["approval_ids"] = list(answer_approval_ids)
+        if answer_evidence_ids:
+            response["evidence_ids"] = list(answer_evidence_ids)
+        if planner_meta:
+            response["planner"] = dict(planner_meta)
         if slash_outcome is not None and slash_outcome.handled:
             response["slash_command"] = slash_outcome.to_view()
         return response

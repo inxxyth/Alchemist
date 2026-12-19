@@ -18,6 +18,7 @@ from app.auth import AuthRuntime, build_auth_router, build_host_router
 from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
 from app.observability_router import build_observability_router
+from app.proactive_runtime import ProactiveRuntime
 from app.routes_enterprise import build_enterprise_router
 from app.routes_gate import build_gate_router
 from app.routes_knowledge import build_knowledge_router
@@ -196,8 +197,20 @@ def create_app(
     app.include_router(build_scim_router(auth_runtime, scim_service))
     app.include_router(build_observability_router(resolved))
     auth_clock = auth_runtime.clock
-    app.include_router(build_gate_router(resolved, clock=auth_clock))
-    app.include_router(build_workspace_router(resolved, clock=auth_clock))
+    gate_router = build_gate_router(resolved, clock=auth_clock)
+    app.include_router(gate_router)
+    gate_state = getattr(gate_router, "gate_state", None)
+    app.state.gate_state = gate_state
+    if gate_state is not None:
+        app.state.proactive_runtime = ProactiveRuntime(
+            audit=gate_state.audit,
+            approvals=gate_state.approvals,
+            dispatcher=gate_state.outbox,
+            clock=auth_clock,
+        )
+    app.include_router(
+        build_workspace_router(resolved, clock=auth_clock, gate_state=gate_state)
+    )
     app.include_router(build_knowledge_router(resolved, clock=auth_clock))
     app.include_router(build_enterprise_router(resolved, clock=auth_clock))
 

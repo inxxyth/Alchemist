@@ -2,7 +2,10 @@
 # Start the Alan bench API with Postgres and the synthetic ERP workspace dataset.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
-for f in "$HOME/.config/alan-test/bench-review.conf" "$HOME/.config/alan-test/bench-postgres.conf"; do
+for f in "$HOME/.config/alan-test/bench-review.conf" "$HOME/.config/alan-test/bench-postgres.conf" "$HOME/.config/alan-test/openrouter.conf"; do
+  # openrouter.conf is optional and sourced last so a bench operator can enable
+  # external AI with free defaults (OPENROUTER_API_KEY, MSOE_LLM_EXTERNAL=on)
+  # without editing the repo or printing secrets.
   [ -f "$f" ] && { set -a; source "$f"; set +a; }
 done
 runtime="${HOME}/.cache/alan-bench"

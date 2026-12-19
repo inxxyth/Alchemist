@@ -38,6 +38,11 @@ from alan_platform.tenancy import ActorContext, PrivilegeViolation, TenantViolat
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError, refusal_payload
+from app.proactive_runtime import (
+    ProactiveRuntime,
+    dataset_supports_actor,
+    get_runtime_for_app,
+)
 from domain_engines.comms.parent_messaging import (
     CommsError,
     InboundReplyService,
@@ -331,6 +336,19 @@ def build_knowledge_router(
             if callable(injected) and not isinstance(injected, ProactivePipeline):
                 return injected(actor)
             return injected
+        dataset = getattr(request.app.state, "workspace_dataset", None)
+        runtime = getattr(request.app.state, "proactive_runtime", None)
+        if dataset_supports_actor(dataset, actor):
+            if not isinstance(runtime, ProactiveRuntime):
+                gate_state = getattr(request.app.state, "gate_state", None)
+                runtime = get_runtime_for_app(
+                    request.app,
+                    audit=getattr(gate_state, "audit", None) or _audit(request),
+                    approvals=getattr(gate_state, "approvals", None) or _approvals(request),
+                    dispatcher=getattr(gate_state, "outbox", None),
+                    clock=resolved_clock,
+                )
+            return runtime.pipeline_for(dataset, actor)
         key = (actor.group_id, actor.school_id)
         pipeline = default_pipelines.get(key)
         if pipeline is None:
@@ -1051,6 +1069,10 @@ def build_knowledge_router(
         ts = _now()
         key = (actor.group_id, actor.school_id)
         run = last_runs.get(key)
+        dataset = getattr(request.app.state, "workspace_dataset", None)
+        runtime = getattr(request.app.state, "proactive_runtime", None)
+        if dataset_supports_actor(dataset, actor) and isinstance(runtime, ProactiveRuntime):
+            run = runtime.latest(dataset, actor) or run
         signals = []
         if run is not None:
             for signal in getattr(run, "signals", ()) or ():
@@ -1111,7 +1133,16 @@ def build_knowledge_router(
                 status_code=400,
             ) from exc
         key = (actor.group_id, actor.school_id)
-        last_runs[key] = run
+        if run.signals or run.cases or key not in last_runs:
+            last_runs[key] = run
+        dataset = getattr(request.app.state, "workspace_dataset", None)
+        runtime = getattr(request.app.state, "proactive_runtime", None)
+        if (
+            dataset_supports_actor(dataset, actor)
+            and isinstance(runtime, ProactiveRuntime)
+            and pipeline is runtime.pipeline_for(dataset, actor)
+        ):
+            runtime.remember(dataset, actor, run)
         visible_signals = [
             signal.to_dict()
             for signal in run.signals
