@@ -195,6 +195,21 @@ def _seed_alpha_domain(cur: Any) -> None:
     actor = "syn-actor-principal"
     approval_id = "syn-approval-001"
     evidence_id = "syn-evidence-001"
+    seed_payload = {"synthetic": True, "template": "synthetic_attendance_notice"}
+    seed_destination = "synthetic-channel"
+    seed_content_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "action_type": "SEND_PARENT_NOTIFICATION",
+                "payload": seed_payload,
+                "destination": seed_destination,
+                "recipients": [],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
     _insert(
         cur,
         "INSERT INTO ent_approval_action (approval_id, group_id, school_id, action_type, "
@@ -203,15 +218,16 @@ def _seed_alpha_domain(cur: Any) -> None:
         "risk_notes, expires_at, status, approver_ids, idempotency_key, "
         "requires_dual_approval, required_approver_roles, version, created_at, updated_at) "
         "VALUES (%s, %s, %s, 'SEND_PARENT_NOTIFICATION', 'EXTERNAL_SEND', 'L3', %s, %s, %s, "
-        "'synthetic-channel', %s, '[]'::jsonb, %s, %s, %s, %s, 'PENDING_HUMAN_APPROVAL', "
+        "%s, %s, '[]'::jsonb, %s, %s, %s, %s, 'PENDING_HUMAN_APPROVAL', "
         "'[]'::jsonb, %s, true, %s, 1, %s, %s) ON CONFLICT DO NOTHING",
         (
             approval_id,
             group_id,
             school_id,
             actor,
-            Jsonb({"synthetic": True, "template": "synthetic_attendance_notice"}),
-            _digest("approval:syn-approval-001"),
+            Jsonb(seed_payload),
+            seed_content_hash,
+            seed_destination,
             Jsonb([evidence_id]),
             Jsonb([{"check": "consent", "ok": True}, {"check": "curfew", "ok": True}]),
             "Synthetic staged notice for demo review",

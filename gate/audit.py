@@ -175,7 +175,10 @@ class AuditLog:
             return len(self._events)
         return sum(1 for e in self._events if e.event_type == event_type)
 
-    def verify_chain(self) -> bool:
+    def verify_chain(
+        self, *, group_id: Optional[str] = None, school_id: Optional[str] = None
+    ) -> bool:
+        _ = (group_id, school_id)
         prev = GENESIS_HASH
         for idx, event in enumerate(self._events, start=1):
             if event.seq != idx or event.prev_hash != prev:

@@ -582,18 +582,41 @@ def build_gate_router(
         if settings.session_secret
         else secrets.token_urlsafe(32)
     )
-    audit = AuditLog(clock=effective_clock)
-    approvals = ApprovalService(
-        audit=audit,
-        signing_secret=signing_secret,
-        clock=effective_clock,
-    )
-    outbox = OutboxDispatcher(
-        approvals=approvals,
-        audit=audit,
-        signing_secret=signing_secret,
-        clock=effective_clock,
-    )
+    database_url = getattr(settings, "database_url", None)
+    if isinstance(database_url, str) and database_url.strip():
+        from app.durable_gate import (
+            PgApprovalService,
+            PgAuditLog,
+            PgOutboxDispatcher,
+        )
+
+        audit = PgAuditLog(database_url, clock=effective_clock)
+        approvals = PgApprovalService(
+            dsn=database_url,
+            audit=audit,
+            signing_secret=signing_secret,
+            clock=effective_clock,
+        )
+        outbox = PgOutboxDispatcher(
+            dsn=database_url,
+            approvals=approvals,
+            audit=audit,
+            signing_secret=signing_secret,
+            clock=effective_clock,
+        )
+    else:
+        audit = AuditLog(clock=effective_clock)
+        approvals = ApprovalService(
+            audit=audit,
+            signing_secret=signing_secret,
+            clock=effective_clock,
+        )
+        outbox = OutboxDispatcher(
+            approvals=approvals,
+            audit=audit,
+            signing_secret=signing_secret,
+            clock=effective_clock,
+        )
     work_queue = WorkQueueService(
         audit=audit,
         approvals=approvals,

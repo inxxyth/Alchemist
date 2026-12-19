@@ -513,9 +513,7 @@ class ObservabilityService:
         memory_changes = 0
         skill_changes = 0
         security_events = 0
-        for event in self._audit.events():
-            if event.group_id != actor.group_id or event.school_id != actor.school_id:
-                continue
+        for event in self._audit.for_tenant(actor.group_id, actor.school_id):
             if event.event_type.startswith("memory."):
                 memory_changes += 1
             if event.event_type.startswith("skill."):

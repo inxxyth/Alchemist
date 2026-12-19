@@ -886,7 +886,9 @@ class AuditExportService:
             raise TenantViolation("cross-tenant audit export denied")
         if after_seq < 0:
             raise ComplianceError("after_seq must be non-negative", code="INVALID_INPUT")
-        if not self._audit.verify_chain():
+        if not self._audit.verify_chain(
+            group_id=actor.group_id, school_id=school_id
+        ):
             raise ComplianceError("audit chain verification failed", code="AUDIT_CHAIN_BROKEN")
         events = [
             event

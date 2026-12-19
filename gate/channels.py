@@ -366,9 +366,7 @@ class StaffApprovalChannel:
         # Tenant/access check through the Gate (raises on cross-tenant).
         self._approvals.get(actor, approval_id)
         entries: list[dict[str, Any]] = []
-        for event in self._audit.events():
-            if event.group_id != actor.group_id or event.school_id != actor.school_id:
-                continue
+        for event in self._audit.for_tenant(actor.group_id, actor.school_id):
             if event.subject_id != approval_id:
                 continue
             if not (

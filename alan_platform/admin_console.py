@@ -202,7 +202,9 @@ class AdminConsoleService:
             },
             "billing": billing,
             "audit": {
-                "chain_verified": self._audit.verify_chain(),
+                "chain_verified": self._audit.verify_chain(
+                    group_id=actor.group_id, school_id=actor.school_id
+                ),
                 "event_count": len(tenant_events),
                 "recent": [event.to_dict() for event in tenant_events[-25:]],
             },

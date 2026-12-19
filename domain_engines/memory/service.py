@@ -1291,9 +1291,7 @@ class MemoryService:
 
     def timeline(self, actor: ActorContext) -> tuple[dict[str, Any], ...]:
         events = []
-        for event in self._audit.events():
-            if event.group_id != actor.group_id or event.school_id != actor.school_id:
-                continue
+        for event in self._audit.for_tenant(actor.group_id, actor.school_id):
             if not event.event_type.startswith("memory."):
                 continue
             events.append(

@@ -572,6 +572,27 @@ class ApprovalRepository(_TenantRepository):
                 row = self._get_row(cur, approval_id)
                 return self._row_to_approval(row) if row is not None else None
 
+    def get_by_idempotency_key(self, idempotency_key: str) -> Optional[Approval]:
+        if not isinstance(idempotency_key, str) or not idempotency_key:
+            return None
+        with _db_errors():
+            with self._cur() as cur:
+                row = _fetchone(
+                    cur,
+                    f"SELECT {self._COLUMNS} FROM ent_approval_action "
+                    "WHERE group_id = %s AND school_id = %s AND idempotency_key = %s",
+                    (self.group_id, self.school_id, idempotency_key),
+                )
+                return self._row_to_approval(row) if row is not None else None
+
+    def next_id(self) -> str:
+        with _db_errors():
+            with self._cur() as cur:
+                row = cur.execute("SELECT nextval('ent_approval_id_seq')").fetchone()
+                if row is None:
+                    raise RepositoryError("The approval identifier could not be allocated.")
+                return f"apr_{int(row[0]):06d}"
+
     def list_pending(self) -> tuple[Approval, ...]:
         return self._list(status=ApprovalStatus.PENDING_HUMAN_APPROVAL.value)
 
@@ -928,6 +949,14 @@ class OutboxRepository(_TenantRepository):
                 if row is None:
                     raise RepositoryError("The outbox record could not be persisted.")
                 return self._entry_from_row(row).record
+
+    def next_id(self) -> str:
+        with _db_errors():
+            with self._cur() as cur:
+                row = cur.execute("SELECT nextval('ent_action_outbox_id_seq')").fetchone()
+                if row is None:
+                    raise RepositoryError("The outbox identifier could not be allocated.")
+                return f"out_{int(row[0]):06d}"
 
     def get_entry(self, outbox_id: str) -> Optional[StoredOutboxEntry]:
         with _db_errors():
