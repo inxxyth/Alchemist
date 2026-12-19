@@ -34,6 +34,8 @@ if [ "${MSOE_BENCH_EXTERNAL_AI:-on}" = "on" ]; then
 else
   export MSOE_LLM_EXTERNAL=off
 fi
+export MSOE_POLICY_MCP_URL="${MSOE_POLICY_MCP_URL:-http://127.0.0.1:8091}"
+export MSOE_POLICY_MCP_TOKEN="${MSOE_POLICY_MCP_TOKEN:-local-bench-policy-mcp-token}"
 nohup python3 -m bench.review_backend >"$runtime/review-backend.log" 2>&1 &
 echo $! >"$runtime/review-backend.pid"
 for _ in $(seq 1 80); do

@@ -38,6 +38,12 @@ External AI was enabled using the OpenRouter key loaded silently from the repo
   - staged approval `apr_000001`, action `parent_circular`, status
     `PENDING_HUMAN_APPROVAL`, destination `gmail:school-verified`
   - zero outbox rows, nothing sent.
+- **Policy MCP live**: `bench/policy_mcp_server.py` fetches official MoE/KHDA/ADEK/SPEA pages live
+  (catalog `domain_engines/knowledge/policy_catalog.py`, sources doc
+  `docs/planning/alan/UAE-POLICY-SOURCES.md`). Live Ask test using
+  `lookup_policy` answered from the MoE National Child Protection Policy page
+  with cited source/revision in 1 tool call, 8.1s. (KHDA/SPEA live fetches can
+  fail upstream; server returns honest 502/503 and client falls back/refuses.)
 - **Unit/integration gates**:
   - `python3 -m pytest evals -q` → 426 passed (plus new school-data test run
     targeted)

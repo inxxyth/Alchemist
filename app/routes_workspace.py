@@ -924,6 +924,15 @@ def build_workspace_router(
                                     "detail": "connected catalog inspected",
                                 }
                             )
+                        elif tool_name == "lookup_policy":
+                            answer_trace.append(
+                                {
+                                    "tool_name": "lookup_policy",
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "live official policy source retrieved/refused",
+                                }
+                            )
                         elif tool_name == "run_investigation":
                             answer_trace.append(
                                 {
@@ -1005,6 +1014,15 @@ def build_workspace_router(
                                     "kind": "read",
                                     "status": "completed",
                                     "detail": "connected catalog inspected",
+                                }
+                            )
+                        elif tool_name == "lookup_policy":
+                            answer_trace.append(
+                                {
+                                    "tool_name": "lookup_policy",
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "live official policy source retrieved/refused",
                                 }
                             )
                         elif tool_name == "run_investigation":

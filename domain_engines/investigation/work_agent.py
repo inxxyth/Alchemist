@@ -47,6 +47,7 @@ from domain_engines.investigation.ai_planner import (
 )
 from domain_engines.investigation.engine import InvestigationEngine
 from domain_engines.investigation.school_data import query_school_records
+from domain_engines.knowledge.policy_tool import lookup_policy, policy_lookup_tool_schema
 from domain_engines.investigation.planner import (
     ScopeError,
     available_data_for_planner,
@@ -260,6 +261,7 @@ def _work_tools() -> list[dict[str, Any]]:
         },
         base["list_available_data"],
         base["query_school_records"],
+        base["lookup_policy"],
         base["run_investigation"],
         {
             "type": "function",
@@ -730,6 +732,14 @@ def work_with_ai(
                     now=now,
                 )
                 messages.append(tool_msg(call_id, name, payload))
+                continue
+
+            if name == "lookup_policy":
+                policy_payload = lookup_policy(
+                    str(args.get("document_id") or ""),
+                    str(args["clause_id"]) if args.get("clause_id") not in (None, "") else None,
+                )
+                messages.append(tool_msg(call_id, name, policy_payload))
                 continue
 
             if name == "run_investigation":

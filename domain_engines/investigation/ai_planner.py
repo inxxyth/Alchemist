@@ -41,6 +41,7 @@ from alan_platform.tenancy import ActorContext
 from domain_engines.investigation.artifact import InvestigationArtifact
 from domain_engines.investigation.engine import InvestigationEngine
 from domain_engines.investigation.school_data import school_data_tool_schema
+from domain_engines.knowledge.policy_tool import policy_lookup_tool_schema
 from domain_engines.investigation.planner import (
     ScopeError,
     ValidatedScope,
@@ -355,6 +356,7 @@ def _tool_schemas() -> list[dict[str, Any]]:
             },
         },
         school_data_tool_schema(),
+        policy_lookup_tool_schema(),
     ]
 
 
@@ -368,7 +370,9 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "- Use run_investigation for deeper why/trend questions about attendance or assessment, "
         "and query_school_records for roster, attendance, assessment, finance, staff, clinic, "
         "compliance and overview aggregates. Every number shown to the user comes from those "
-        "tools and their verified evidence; never make up numbers, names, policy clauses or causes.\n"
+        "tools and their verified evidence; never make up numbers, names, policy clauses or causes. "
+        "For policy/compliance/regulation questions, use lookup_policy against the live official "
+        "Policy MCP and cite its exact source/revision/effective date; if unavailable, refuse.\n"
         "- Read the connected catalog below and, when helpful, call list_available_data. "
         "Use exact grade, section and subject labels from the catalog.\n"
         "- If the question lacks required scope items (topic, grade, subject, section or "

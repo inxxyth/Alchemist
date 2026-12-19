@@ -38,6 +38,7 @@ from domain_engines.investigation.ai_planner import (
 )
 from domain_engines.investigation.engine import InvestigationEngine
 from domain_engines.investigation.school_data import query_school_records, school_data_tool_schema
+from domain_engines.knowledge.policy_tool import lookup_policy, policy_lookup_tool_schema
 from domain_engines.investigation.planner import (
     ScopeError,
     available_data_for_planner,
@@ -118,6 +119,7 @@ def _ask_tools() -> list[dict[str, Any]]:
     return [
         base["list_available_data"],
         base["query_school_records"],
+        base["lookup_policy"],
         base["run_investigation"],
         base["ask_clarification"],
         base["decline_request"],
@@ -136,7 +138,9 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "reasons, call query_school_records for roster, attendance, assessment, finance, "
         "staff, clinic, compliance or overview aggregates, and run_investigation for "
         "deeper why/trend attendance or assessment questions. Ground every fact in "
-        "tool results; never invent numbers, students, names, policy clauses or causes.\n"
+        "tool results; never invent numbers, students, names, policy clauses or causes. "
+        "For policy/compliance questions call lookup_policy and cite its exact official source/revision; "
+        "if the Policy MCP is unavailable, say so plainly.\n"
         "- For conceptual questions (what a measure means, which grades or subjects are "
         "connected, how to read a result, how to investigate something), answer clearly "
         "from the connected data catalog and metric definitions below. Be honest about "
@@ -549,6 +553,14 @@ def ask_with_ai(
                     now=now,
                 )
                 messages.append(tool_msg(call_id, name, payload))
+                continue
+
+            if name == "lookup_policy":
+                policy_payload = lookup_policy(
+                    str(args.get("document_id") or ""),
+                    str(args["clause_id"]) if args.get("clause_id") not in (None, "") else None,
+                )
+                messages.append(tool_msg(call_id, name, policy_payload))
                 continue
 
             if name == "run_investigation":

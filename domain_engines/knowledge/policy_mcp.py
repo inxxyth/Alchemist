@@ -522,8 +522,14 @@ class PolicyHttpTransport:
             Callable[[str, Mapping[str, str], float], Optional[Mapping[str, Any]]]
         ] = None,
     ) -> None:
-        if not isinstance(base_url, str) or not base_url.startswith("https://"):
-            raise ValueError("Policy MCP base_url must use https")
+        loopback_http = isinstance(base_url, str) and (
+            base_url.startswith("http://127.0.0.1:")
+            or base_url.startswith("http://localhost:")
+        )
+        if not isinstance(base_url, str) or not (
+            base_url.startswith("https://") or loopback_http
+        ):
+            raise ValueError("Policy MCP base_url must use https (loopback http allowed)")
         if not callable(token_provider):
             raise ValueError("token_provider must be callable")
         self._base_url = base_url.rstrip("/")
