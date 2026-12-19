@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime
 from typing import Any, Mapping, Optional
 
+from alan_platform.policy import Domain, evaluate_access
 from alan_platform.tenancy import ActorContext, TenantViolation
 
 
@@ -51,6 +52,22 @@ def _section_filter(dataset: Any, actor: ActorContext, section_label: Optional[s
     }
 
 
+def _actor_section_scope(actor: ActorContext) -> Optional[set[str]]:
+    scoped = {
+        str(scope).split(":", 1)[1]
+        for scope in tuple(getattr(actor, "scopes", ()) or ())
+        if isinstance(scope, str) and scope.startswith("section:")
+    }
+    if scoped:
+        return scoped
+    if any(
+        isinstance(scope, str) and scope.startswith("school:")
+        for scope in tuple(getattr(actor, "scopes", ()) or ())
+    ):
+        return None
+    return set()
+
+
 def _student_ids_for(
     dataset: Any,
     actor: ActorContext,
@@ -60,38 +77,84 @@ def _student_ids_for(
 ) -> set[str]:
     students = _school_rows(getattr(dataset, "students", ()), actor)
     sections = _section_filter(dataset, actor, section_label)
+    scope_sections = _actor_section_scope(actor)
+    if scope_sections is not None:
+        if sections:
+            sections &= scope_sections
+        else:
+            sections = set(scope_sections)
     selected = set()
     for student in students:
         if grade not in (None, "") and str(student.grade) != str(grade):
             continue
         if sections and student.section_id not in sections:
             continue
+        if scope_sections is not None and student.section_id not in scope_sections:
+            continue
         if getattr(student, "active", True):
             selected.add(student.student_id)
     return selected
 
 
-def _overview(dataset: Any, actor: ActorContext, now: Optional[datetime]) -> dict[str, Any]:
-    students = _student_ids_for(dataset, actor)
-    sections = _school_rows(dataset.sections, actor)
-    staff = _school_rows(dataset.staff, actor)
-    invoices = _school_rows(dataset.fee_invoices, actor)
-    assessments = _school_rows(dataset.assessments, actor)
-    visits = _school_rows(dataset.clinic_visits, actor)
-    outstanding = sum(
-        float(inv.amount_aed)
-        for inv in invoices
-        if str(inv.status).lower() not in ("paid", "settled")
+DOMAIN_POLICY_MAP: dict[str, Domain] = {
+    "roster": Domain.STUDENT,
+    "attendance": Domain.ATTENDANCE,
+    "assessment": Domain.GRADES,
+    "finance": Domain.FINANCE,
+    "staff": Domain.STAFF,
+    "clinic": Domain.CLINIC,
+    "compliance": Domain.COMMS,
+}
+
+
+def _policy_decision(actor: ActorContext, domain_key: str, now: Optional[datetime]) -> Any:
+    if domain_key == "overview":
+        return evaluate_access(
+            actor, Domain.STUDENT, now=now or datetime.now(timezone.utc)
+        )
+    mapped = DOMAIN_POLICY_MAP.get(domain_key)
+    if mapped is None:
+        return None
+    return evaluate_access(
+        actor, mapped, now=now or datetime.now(timezone.utc)
     )
-    return {
-        "active_students": len(students),
-        "sections": len(sections),
-        "staff": len(staff),
-        "assessments_published": sum(1 for item in assessments if item.published),
-        "clinic_visits": len(visits),
-        "fee_invoices": len(invoices),
-        "fees_outstanding_aed": round(outstanding, 2),
-    }
+
+
+def _overview(
+    dataset: Any,
+    actor: ActorContext,
+    now: Optional[datetime],
+    *,
+    allowed: Optional[Mapping[str, bool]] = None,
+) -> dict[str, Any]:
+    flags = {"roster": True, "staff": True, "assessment": True, "clinic": True, "finance": True}
+    if allowed is not None:
+        flags.update(allowed)
+    facts: dict[str, Any] = {}
+    if flags.get("roster", True):
+        students = _student_ids_for(dataset, actor)
+        facts["active_students"] = len(students)
+        facts["sections"] = len(_school_rows(dataset.sections, actor))
+    if flags.get("staff", True):
+        facts["staff"] = len(_school_rows(dataset.staff, actor))
+    if flags.get("assessment", True):
+        facts["assessments_published"] = sum(
+            1 for item in _school_rows(dataset.assessments, actor) if item.published
+        )
+    if flags.get("clinic", True):
+        facts["clinic_visits"] = len(_school_rows(dataset.clinic_visits, actor))
+    if flags.get("finance", True):
+        invoices = _school_rows(dataset.fee_invoices, actor)
+        facts["fee_invoices"] = len(invoices)
+        facts["fees_outstanding_aed"] = round(
+            sum(
+                float(inv.amount_aed)
+                for inv in invoices
+                if str(inv.status).lower() not in ("paid", "settled")
+            ),
+            2,
+        )
+    return facts
 
 
 def _roster(
@@ -388,8 +451,27 @@ def query_school_records(
         "section_label": section_label or "all",
         "subject": subject or "all",
     }
+    decision = _policy_decision(actor, domain_key, now)
+    if decision is not None and not decision.allowed:
+        return {
+            "status": "refusal",
+            "code": "ACL_DENIED",
+            "domain": domain_key,
+            "message": (
+                f"Your role cannot access {domain_key} records under the school access policy."
+            ),
+            "missing": [f"a role permitted to read {domain_key} records"],
+            "next_steps": [
+                "Ask a school administrator if your role needs this access",
+                "Try a domain your role is authorised to view",
+            ],
+        }
     if domain_key == "overview":
-        facts = _overview(dataset, actor, now)
+        allowed_flags = {}
+        for sub in ("roster", "staff", "assessment", "clinic", "finance"):
+            sub_decision = _policy_decision(actor, sub, now)
+            allowed_flags[sub] = bool(sub_decision is None or sub_decision.allowed)
+        facts = _overview(dataset, actor, now, allowed=allowed_flags)
     elif domain_key == "roster":
         facts = _roster(dataset, actor, grade=grade, section_label=section_label, subject=subject)
     elif domain_key == "attendance":

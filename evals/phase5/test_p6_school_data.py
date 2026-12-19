@@ -71,3 +71,33 @@ def test_school_data_schema_and_domains_are_grounded_and_scoped() -> None:
     outsider = make_actor(school_key="gamma", roles=("principal",))
     with pytest.raises(TenantViolation):
         query_school_records(dataset, outsider, domain="roster", now=AS_OF)
+
+
+def test_school_data_enforces_role_policy_and_section_scope() -> None:
+    dataset = generate(as_of=AS_OF)
+    teacher = make_actor(
+        roles=("teacher",),
+        role_slug="syn-sec-alpha-8b",
+    )
+    roster = query_school_records(dataset, teacher, domain="roster", now=AS_OF)
+    assert roster["status"] == "ok"
+    assert roster["facts"]["active_students"] > 0
+    assert set(roster["facts"]["by_section"]).issubset({"8B"})
+    for denied in ("staff", "finance"):
+        result = query_school_records(dataset, teacher, domain=denied, now=AS_OF)
+        assert result["status"] == "refusal" and result["code"] == "ACL_DENIED"
+        assert "ACL_DENIED" not in result["message"]
+    clinic = query_school_records(dataset, teacher, domain="clinic", now=AS_OF)
+    assert clinic["status"] in ("ok", "refusal")
+    overview = query_school_records(dataset, teacher, domain="overview", now=AS_OF)
+    assert "staff" not in overview["facts"]
+    assert "fees_outstanding_aed" not in overview["facts"]
+
+    principal = make_actor(roles=("principal",))
+    full = query_school_records(dataset, principal, domain="roster", now=AS_OF)
+    assert full["facts"]["active_students"] > roster["facts"]["active_students"]
+    finance = make_actor(roles=("finance",))
+    fin = query_school_records(dataset, finance, domain="finance", now=AS_OF)
+    assert fin["status"] == "ok"
+    denied_staff = query_school_records(dataset, finance, domain="staff", now=AS_OF)
+    assert denied_staff["status"] == "refusal"
