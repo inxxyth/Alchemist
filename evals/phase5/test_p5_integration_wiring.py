@@ -137,3 +137,15 @@ def test_p5_6_routers_are_mounted_behind_auth_and_csrf() -> None:
     assert body["status"] == "refused"
     assert body["code"] == "POLICY_MCP_UNAVAILABLE"
     assert "I can't" in body["message"]
+
+
+def test_health_reports_policy_backend_from_environment(monkeypatch) -> None:
+    monkeypatch.delenv("MSOE_POLICY_MCP_URL", raising=False)
+    app = _app()
+    client = TestClient(app)
+    offline = client.get("/health").json()
+    assert offline["backends"]["policy"] == "not_configured"
+
+    monkeypatch.setenv("MSOE_POLICY_MCP_URL", "http://127.0.0.1:8091")
+    configured = client.get("/health").json()
+    assert configured["backends"]["policy"] == "configured"

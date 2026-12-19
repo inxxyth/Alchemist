@@ -64,7 +64,11 @@ def _health_payload(settings: Settings) -> dict[str, Any]:
         "llm_external": "off" if settings.llm_external_off else "on",
         "backends": {
             "database": "configured" if settings.database_url else "not_configured",
-            "policy": "not_configured",
+            "policy": (
+                "configured"
+                if (os.environ.get("MSOE_POLICY_MCP_URL") or "").strip()
+                else "not_configured"
+            ),
         },
         "feature_flags": _feature_flags(settings),
     }
