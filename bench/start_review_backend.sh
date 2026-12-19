@@ -18,6 +18,22 @@ if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
   echo "port 8000 is in use by an untracked process; stop it first" >&2
   exit 1
 fi
+if [ "${MSOE_BENCH_EXTERNAL_AI:-on}" = "on" ]; then
+  if [ -f ".env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . ./.env
+    set +a
+  fi
+  if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+    echo "MSOE_BENCH_EXTERNAL_AI=on but OPENROUTER_API_KEY is not configured" >&2
+    exit 1
+  fi
+  export MSOE_LLM_EXTERNAL=on
+  export MSOE_INVESTIGATION_PLANNER_MODEL="${MSOE_INVESTIGATION_PLANNER_MODEL:-nvidia/nemotron-3.5-lightning:free}"
+else
+  export MSOE_LLM_EXTERNAL=off
+fi
 nohup python3 -m bench.review_backend >"$runtime/review-backend.log" 2>&1 &
 echo $! >"$runtime/review-backend.pid"
 for _ in $(seq 1 80); do

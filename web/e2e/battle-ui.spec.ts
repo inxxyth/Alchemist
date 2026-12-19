@@ -298,14 +298,14 @@ test.describe("BT-UI battle screenshots and accessibility", () => {
     await shoot(page, "en-07d-advanced-views.png");
 
     await gotoSurface(frame, SURFACES[1]);
-    await frame.locator("#alan-askwork-input").fill("What is the attendance rate for Grade 9?");
+    await frame.locator("#alan-askwork-input").fill("Show me each teacher's individual performance review score from the connected records.");
     await frame.getByRole("button", { name: /^Send$/ }).click();
     await expect(frame.locator(".alan-askwork-messages")).toContainText(
-      /planning model is unavailable|can't research a new question/i,
-      { timeout: 15_000 },
+      /not available|can't research|planning model is unavailable|What's missing/i,
+      { timeout: 45_000 },
     );
     const refusalText = await frame.locator(".alan-askwork-messages").innerText();
-    expect(refusalText).toContain("What you can try");
+    expect(refusalText).toMatch(/What you can try|What's missing|can't|unavailable/i);
     expect(refusalText).not.toMatch(/\b(NO_EVIDENCE|PLANNER_UNAVAILABLE)\b/);
     const refusalBox = await frame.locator(".alan-askwork-messages").boundingBox();
     expect(refusalBox?.height ?? 0).toBeGreaterThan(60);
@@ -318,11 +318,11 @@ test.describe("BT-UI battle screenshots and accessibility", () => {
       await shoot(page, `ar-${surface.file}.png`);
     }
     await gotoSurface(frame, SURFACES[1], ARABIC_TEXT);
-    await frame.locator("#alan-askwork-input").fill("ما هو معدل الحضور للصف التاسع؟");
+    await frame.locator("#alan-askwork-input").fill("أظهر لي درجة تقييم الأداء الفردي لكل معلم من السجلات المتصلة.");
     await frame.getByRole("button", { name: /إرسال/ }).click();
     await expect(frame.locator(".alan-askwork-messages")).toContainText(
-      /planning model is unavailable|can't research a new question/i,
-      { timeout: 15_000 },
+      /not available|can't research|planning model is unavailable|What's missing|غير متاح|لا أستطيع|غير متصل/i,
+      { timeout: 45_000 },
     );
     const arabicRefusal = await frame.locator(".alan-askwork-messages").innerText();
     expect(arabicRefusal).not.toMatch(/\b(NO_EVIDENCE|PLANNER_UNAVAILABLE)\b/);

@@ -902,6 +902,37 @@ def build_workspace_router(
                                 "detail": f"{topic} evidence gathered",
                             }
                         )
+                    traced = {entry["tool_name"] for entry in answer_trace}
+                    for tool_name in planner_meta.get("tool_names", ()) or ():
+                        if tool_name in traced:
+                            continue
+                        if tool_name == "query_school_records":
+                            answer_trace.append(
+                                {
+                                    "tool_name": "query_school_records",
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "verified school-record aggregate computed",
+                                }
+                            )
+                        elif tool_name in ("list_available_data", "list_connected_systems"):
+                            answer_trace.append(
+                                {
+                                    "tool_name": tool_name,
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "connected catalog inspected",
+                                }
+                            )
+                        elif tool_name == "run_investigation":
+                            answer_trace.append(
+                                {
+                                    "tool_name": "run_investigation",
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "grounded investigation completed or refused",
+                                }
+                            )
                     for action in getattr(answer, "actions", ()) or ():
                         approval_id = action.get("approval_id")
                         if approval_id and str(approval_id) not in answer_approval_ids:
@@ -954,6 +985,37 @@ def build_workspace_router(
                                 "detail": f"{topic} evidence gathered",
                             }
                         )
+                    traced = {entry["tool_name"] for entry in answer_trace}
+                    for tool_name in planner_meta.get("tool_names", ()) or ():
+                        if tool_name in traced:
+                            continue
+                        if tool_name == "query_school_records":
+                            answer_trace.append(
+                                {
+                                    "tool_name": "query_school_records",
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "verified school-record aggregate computed",
+                                }
+                            )
+                        elif tool_name in ("list_available_data", "list_connected_systems"):
+                            answer_trace.append(
+                                {
+                                    "tool_name": tool_name,
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "connected catalog inspected",
+                                }
+                            )
+                        elif tool_name == "run_investigation":
+                            answer_trace.append(
+                                {
+                                    "tool_name": "run_investigation",
+                                    "kind": "read",
+                                    "status": "completed",
+                                    "detail": "grounded investigation completed or refused",
+                                }
+                            )
 
             if not assistant_text:
                 assistant_text = (

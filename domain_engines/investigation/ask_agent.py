@@ -37,6 +37,7 @@ from domain_engines.investigation.ai_planner import (
     planner_model,
 )
 from domain_engines.investigation.engine import InvestigationEngine
+from domain_engines.investigation.school_data import query_school_records, school_data_tool_schema
 from domain_engines.investigation.planner import (
     ScopeError,
     available_data_for_planner,
@@ -116,6 +117,7 @@ def _ask_tools() -> list[dict[str, Any]]:
     }
     return [
         base["list_available_data"],
+        base["query_school_records"],
         base["run_investigation"],
         base["ask_clarification"],
         base["decline_request"],
@@ -131,9 +133,10 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "next questions.\n\n"
         "How to work:\n"
         "- For any question about actual school data, trends, comparisons, counts or "
-        "reasons, call run_investigation (one or more, up to three) and ground every "
-        "fact in the tool result. Never invent numbers, students, names, policy clauses "
-        "or causes from memory.\n"
+        "reasons, call query_school_records for roster, attendance, assessment, finance, "
+        "staff, clinic, compliance or overview aggregates, and run_investigation for "
+        "deeper why/trend attendance or assessment questions. Ground every fact in "
+        "tool results; never invent numbers, students, names, policy clauses or causes.\n"
         "- For conceptual questions (what a measure means, which grades or subjects are "
         "connected, how to read a result, how to investigate something), answer clearly "
         "from the connected data catalog and metric definitions below. Be honest about "
@@ -142,8 +145,9 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "missing for a data question, call ask_clarification once with all missing "
         "needs in the same call so the person can choose every answer together before "
         "you continue. Do not guess.\n"
-        "- If the question asks about data that is not connected, call decline_request "
-        "plainly, naming what is missing and what can be researched instead.\n"
+        "- If the question asks for data that is not connected (for example individual "
+        "teacher evaluations or behaviour records), call decline_request plainly, naming "
+        "what is missing and what can be researched instead.\n"
         "- Ask mode is read-only. If the person asks you to send a message, create a "
         "notice, schedule work or change a record, explain that Ask is for questions "
         "and research, and that they can switch to Work mode so Alan can prepare the "
@@ -421,6 +425,7 @@ def ask_with_ai(
     tools = _ask_tools()
     results: list[InvestigationResultItem] = []
     tool_calls_total = 0
+    tool_names_used: list[str] = []
     used_model: Optional[str] = None
     started = time.monotonic()
     final: Optional[dict[str, Any]] = None
@@ -511,6 +516,8 @@ def ask_with_ai(
             call_id = str(call.get("id") or f"call_{tool_calls_total}")
             function = call.get("function") or {}
             name = str(function.get("name") or "")
+            if name and name not in tool_names_used:
+                tool_names_used.append(name)
             try:
                 args = _parse_tool_args(function.get("arguments"))
             except ValueError as exc:
@@ -525,6 +532,23 @@ def ask_with_ai(
                         {"status": "ok", **available_data_for_planner(dataset, actor)},
                     )
                 )
+                continue
+
+            if name == "query_school_records":
+                payload = query_school_records(
+                    dataset,
+                    actor,
+                    domain=str(args.get("domain") or ""),
+                    grade=str(args["grade"]) if args.get("grade") not in (None, "") else None,
+                    section_label=(
+                        str(args["section_label"])
+                        if args.get("section_label") not in (None, "")
+                        else None
+                    ),
+                    subject=str(args["subject"]) if args.get("subject") not in (None, "") else None,
+                    now=now,
+                )
+                messages.append(tool_msg(call_id, name, payload))
                 continue
 
             if name == "run_investigation":
@@ -682,6 +706,7 @@ def ask_with_ai(
             break
 
     meta["tool_calls"] = tool_calls_total
+    meta["tool_names"] = list(tool_names_used)
     meta["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     meta["used_model"] = used_model or requested_model
 

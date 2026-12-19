@@ -198,8 +198,9 @@ def _review_checks() -> tuple[bool, str | None]:
                 assistant_text = str(messages[-1].get("content") or "")
             grounded = (
                 payload.get("status") == "ok"
-                and "connected roster" in assistant_text.lower()
                 and any(ch.isdigit() for ch in assistant_text)
+                and "NO_EVIDENCE" not in assistant_text
+                and (payload.get("refusal") is None)
             )
             ok &= _check(
                 grounded,

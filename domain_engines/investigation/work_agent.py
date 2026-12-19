@@ -46,6 +46,7 @@ from domain_engines.investigation.ai_planner import (
     planner_model,
 )
 from domain_engines.investigation.engine import InvestigationEngine
+from domain_engines.investigation.school_data import query_school_records
 from domain_engines.investigation.planner import (
     ScopeError,
     available_data_for_planner,
@@ -258,6 +259,7 @@ def _work_tools() -> list[dict[str, Any]]:
             },
         },
         base["list_available_data"],
+        base["query_school_records"],
         base["run_investigation"],
         {
             "type": "function",
@@ -424,9 +426,10 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "internal tasks) while keeping every external action behind the Gate.\n\n"
         "How to work:\n"
         "- You can inspect connected systems with list_connected_systems, inspect "
-        "connected school data with list_available_data, gather grounded facts with "
-        "run_investigation, and prepare work with stage_work_action. You may chain "
-        "several tool calls in one goal.\n"
+        "connected school data with list_available_data and query_school_records "
+        "(roster, attendance, assessment, finance, staff, clinic, compliance, overview), "
+        "gather deeper grounded why/trend facts with run_investigation, and prepare work "
+        "with stage_work_action. You may chain several tool calls in one goal.\n"
         "- You cannot send, post, write records, approve, or claim any action was "
         "sent or completed. stage_work_action stores a draft/work item with status "
         "PENDING_HUMAN_APPROVAL; only a named human with authority can approve "
@@ -434,12 +437,11 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "- Never bypass approval even if asked to send immediately; explain that the "
         "work is staged for a named human to approve (or decline a bypass request).\n"
         "- For any communication or task that references school facts (attendance, "
-        "scores, trends), call run_investigation first and pass its investigation "
-        "index in evidence_investigations so the approval links to the evidence. "
-        "Never invent numbers, students, names, policy clauses, fee amounts, or "
-        "causes. If the goal needs data that is not connected (for example specific "
-        "fee balances), say what is missing or use clear placeholders in a draft for "
-        "staff to complete; do not invent values.\n"
+        "scores, trends, finances, roster), call query_school_records or run_investigation "
+        "first and pass investigation indexes in evidence_investigations when available "
+        "so approval links carry evidence. Never invent numbers, students, names, policy "
+        "clauses, fee amounts or causes. If needed data is genuinely not connected, say "
+        "what is missing or use clear placeholders in a draft; do not invent values.\n"
         "- Drafts must be in plain English, courteous and ready for a school leader "
         "to review. Never include raw emails, phone numbers, student IDs or other "
         "personal data in drafts; use audience descriptions and placeholders like "
@@ -599,6 +601,7 @@ def work_with_ai(
     artifact_items: list[tuple[str, Any]] = []
     staged_actions: list[dict[str, Any]] = []
     tool_calls_total = 0
+    tool_names_used: list[str] = []
     used_model: Optional[str] = None
     started = time.monotonic()
     final: Optional[dict[str, Any]] = None
@@ -680,6 +683,8 @@ def work_with_ai(
             call_id = str(call.get("id") or f"call_{tool_calls_total}")
             function = call.get("function") or {}
             name = str(function.get("name") or "")
+            if name and name not in tool_names_used:
+                tool_names_used.append(name)
             try:
                 args = _parse_tool_args(function.get("arguments"))
             except ValueError as exc:
@@ -708,6 +713,23 @@ def work_with_ai(
                         {"status": "ok", **available_data_for_planner(dataset, actor)},
                     )
                 )
+                continue
+
+            if name == "query_school_records":
+                payload = query_school_records(
+                    dataset,
+                    actor,
+                    domain=str(args.get("domain") or ""),
+                    grade=str(args["grade"]) if args.get("grade") not in (None, "") else None,
+                    section_label=(
+                        str(args["section_label"])
+                        if args.get("section_label") not in (None, "")
+                        else None
+                    ),
+                    subject=str(args["subject"]) if args.get("subject") not in (None, "") else None,
+                    now=now,
+                )
+                messages.append(tool_msg(call_id, name, payload))
                 continue
 
             if name == "run_investigation":
@@ -1131,6 +1153,7 @@ def work_with_ai(
             break
 
     meta["tool_calls"] = tool_calls_total
+    meta["tool_names"] = list(tool_names_used)
     meta["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     meta["used_model"] = used_model or requested_model
 

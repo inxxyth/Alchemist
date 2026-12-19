@@ -40,6 +40,7 @@ from alan_platform.pii import scrub_text
 from alan_platform.tenancy import ActorContext
 from domain_engines.investigation.artifact import InvestigationArtifact
 from domain_engines.investigation.engine import InvestigationEngine
+from domain_engines.investigation.school_data import school_data_tool_schema
 from domain_engines.investigation.planner import (
     ScopeError,
     ValidatedScope,
@@ -353,6 +354,7 @@ def _tool_schemas() -> list[dict[str, Any]]:
                 },
             },
         },
+        school_data_tool_schema(),
     ]
 
 
@@ -363,18 +365,19 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "provided tools. You are an AI planner: reason about the question, choose "
         "the right scope, and use tools; never answer from memory or invent data.\n\n"
         "Rules:\n"
-        "- Use run_investigation for factual questions about attendance or assessment. "
-        "Every number shown to the user comes from that tool and its verified evidence; "
-        "never make up numbers, names, policy clauses or causes.\n"
+        "- Use run_investigation for deeper why/trend questions about attendance or assessment, "
+        "and query_school_records for roster, attendance, assessment, finance, staff, clinic, "
+        "compliance and overview aggregates. Every number shown to the user comes from those "
+        "tools and their verified evidence; never make up numbers, names, policy clauses or causes.\n"
         "- Read the connected catalog below and, when helpful, call list_available_data. "
         "Use exact grade, section and subject labels from the catalog.\n"
         "- If the question lacks required scope items (topic, grade, subject, section or "
         "period) and the scope overrides do not provide them, call ask_clarification once "
         "with all missing needs in the same call so the person can choose every answer "
         "together before you continue. Do not guess a grade or subject.\n"
-        "- If the question asks about something not connected (for example clinic visits, "
-        "fees, staffing, behaviour), call decline_request honestly and say which topics "
-        "can be investigated instead.\n"
+        "- If the question asks for data not connected (for example individual teacher "
+        "observations, behaviour records or live policy clauses not available in the "
+        "connected catalog), call decline_request honestly and say what is missing.\n"
         "- Compound questions may need multiple run_investigation calls (for example, "
         "attendance and scores); keep to at most three and compare them in your "
         "interpretation. Do not repeat the same scope.\n"
