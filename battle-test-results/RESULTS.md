@@ -120,3 +120,20 @@
   reachable, Classroom API reachable but 0 active courses. No product fixes
   started yet; next agent should follow `veylora-battletest.md` and record every
   check here.
+
+---
+
+## Round 2 — Vision / external-AI planning (not yet executed)
+
+Round 1 above is the **offline/deterministic platform baseline (Core-100%)**.
+It does not prove the blueprint's live AI/proactive vision because the matrix
+ran with `MSOE_LLM_EXTERNAL=off` and the live workspace routes hardcode the
+offline path.
+
+- Gap analysis: [`BLUEPRINT-GAP-ANALYSIS.md`](BLUEPRINT-GAP-ANALYSIS.md)
+- Highest-impact fix plan: [`ROUND-2-PLAN.md`](ROUND-2-PLAN.md)
+- New external-AI matrix in playbook: `BT-AI-00..10` in
+  [`../veylora-battletest.md`](../veylora-battletest.md)
+
+Next round must run with external AI **on** (free OpenRouter default/fallback
+key outside repo) plus the offline regressions, then record results here.
