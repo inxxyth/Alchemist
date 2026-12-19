@@ -988,6 +988,8 @@ def work_with_ai(
                             evidence_ids.append(evidence.evidence_id)
                     metric_definitions.extend(artifact.metric_definitions)
                 payload_fields = {
+                    "group_id": actor.group_id,
+                    "school_id": actor.school_id,
                     "title": title,
                     "channel": channel,
                     "channel_label": CHANNELS[channel]["label"],

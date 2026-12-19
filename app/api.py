@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 from typing import Any, Callable
 
@@ -18,6 +19,7 @@ from app.auth import AuthRuntime, build_auth_router, build_host_router
 from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
 from app.observability_router import build_observability_router
+from app.outbox_handlers import ClassroomWorkHandler, WorkEmailHandler
 from app.proactive_runtime import ProactiveRuntime
 from app.routes_enterprise import build_enterprise_router
 from app.routes_gate import build_gate_router
@@ -207,6 +209,18 @@ def create_app(
             approvals=gate_state.approvals,
             dispatcher=gate_state.outbox,
             clock=auth_clock,
+        )
+        for action_type in (
+            "parent_circular",
+            "attendance_letter",
+            "fee_reminder",
+            "staff_email",
+        ):
+            gate_state.outbox.register(
+                WorkEmailHandler(name=action_type, env=os.environ)
+            )
+        gate_state.outbox.register(
+            ClassroomWorkHandler(name="classroom_post", env=os.environ)
         )
     app.include_router(
         build_workspace_router(resolved, clock=auth_clock, gate_state=gate_state)
