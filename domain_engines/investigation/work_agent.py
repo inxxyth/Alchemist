@@ -311,6 +311,20 @@ def _work_tools() -> list[dict[str, Any]]:
                             "items": {"type": "integer"},
                             "description": "Optional indexes of grounded investigations already run in this goal whose evidence supports this action.",
                         },
+                        "recipients": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Optional verified recipient IDs (for example 'self') from the configured directory. Never invent email addresses.",
+                        },
+                        "course_id": {
+                            "type": "string",
+                            "description": "Optional Google Classroom course ID for classroom_post actions.",
+                        },
+                        "classroom_kind": {
+                            "type": "string",
+                            "enum": ["announcement", "coursework"],
+                            "description": "Optional Classroom draft kind (default announcement).",
+                        },
                     },
                     "required": [
                         "action_type",
@@ -987,6 +1001,13 @@ def work_with_ai(
                         if evidence.evidence_id not in evidence_ids:
                             evidence_ids.append(evidence.evidence_id)
                     metric_definitions.extend(artifact.metric_definitions)
+                raw_recipients = args.get("recipients")
+                recipients = []
+                if isinstance(raw_recipients, (list, tuple)):
+                    for item in raw_recipients[:10]:
+                        recipient_id = str(item).strip()
+                        if recipient_id and "@" not in recipient_id and recipient_id not in recipients:
+                            recipients.append(recipient_id)
                 payload_fields = {
                     "group_id": actor.group_id,
                     "school_id": actor.school_id,
@@ -1005,6 +1026,14 @@ def work_with_ai(
                     "origin": "work",
                     "origin_label": "Work mode",
                 }
+                if recipients:
+                    payload_fields["recipients"] = recipients
+                course_id = str(args.get("course_id") or "").strip()
+                if course_id:
+                    payload_fields["course_id"] = course_id[:120]
+                classroom_kind = str(args.get("classroom_kind") or "").strip().lower()
+                if classroom_kind in ("announcement", "coursework"):
+                    payload_fields["classroom_kind"] = classroom_kind
                 idempotency_key = hashlib.sha256(
                     json.dumps(
                         {

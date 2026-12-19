@@ -2,7 +2,7 @@
 # Start the Alan bench API with Postgres and the synthetic ERP workspace dataset.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
-for f in "$HOME/.config/alan-test/bench-review.conf" "$HOME/.config/alan-test/bench-postgres.conf" "$HOME/.config/alan-test/openrouter.conf"; do
+for f in "$HOME/.config/alan-test/bench-review.conf" "$HOME/.config/alan-test/bench-postgres.conf" "$HOME/.config/alan-test/openrouter.conf" "$HOME/.config/alan-test/google-oauth.conf" "$HOME/.config/alan-test/work-recipients.conf"; do
   # openrouter.conf is optional and sourced last so a bench operator can enable
   # external AI with free defaults (OPENROUTER_API_KEY, MSOE_LLM_EXTERNAL=on)
   # without editing the repo or printing secrets.
@@ -36,6 +36,16 @@ else
 fi
 export MSOE_POLICY_MCP_URL="${MSOE_POLICY_MCP_URL:-http://127.0.0.1:8091}"
 export MSOE_POLICY_MCP_TOKEN="${MSOE_POLICY_MCP_TOKEN:-local-bench-policy-mcp-token}"
+export MSOE_ALAN_EVENT_WORKER="${MSOE_ALAN_EVENT_WORKER:-on}"
+export MSOE_EVENT_WORKER_INTERVAL="${MSOE_EVENT_WORKER_INTERVAL:-300}"
+if [ -f "$HOME/.config/alan-test/google-tokens.json" ] && [ -n "${MSOE_GOOGLE_CLIENT_ID:-}" ] && [ -n "${MSOE_GOOGLE_CLIENT_SECRET:-}" ]; then
+  _gtoken="$(python3 -m bench.mint_google_token 2>/dev/null || true)"
+  if [ -n "$_gtoken" ]; then
+    export MSOE_GMAIL_ACCESS_TOKEN="$_gtoken"
+    export MSOE_CONNECTOR_GOOGLE_TOKEN="$_gtoken"
+  fi
+  unset _gtoken
+fi
 nohup python3 -m bench.review_backend >"$runtime/review-backend.log" 2>&1 &
 echo $! >"$runtime/review-backend.pid"
 for _ in $(seq 1 80); do

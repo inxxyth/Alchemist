@@ -10,6 +10,7 @@ content-hash-bound, replay-safe ``OutboxDispatcher``.
 """
 from __future__ import annotations
 
+import os
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -710,9 +711,53 @@ def build_gate_router(
                 payload["school_day"] = brief.today.school_day
                 payload["rhythm_note"] = brief.today.rhythm_note
                 payload["local_date"] = brief.today.local_date
+        event_runtime = getattr(request.app.state, "event_worker", None)
+        event_cards = (
+            event_runtime._visible_cards(actor)
+            if event_runtime is not None
+            else []
+        )
+        if event_cards:
+            existing = {str(card.get("card_id") or "") for card in payload.get("cards", [])}
+            merged = list(payload.get("cards", []))
+            for card in event_cards:
+                if str(card.get("card_id") or "") not in existing:
+                    merged.append(card)
+                    existing.add(str(card.get("card_id") or ""))
+            payload["cards"] = merged
+            counts = {name: 0 for name in ("DECIDE_NOW", "APPROVE", "REVIEW_TODAY", "FYI", "WATCHING")}
+            for card in merged:
+                bucket = str(card.get("bucket") or "")
+                if bucket in counts:
+                    counts[bucket] += 1
+            payload["counts"] = counts
+            payload["empty"] = not merged
+            payload["empty_message"] = None if merged else payload.get("empty_message")
         payload["feature_flag"] = TODAY_FLAG
         payload["proactive"] = brief_meta
         return payload
+
+    @router.get("/events")
+    def list_events(request: Request) -> dict[str, Any]:
+        actor = _actor(request)
+        runtime = getattr(request.app.state, "event_worker", None)
+        events = runtime.events(actor) if runtime is not None else []
+        return {"status": "ok", "events": events, "count": len(events)}
+
+    @router.post("/events/poll")
+    def poll_events(request: Request) -> dict[str, Any]:
+        actor = _actor(request)
+        from app.event_worker import EventWorkerRuntime
+
+        runtime = getattr(request.app.state, "event_worker", None)
+        if runtime is None or getattr(runtime.actor, "actor_id", None) != actor.actor_id:
+            runtime = EventWorkerRuntime(
+                request.app,
+                actor=actor,
+                google_token=os.environ.get("MSOE_CONNECTOR_GOOGLE_TOKEN") or None,
+            )
+            request.app.state.event_worker = runtime
+        return {"status": "ok", **runtime.poll_once()}
 
     # ------------------------------------------------------------------
     # Approvals
