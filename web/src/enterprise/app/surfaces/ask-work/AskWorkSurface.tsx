@@ -1217,8 +1217,9 @@ export function AskWorkSurface(props: AskWorkSurfaceProps) {
           },
           onClose: () => {
             if (closed) return;
-            setState((prev) => ({ ...prev, sseState: "reconnecting" }));
-            scheduleReconnect();
+            // The server replays the thread as a finite SSE response and then
+            // closes normally; that is completion, not a dropped connection.
+            setState((prev) => ({ ...prev, sseState: "synced" }));
           },
         },
       });

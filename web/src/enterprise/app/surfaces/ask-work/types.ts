@@ -213,6 +213,7 @@ export type SseState =
   | "idle"
   | "connecting"
   | "open"
+  | "synced"
   | "reconnecting"
   | "closed";
 

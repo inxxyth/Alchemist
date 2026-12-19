@@ -289,6 +289,7 @@ const COPY: Record<string, Pair> = {
     ar: "جارٍ الاتصال بالتحديثات المباشرة…",
   },
   liveOpen: { en: "Live updates connected", ar: "التحديثات المباشرة متصلة" },
+  liveSynced: { en: "Up to date", ar: "محدَّث" },
   liveReconnecting: {
     en: "Live updates interrupted; reconnecting…",
     ar: "انقطعت التحديثات المباشرة؛ جارٍ إعادة الاتصال…",
@@ -622,6 +623,8 @@ export function liveStateLabel(state: string, locale: Locale): string {
   switch (state) {
     case "open":
       return awT("liveOpen", locale);
+    case "synced":
+      return awT("liveSynced", locale);
     case "connecting":
       return awT("liveConnecting", locale);
     case "reconnecting":

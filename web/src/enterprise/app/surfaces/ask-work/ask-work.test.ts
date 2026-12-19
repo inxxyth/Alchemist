@@ -10,6 +10,7 @@ import {
   awT,
   formatWorkedFor,
   hasAwCopy,
+  liveStateLabel,
   plainErrorText,
   sendFailureText,
 } from "./copy";
@@ -1069,5 +1070,17 @@ describe("Ask & Work component rendering", () => {
     expect(html).not.toContain("csrf-preview-token");
     expect(html).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
     expect(html).not.toContain("NO_EVIDENCE");
+  });
+});
+
+
+describe("Ask & Work SSE completion state", () => {
+  it("reports a completed finite stream as up to date, not reconnecting", () => {
+    const en = liveStateLabel("synced", "en");
+    const ar = liveStateLabel("synced", "ar");
+    expect(en).toBe("Up to date");
+    expect(en.toLowerCase()).not.toContain("reconnect");
+    expect(ar).not.toContain("إعادة الاتصال");
+    expect(en).not.toBe(liveStateLabel("reconnecting", "en"));
   });
 });
