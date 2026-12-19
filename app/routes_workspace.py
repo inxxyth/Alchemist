@@ -428,7 +428,17 @@ def build_workspace_router(
     shared_work_queue = (
         getattr(gate_state, "work_queue", None) if gate_state is not None else None
     )
-    workspace = WorkspaceService(approvals=approvals, audit=audit, clock=_now)
+    thread_store = None
+    if (
+        os.environ.get("MSOE_DURABLE_THREADS", "").strip().lower() in ("on", "1", "true", "yes")
+        and getattr(settings, "database_url", None)
+    ):
+        from app.durable_threads import PgThreadStore
+
+        thread_store = PgThreadStore(str(settings.database_url))
+    workspace = WorkspaceService(
+        approvals=approvals, audit=audit, clock=_now, store=thread_store
+    )
     work_queue = (
         shared_work_queue
         if isinstance(shared_work_queue, WorkQueueService)

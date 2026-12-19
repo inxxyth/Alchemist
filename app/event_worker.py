@@ -38,8 +38,10 @@ class EventWorkerRuntime:
         http_get: Optional[Callable[..., Any]] = None,
         env: Optional[Mapping[str, str]] = None,
         clock: Optional[Callable[[], datetime]] = None,
+        dsn: Optional[str] = None,
     ) -> None:
         self.app = app
+        self._dsn = dsn if dsn is not None else os.environ.get("MSOE_DATABASE_URL", "").strip()
         self.actor = actor
         self._token = google_token
         self._classroom_base = (classroom_base or os.environ.get("MSOE_CONNECTOR_GOOGLE_BASE_URL", "https://classroom.googleapis.com")).rstrip("/")
@@ -61,18 +63,101 @@ class EventWorkerRuntime:
             state.event_erp_cursor = None
         return state
 
+    def _db_rows(self, actor: Any) -> list[dict[str, Any]]:
+        if not self._dsn:
+            return []
+        try:
+            import psycopg
+            from psycopg.types.json import Jsonb  # noqa: F401
+            from app.db import tenant_cursor
+            with psycopg.connect(self._dsn, connect_timeout=5) as conn:
+                with tenant_cursor(conn, actor.group_id, actor.school_id) as cur:
+                    cur.execute(
+                        "SELECT event_id, source, event_type, title, text, occurred_at, "
+                        "triage, received_at FROM ent_event_inbox "
+                        "WHERE group_id = %s AND school_id = %s ORDER BY received_at",
+                        (actor.group_id, actor.school_id),
+                    )
+                    rows = cur.fetchall()
+            return [
+                {
+                    "event_id": r[0],
+                    "source": r[1],
+                    "event_type": r[2],
+                    "title": r[3],
+                    "text": r[4],
+                    "occurred_at": r[5],
+                    "triage": dict(r[6] or {}),
+                    "received_at": r[7].isoformat() if r[7] is not None else "",
+                    "group_id": actor.group_id,
+                    "school_id": actor.school_id,
+                }
+                for r in rows
+            ]
+        except Exception:
+            return []
+
+    def _store_event_db(self, actor: Any, record: Mapping[str, Any]) -> None:
+        if not self._dsn:
+            return
+        try:
+            import psycopg
+            from psycopg.types.json import Jsonb
+            from app.db import tenant_cursor
+            with psycopg.connect(self._dsn, connect_timeout=5) as conn:
+                with tenant_cursor(conn, actor.group_id, actor.school_id) as cur:
+                    cur.execute(
+                        "INSERT INTO ent_event_inbox (event_id, group_id, school_id, source, "
+                        "event_type, title, text, occurred_at, triage) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                        "ON CONFLICT (group_id, school_id, event_id) DO NOTHING",
+                        (
+                            record["event_id"], actor.group_id, actor.school_id,
+                            record["source"], record["event_type"], record["title"],
+                            record["text"], str(record["occurred_at"]),
+                            Jsonb(dict(record.get("triage") or {})),
+                        ),
+                    )
+                conn.commit()
+        except Exception:
+            return
+
+    @staticmethod
+    def _card_from_event(event: Mapping[str, Any], actor: Any) -> dict[str, Any]:
+        triage = dict(event.get("triage") or {})
+        return {
+            "card_id": "event-" + hashlib.sha256(str(event["event_id"]).encode()).hexdigest()[:16],
+            "bucket": triage.get("bucket") or "REVIEW_TODAY",
+            "title": triage.get("title") or event.get("title") or "School event",
+            "summary": triage.get("summary") or str(event.get("text") or "")[:240],
+            "why_seeing_this": f"New {event.get('source')} event observed by the background event worker.",
+            "source_type": "connector_event",
+            "source_id": event["event_id"],
+            "priority": 85.0 if triage.get("bucket") == "DECIDE_NOW" else 65.0,
+            "created_at": event.get("received_at") or _iso(),
+            "role_ids": [actor.role_ids[0], "all_staff"],
+        }
+
     def _visible_cards(self, actor: Any) -> list[dict[str, Any]]:
         state = self._keys()
         key = (actor.group_id, actor.school_id)
-        cards = getattr(state, "event_cards", {}).get(key, [])
+        cards = [dict(c) for c in getattr(state, "event_cards", {}).get(key, [])]
+        seen = {c["card_id"] for c in cards}
+        for event in self._db_rows(actor):
+            if (event.get("triage") or {}).get("important"):
+                card = self._card_from_event(event, actor)
+                if card["card_id"] not in seen:
+                    cards.append(card)
+                    seen.add(card["card_id"])
         return [
-            dict(card)
-            for card in cards
+            card for card in cards
             if actor.has_role(*card.get("role_ids", (actor.role_ids[0],)))
             or "all_staff" in card.get("role_ids", ())
         ]
 
     def events(self, actor: Any) -> list[dict[str, Any]]:
+        db_rows = self._db_rows(actor)
+        if db_rows:
+            return db_rows
         state = self._keys()
         return [
             dict(event)
@@ -264,6 +349,7 @@ class EventWorkerRuntime:
         actor = self.actor
         with self._lock:
             state = self._keys()
+            persisted = {row["event_id"] for row in self._db_rows(actor)}
             raw_events = self._poll_classroom() + self._poll_gmail() + self._poll_erp()
             new_count = 0
             important_count = 0
@@ -272,7 +358,7 @@ class EventWorkerRuntime:
             for event in raw_events:
                 event["group_id"] = actor.group_id
                 event["school_id"] = actor.school_id
-                if event["event_id"] in state.event_seen:
+                if event["event_id"] in state.event_seen or event["event_id"] in persisted:
                     continue
                 state.event_seen.add(event["event_id"])
                 new_count += 1
@@ -283,23 +369,10 @@ class EventWorkerRuntime:
                     "received_at": _iso(self._clock()),
                 }
                 state.event_inbox.append(record)
+                self._store_event_db(actor, record)
                 if triage["important"]:
                     important_count += 1
-                    card_id = "event-" + hashlib.sha256(event["event_id"].encode()).hexdigest()[:16]
-                    cards.append(
-                        {
-                            "card_id": card_id,
-                            "bucket": triage["bucket"],
-                            "title": triage["title"],
-                            "summary": triage["summary"],
-                            "why_seeing_this": f"New {event.get('source')} event observed by the background event worker.",
-                            "source_type": "connector_event",
-                            "source_id": event["event_id"],
-                            "priority": 85.0 if triage["bucket"] == "DECIDE_NOW" else 65.0,
-                            "created_at": record["received_at"],
-                            "role_ids": [actor.role_ids[0], "all_staff"],
-                        }
-                    )
+                    cards.append(self._card_from_event(record, actor))
             return {"new_events": new_count, "important": important_count}
 
     def start(self, interval_seconds: float = 300.0) -> None:
