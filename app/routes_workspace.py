@@ -444,7 +444,14 @@ def build_workspace_router(
         if isinstance(shared_work_queue, WorkQueueService)
         else WorkQueueService(audit=audit, approvals=approvals, clock=_now)
     )
-    investigation_repo = InvestigationRepository(audit=audit, clock=_now)
+    shared_artifacts = (
+        getattr(gate_state, "artifacts", None) if gate_state is not None else None
+    )
+    investigation_repo = (
+        shared_artifacts
+        if isinstance(shared_artifacts, InvestigationRepository)
+        else InvestigationRepository(audit=audit, clock=_now)
+    )
     investigation_service = InvestigationServiceV1(
         audit=audit, repository=investigation_repo, clock=_now
     )

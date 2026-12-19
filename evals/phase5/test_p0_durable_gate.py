@@ -24,11 +24,21 @@ from app.durable_gate import (
     PgAuditLog,
     PgOutboxDispatcher,
 )
+from app.durable_workspace import (
+    PgInvestigationRepository,
+    PgNotificationStateStore,
+    PgWorkQueueService,
+)
 from app.errors import ApiError, error_payload
 from app.repositories import EnterpriseRepositories, verify_audit_chain
 from app.routes_gate import build_gate_router
-from evals.phase0.helpers import Clock, RecordingHandler, SECRET
-from evals.synthetic import AS_OF
+from domain_engines.investigation.v1 import (
+    InvestigationPattern,
+    InvestigationQuery,
+    InvestigationServiceV1,
+)
+from evals.phase0.helpers import Clock, RecordingHandler, SECRET, make_actor
+from evals.synthetic import AS_OF, generate
 from gate.approvals import ApprovalStatus
 from gate.action_classifier import ActionClass, AutonomyLevel
 from gate.outbox import OutboxStatus
@@ -392,3 +402,268 @@ def test_gate_routes_stage_approve_execute_and_replay_after_restart(
         assert any(event.event_type == "action.executed" for event in events)
         assert len(repos.outbox.list_records()) == 1
         assert repos.outbox.list_records()[0].status is OutboxStatus.SUCCEEDED
+
+
+def test_pg_work_queue_persists_items_decisions_and_isolation_across_restart(
+    pg_db: Any,
+) -> None:
+    group_id, school_id = _seed_tenant(pg_db.dsn, "wq")
+    other_group, other_school = _seed_tenant(pg_db.dsn, "wq-other")
+    clock = Clock(AS_OF)
+    officer = _actor(group_id, school_id, roles=("attendance_officer",))
+    principal = _actor(
+        group_id,
+        school_id,
+        roles=("principal",),
+        actor_id=f"syn-wq-approver-{uuid.uuid4().hex[:8]}",
+    )
+    colleague_id = f"syn-wq-colleague-{uuid.uuid4().hex[:8]}"
+    other = _actor(other_group, other_school, roles=("principal",))
+
+    _audit, approvals, outbox = _stack(pg_db.dsn, clock)
+    outbox.register(RecordingHandler("parent_attendance_notice"))
+    queue = PgWorkQueueService(
+        pg_db.dsn, audit=_audit, approvals=approvals, outbox=outbox, clock=clock
+    )
+
+    # A Gate-linked item survives restart with its append-only decision log.
+    staged = _stage(approvals, officer, key=f"wq-{uuid.uuid4().hex[:10]}")
+    approved = approvals.approve(principal, staged.id, reason="Synthetic approval")
+    dispatched = outbox.dispatch(principal, staged.id, approved.approval_token or "")
+    assert dispatched.record is not None and dispatched.record.status is OutboxStatus.SUCCEEDED
+    gated = queue.create(
+        officer,
+        title="Follow up on synthetic attendance notice",
+        source="attendance",
+        evidence_refs=("ev_syn_wq_1",),
+        approval_id=staged.id,
+        now=AS_OF,
+    )
+    assert gated.status.value == "WAITING_APPROVAL"
+    done = queue.complete(officer, gated.item_id, outcome_ref="ref-wq-1", now=AS_OF)
+    assert done.status.value == "DONE"
+    assert done.decision_log[-1].outbox_id == dispatched.record.id
+
+    internal = queue.create(
+        officer,
+        title="Prepare synthetic attendance summary",
+        source="request",
+        now=AS_OF,
+    )
+    started = queue.start(officer, internal.item_id, now=AS_OF)
+    assert started.status.value == "IN_PROGRESS"
+    handed = queue.handoff(
+        officer,
+        internal.item_id,
+        to_owner_id=colleague_id,
+        reason="Synthetic handoff for coverage",
+        now=AS_OF,
+    )
+    assert handed.owner_id == colleague_id
+    noted = queue.add_note(
+        principal,
+        internal.item_id,
+        "Synthetic progress note",
+        now=AS_OF,
+    )
+    assert [entry.event for entry in noted.decision_log] == [
+        "created",
+        "started",
+        "handoff",
+        "note",
+    ]
+
+    # New adapter instance after a process restart: no shared memory.
+    audit2, approvals2, outbox2 = _stack(pg_db.dsn, clock)
+    queue2 = PgWorkQueueService(
+        pg_db.dsn, audit=audit2, approvals=approvals2, outbox=outbox2, clock=clock
+    )
+    loaded = queue2.get(officer, gated.item_id)
+    assert loaded.status.value == "DONE"
+    assert loaded.approval_id == staged.id
+    assert loaded.decision_log[-1].event == "completed"
+    assert loaded.decision_log[-1].outcome_ref == "ref-wq-1"
+    listed = queue2.list_items(officer)
+    assert {item.item_id for item in listed} == {gated.item_id, internal.item_id}
+    loaded_internal = queue2.get(officer, internal.item_id)
+    assert loaded_internal.owner_id == colleague_id
+    assert len(loaded_internal.decision_log) == 4
+    with pytest.raises(Exception) as excinfo:
+        queue2.get(other, gated.item_id)
+    assert type(excinfo.value).__name__ == "TenantViolation"
+    filtered = queue2.list_items(principal, status="IN_PROGRESS", owner_id=colleague_id)
+    assert [item.item_id for item in filtered] == [internal.item_id]
+
+    events = audit2.for_tenant(group_id, school_id)
+    assert verify_audit_chain(events) is True
+    assert any(event.event_type == "work_item.completed" for event in events)
+
+
+def _synthetic_dataset_tenant(dsn: str) -> tuple[str, str]:
+    group_id = "syn-group-001"
+    school_id = "syn-school-alpha"
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            "INSERT INTO ent_group (group_id, name) VALUES (%s, %s) "
+            "ON CONFLICT (group_id) DO NOTHING",
+            (group_id, "Synthetic durable investigation group"),
+        )
+        conn.execute(
+            "INSERT INTO ent_school (school_id, group_id, name) VALUES (%s, %s, %s) "
+            "ON CONFLICT (school_id) DO NOTHING",
+            (school_id, group_id, "Synthetic durable investigation school"),
+        )
+    return group_id, school_id
+
+
+def test_pg_investigation_repository_persists_versions_and_replay(pg_db: Any) -> None:
+    group_id, school_id = _synthetic_dataset_tenant(pg_db.dsn)
+    clock = Clock(AS_OF)
+    actor = _actor(group_id, school_id, roles=("principal",))
+    other_group, other_school = _seed_tenant(pg_db.dsn, "inv-other")
+    other = _actor(
+        other_group,
+        other_school,
+        roles=("principal",),
+        actor_id=f"syn-inv-other-{uuid.uuid4().hex[:8]}",
+    )
+    audit = PgAuditLog(pg_db.dsn, clock=clock)
+    repo = PgInvestigationRepository(pg_db.dsn, audit=audit, clock=clock)
+    service = InvestigationServiceV1(audit=audit, repository=repo, clock=clock)
+    dataset = generate()
+    query = InvestigationQuery(
+        topic="attendance",
+        scope={"grade": "8", "subgroups": ["support_plan"]},
+        pattern=InvestigationPattern.TREND_CHANGE_POINT.value,
+        comparator="control_grades",
+    )
+    first = service.investigate(actor, dataset, query, now=AS_OF)
+    assert first.ok and first.record is not None
+    record_id = first.record.record_id
+    assert record_id.startswith("rec_")
+
+    # Restart: load the persisted artifact, verify replay and version history.
+    audit2 = PgAuditLog(pg_db.dsn, clock=clock)
+    repo2 = PgInvestigationRepository(pg_db.dsn, audit=audit2, clock=clock)
+    service2 = InvestigationServiceV1(audit=audit2, repository=repo2, clock=clock)
+    listed = repo2.list(actor)
+    assert [r.record_id for r in listed] == [record_id]
+    restored = repo2.open(actor, record_id, now=AS_OF)
+    assert restored.title == first.record.title
+    assert restored.replay_hash == first.record.replay_hash
+    assert restored.artifact.to_dict() == first.record.artifact.to_dict()
+    assert repo2.verify_replay(actor, record_id, now=AS_OF) is True
+    assert repo2.get_version(actor, record_id, 1, now=AS_OF).record_version == 1
+    with pytest.raises(Exception) as excinfo:
+        repo2.open(other, record_id, now=AS_OF)
+    assert type(excinfo.value).__name__ == "TenantViolation"
+
+    second = service2.investigate(actor, dataset, query, now=AS_OF)
+    assert second.ok and second.record is not None
+    assert second.record.record_id == record_id
+    assert second.record.record_version == 2
+    repo3 = PgInvestigationRepository(
+        pg_db.dsn,
+        audit=PgAuditLog(pg_db.dsn, clock=clock),
+        clock=clock,
+    )
+    assert repo3.get_version(actor, record_id, 2, now=AS_OF).record_version == 2
+    assert len(repo3.list(actor)) == 1
+    events = repo3._audit.for_tenant(group_id, school_id)
+    assert verify_audit_chain(events) is True
+    assert any(event.event_type == "investigation.persisted" for event in events)
+    assert any(event.event_type == "investigation.replayed" for event in events)
+
+
+def test_gate_routes_work_queue_and_notifications_survive_restart(pg_db: Any) -> None:
+    group_id, school_id = _seed_tenant(pg_db.dsn, "wsroutes")
+    officer = _actor(group_id, school_id, roles=("attendance_officer",))
+    principal = _actor(group_id, school_id, roles=("principal",))
+    actors = {"officer": officer, "principal": principal}
+    clock = Clock(AS_OF)
+    app1, _router1, _handlers1 = _route_app(pg_db.dsn, clock, actors=actors)
+    client1 = TestClient(app1, raise_server_exceptions=False)
+
+    created = client1.post(
+        "/api/enterprise/v1/work-queue/tasks",
+        headers={"x-test-actor": "officer"},
+        json={
+            "title": "Synthetic durable task",
+            "source": "request",
+            "evidence_refs": ["ev_syn_route_task"],
+            "note": "Created before restart",
+        },
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["item_id"]
+    assert created.json()["status"] == "OPEN"
+    completed = client1.post(
+        f"/api/enterprise/v1/work-queue/tasks/{task_id}/complete",
+        headers={"x-test-actor": "officer"},
+        json={"note": "Completed before restart", "outcome_ref": "ref-route-wq"},
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["status"] == "DONE"
+
+    staged = client1.post(
+        "/api/enterprise/v1/approvals",
+        headers={"x-test-actor": "officer"},
+        json={
+            "action_type": "parent_attendance_notice",
+            "action_class": "EXTERNAL_SEND",
+            "autonomy_level": "L3",
+            "payload": {
+                "title": "Synthetic route notification",
+                "body": "Synthetic route notification body.",
+            },
+            "destination": "internal://drafts",
+            "recipients": ["syn-guardian-0001"],
+            "idempotency_key": f"ntf-{uuid.uuid4().hex[:10]}",
+            "expires_in_minutes": 60,
+            "recommendation": "Review the synthetic draft.",
+            "evidence_ids": ["ev_syn_ntf_1"],
+        },
+    )
+    assert staged.status_code == 201, staged.text
+    approval_id = staged.json()["approval_id"]
+    notification_id = f"ntf-{approval_id}"
+    notifications = client1.get(
+        "/api/enterprise/v1/notifications", headers={"x-test-actor": "principal"}
+    )
+    assert notifications.status_code == 200, notifications.text
+    item = next(
+        n for n in notifications.json()["notifications"] if n["notification_id"] == notification_id
+    )
+    assert item["status"] == "pending"
+    dismissed = client1.post(
+        f"/api/enterprise/v1/notifications/{notification_id}/dismiss",
+        headers={"x-test-actor": "principal"},
+    )
+    assert dismissed.status_code == 200, dismissed.text
+    assert dismissed.json()["status"] == "dismissed"
+
+    del app1, client1
+    app2, _router2, _handlers2 = _route_app(pg_db.dsn, clock, actors=actors)
+    client2 = TestClient(app2, raise_server_exceptions=False)
+    tasks = client2.get(
+        "/api/enterprise/v1/work-queue/tasks", headers={"x-test-actor": "officer"}
+    )
+    assert tasks.status_code == 200, tasks.text
+    listed = next(i for i in tasks.json()["items"] if i["item_id"] == task_id)
+    assert listed["status"] == "DONE"
+    decisions = client2.get(
+        "/api/enterprise/v1/work-queue/decisions", headers={"x-test-actor": "officer"}
+    )
+    assert decisions.status_code == 200, decisions.text
+    matching = [d for d in decisions.json()["decisions"] if d["item_id"] == task_id]
+    assert [d["event"] for d in matching] == ["created", "completed"]
+    notifications2 = client2.get(
+        "/api/enterprise/v1/notifications", headers={"x-test-actor": "principal"}
+    )
+    assert notifications2.status_code == 200, notifications2.text
+    item2 = next(
+        n
+        for n in notifications2.json()["notifications"]
+        if n["notification_id"] == notification_id
+    )
+    assert item2["status"] == "dismissed"

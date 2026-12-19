@@ -158,25 +158,44 @@ def build_knowledge_router(
     settings: Settings,
     *,
     clock: Callable[[], datetime] | None = None,
+    gate_state: Any = None,
 ) -> APIRouter:
-    """Build the P5.6 lane C router with per-router in-memory services."""
+    """Build the P5.6 lane C router sharing Gate services when supplied."""
     _ = settings  # flags/auth are enforced by middleware; this lane has no flag
     resolved_clock: Callable[[], datetime] = clock or (
         lambda: datetime.now(timezone.utc)
     )
     router = APIRouter(tags=["knowledge", "memory", "proactive", "comms"])
 
-    # Per-router default services (offline, in-memory, no network/transports).
-    default_audit = AuditLog(clock=resolved_clock)
-    default_secret = secrets.token_urlsafe(32)
-    default_approvals = ApprovalService(
-        audit=default_audit, signing_secret=default_secret, clock=resolved_clock
+    # Shared Gate services when mounted in the app; per-router defaults keep
+    # isolated route tests offline and in-memory.
+    shared_audit = getattr(gate_state, "audit", None) if gate_state is not None else None
+    default_audit = (
+        shared_audit if isinstance(shared_audit, AuditLog) else AuditLog(clock=resolved_clock)
     )
-    default_dispatcher = OutboxDispatcher(
-        approvals=default_approvals,
-        audit=default_audit,
-        signing_secret=default_secret,
-        clock=resolved_clock,
+    default_secret = secrets.token_urlsafe(32)
+    shared_approvals = (
+        getattr(gate_state, "approvals", None) if gate_state is not None else None
+    )
+    default_approvals = (
+        shared_approvals
+        if isinstance(shared_approvals, ApprovalService)
+        else ApprovalService(
+            audit=default_audit, signing_secret=default_secret, clock=resolved_clock
+        )
+    )
+    shared_dispatcher = (
+        getattr(gate_state, "outbox", None) if gate_state is not None else None
+    )
+    default_dispatcher = (
+        shared_dispatcher
+        if isinstance(shared_dispatcher, OutboxDispatcher)
+        else OutboxDispatcher(
+            approvals=default_approvals,
+            audit=default_audit,
+            signing_secret=default_secret,
+            clock=resolved_clock,
+        )
     )
     default_policy_client = PolicyMCPClient(
         _UnconfiguredPolicyTransport(),

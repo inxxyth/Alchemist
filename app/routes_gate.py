@@ -171,6 +171,7 @@ class GateRouteState:
     notification_acknowledged: set[tuple[str, str, str, str]] = field(
         default_factory=set
     )
+    notification_store: Any = None
 
 
 def _notification_key(
@@ -589,6 +590,11 @@ def build_gate_router(
             PgAuditLog,
             PgOutboxDispatcher,
         )
+        from app.durable_workspace import (
+            PgInvestigationRepository,
+            PgNotificationStateStore,
+            PgWorkQueueService,
+        )
 
         audit = PgAuditLog(database_url, clock=effective_clock)
         approvals = PgApprovalService(
@@ -604,6 +610,22 @@ def build_gate_router(
             signing_secret=signing_secret,
             clock=effective_clock,
         )
+        work_queue = PgWorkQueueService(
+            database_url,
+            audit=audit,
+            approvals=approvals,
+            outbox=outbox,
+            clock=effective_clock,
+        )
+        artifacts = PgInvestigationRepository(
+            database_url,
+            audit=audit,
+            clock=effective_clock,
+        )
+        notification_store = PgNotificationStateStore(
+            database_url,
+            clock=effective_clock,
+        )
     else:
         audit = AuditLog(clock=effective_clock)
         approvals = ApprovalService(
@@ -617,18 +639,19 @@ def build_gate_router(
             signing_secret=signing_secret,
             clock=effective_clock,
         )
-    work_queue = WorkQueueService(
-        audit=audit,
-        approvals=approvals,
-        outbox=outbox,
-        clock=effective_clock,
-    )
+        work_queue = WorkQueueService(
+            audit=audit,
+            approvals=approvals,
+            outbox=outbox,
+            clock=effective_clock,
+        )
+        artifacts = InvestigationRepository(audit=audit, clock=effective_clock)
+        notification_store = None
     notifications = ApprovalNotificationService(
         approvals=approvals,
         audit=audit,
         clock=effective_clock,
     )
-    artifacts = InvestigationRepository(audit=audit, clock=effective_clock)
     state = GateRouteState(
         clock=effective_clock,
         audit=audit,
@@ -637,6 +660,7 @@ def build_gate_router(
         work_queue=work_queue,
         notifications=notifications,
         artifacts=artifacts,
+        notification_store=notification_store,
     )
 
     router = APIRouter(prefix="/api/enterprise/v1", tags=["gate"])
@@ -1170,13 +1194,20 @@ def build_gate_router(
         items: list[dict[str, Any]] = []
         for delivery in deliveries:
             notification_id = f"ntf-{delivery.approval_id}"
-            key = _notification_key(actor, notification_id)
-            if key in state.notification_dismissed:
-                item_status = "dismissed"
-            elif key in state.notification_acknowledged:
-                item_status = "acknowledged"
+            if state.notification_store is not None:
+                stored = state.notification_store.get(actor, notification_id)
+                if stored in ("dismissed", "acknowledged"):
+                    item_status = stored
+                else:
+                    item_status = "pending"
             else:
-                item_status = "pending"
+                key = _notification_key(actor, notification_id)
+                if key in state.notification_dismissed:
+                    item_status = "dismissed"
+                elif key in state.notification_acknowledged:
+                    item_status = "acknowledged"
+                else:
+                    item_status = "pending"
             items.append(
                 {
                     "notification_id": notification_id,
@@ -1228,12 +1259,18 @@ def build_gate_router(
             )
         key = _notification_key(actor, notification_id)
         if action == "dismiss":
-            state.notification_dismissed.add(key)
-            state.notification_acknowledged.discard(key)
+            if state.notification_store is not None:
+                state.notification_store.set(actor, notification_id, "dismissed")
+            else:
+                state.notification_dismissed.add(key)
+                state.notification_acknowledged.discard(key)
             message = "Notification dismissed in the app. Nothing was sent externally."
         else:
-            state.notification_acknowledged.add(key)
-            state.notification_dismissed.discard(key)
+            if state.notification_store is not None:
+                state.notification_store.set(actor, notification_id, "acknowledged")
+            else:
+                state.notification_acknowledged.add(key)
+                state.notification_dismissed.discard(key)
             message = "Notification acknowledged in the app. Nothing was sent externally."
         return {
             "notification_id": notification_id,

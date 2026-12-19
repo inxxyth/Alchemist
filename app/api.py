@@ -225,7 +225,7 @@ def create_app(
     app.include_router(
         build_workspace_router(resolved, clock=auth_clock, gate_state=gate_state)
     )
-    app.include_router(build_knowledge_router(resolved, clock=auth_clock))
+    app.include_router(build_knowledge_router(resolved, clock=auth_clock, gate_state=gate_state))
     app.include_router(build_enterprise_router(resolved, clock=auth_clock))
 
     app.add_middleware(AuthMiddleware, runtime=auth_runtime)

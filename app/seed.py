@@ -239,7 +239,12 @@ def _seed_alpha_domain(cur: Any) -> None:
             SEED_NOW,
         ),
     )
-    prev_hash = "0" * 64
+    latest = cur.execute(
+        "SELECT record_hash FROM ent_audit_log "
+        "WHERE group_id = %s AND school_id = %s ORDER BY seq DESC LIMIT 1",
+        (group_id, school_id),
+    ).fetchone()
+    prev_hash = str(latest[0]) if latest is not None else "0" * 64
     for event_id, event_type, subject_id, payload in (
         (
             "syn-audit-001",
@@ -260,7 +265,6 @@ def _seed_alpha_domain(cur: Any) -> None:
             (group_id, school_id, event_id),
         ).fetchone()
         if existing is not None:
-            prev_hash = str(existing[1])
             continue
         seq = int(
             cur.execute(
