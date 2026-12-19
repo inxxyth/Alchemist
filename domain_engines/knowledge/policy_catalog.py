@@ -1,60 +1,67 @@
-"""Curated catalog of official UAE education policy source pages.
+"""Curated catalog of official education policy source pages.
 
 Only IDs/metadata live here; policy text is fetched live from the official
 authority URL by the Policy MCP server. Never treat this catalog as policy
-content or a hardcoded policy pack.
+content or a hardcoded policy pack. Source metadata is stored as data in
+``data/policy_sources.json`` so production modules carry no policy text.
 """
 from __future__ import annotations
 
+import json
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
-POLICY_SOURCES: dict[str, dict[str, str]] = {
-    "moe.legislations": {
-        "authority": "UAE Ministry of Education (MoE)",
-        "title": "UAE Ministry of Education — Legislations",
-        "url": "https://moe.gov.ae/en/about-us/legislations",
-    },
-    "moe.child_protection": {
-        "authority": "UAE Ministry of Education (MoE)",
-        "title": "National Child Protection Policy in Educational Institutions",
-        "url": "https://moe.gov.ae/en/about-us/legislations/Pages/National-Child-Protection-Policy-in-Educational-Institutions.aspx",
-    },
-    "moe.student_assessment_2026_2027": {
-        "authority": "UAE Ministry of Education (MoE)",
-        "title": "Student Assessment Policy Guide 2026–2027",
-        "url": "https://www.moe.gov.ae/en/guides/Pages/Student-Assessment-Policy-Guide-2026-2027.aspx",
-    },
-    "khda.private_school_regulations": {
-        "authority": "Knowledge and Human Development Authority (KHDA), Dubai",
-        "title": "KHDA — Private Schools Regulations",
-        "url": "https://web.khda.gov.ae/en/About-Us/Legislation/Private-School-Regulation",
-    },
-    "khda.safeguarding_framework": {
-        "authority": "Knowledge and Human Development Authority (KHDA), Dubai",
-        "title": "Policy Framework for Safeguarding and Learner Protection in Dubai's Private Educational Institutions",
-        "url": "https://web.khda.gov.ae/en/Guides/Education-Providers/Policy-Framework-for-Safeguarding-and-Learner-Prot",
-    },
-    "adek.school_policies": {
-        "authority": "Abu Dhabi Department of Education and Knowledge (ADEK)",
-        "title": "ADEK — School Policies",
-        "url": "https://www.adek.gov.ae/Education-System/Education-Policies/School-Policies",
-    },
-    "adek.private_schools": {
-        "authority": "Abu Dhabi Department of Education and Knowledge (ADEK)",
-        "title": "ADEK — Private Schools",
-        "url": "https://adek.gov.ae/Education-System/Private-Schools",
-    },
-    "spea.policies_and_legislation": {
-        "authority": "Sharjah Private Education Authority (SPEA)",
-        "title": "SPEA — Policies and Legislation",
-        "url": "https://spea.shj.ae/en/sources/policies-and-legislation",
-    },
-    "spea.guidelines": {
-        "authority": "Sharjah Private Education Authority (SPEA)",
-        "title": "SPEA — Laws and Regulations / Guidelines",
-        "url": "https://spea.shj.ae/en/resources-and-data/guidelines",
-    },
-}
+_CATALOG_PATH = Path(__file__).resolve().parents[2] / "data" / "policy_sources.json"
+
+
+@lru_cache(maxsize=1)
+def _load_sources() -> dict[str, dict[str, str]]:
+    raw = json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not raw:
+        raise RuntimeError("policy source catalog is empty or malformed")
+    sources: dict[str, dict[str, str]] = {}
+    for doc_id, meta in raw.items():
+        if not isinstance(meta, dict):
+            raise RuntimeError(f"policy source {doc_id!r} metadata must be an object")
+        sources[str(doc_id)] = {
+            "authority": str(meta["authority"]),
+            "title": str(meta["title"]),
+            "url": str(meta["url"]),
+        }
+    return sources
+
+
+class _PolicySourcesProxy(dict[str, dict[str, str]]):
+    def _sources(self) -> dict[str, dict[str, str]]:
+        return _load_sources()
+
+    def __getitem__(self, key: str) -> dict[str, str]:
+        return self._sources()[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._sources()
+
+    def __iter__(self) -> Any:
+        return iter(self._sources())
+
+    def __len__(self) -> int:
+        return len(self._sources())
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._sources().get(key, default)
+
+    def keys(self) -> Any:
+        return self._sources().keys()
+
+    def items(self) -> Any:
+        return self._sources().items()
+
+    def values(self) -> Any:
+        return self._sources().values()
+
+
+POLICY_SOURCES: dict[str, dict[str, str]] = _PolicySourcesProxy()
 
 
 def catalog_entries() -> list[dict[str, str]]:

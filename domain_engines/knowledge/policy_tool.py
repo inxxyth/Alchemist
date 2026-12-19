@@ -21,8 +21,8 @@ def policy_lookup_tool_schema() -> dict[str, Any]:
         "function": {
             "name": "lookup_policy",
             "description": (
-                "Look up live UAE education policy/regulation text from the configured "
-                "official Policy MCP (Ministry of Education, KHDA, ADEK, SPEA). Returns "
+                "Look up live education policy/regulation text from the configured "
+                "official Policy MCP (catalog of education authorities). Returns "
                 "the official source URL, title, revision, effective date, citation and "
                 "clauses. Never invent policy clauses; if unavailable, report the plain "
                 "refusal and what is missing. Use for compliance/policy questions only."
