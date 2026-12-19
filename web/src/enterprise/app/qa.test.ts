@@ -132,6 +132,7 @@ describe("QA accessibility and RTL across new surfaces", () => {
     benchmarks: null,
     compliance: null,
     drills: null,
+    connectors: null,
     staged: null,
   };
   const advancedState: AdvancedState = {

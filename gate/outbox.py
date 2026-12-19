@@ -190,6 +190,10 @@ class OutboxDispatcher:
         self._records_by_id: dict[str, OutboxRecord] = {}
         self._counter = 0
 
+    @property
+    def handler_names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._handlers))
+
     def register(self, handler: GuardedHandler) -> None:
         if not isinstance(handler, GuardedHandler):
             raise OutboxError(

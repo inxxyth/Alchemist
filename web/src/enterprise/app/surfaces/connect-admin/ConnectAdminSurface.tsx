@@ -77,6 +77,7 @@ export interface ConnectAdminState {
   benchmarks: GroupBenchmarkResponse | null;
   compliance: Record<string, unknown> | null;
   drills: unknown[] | null;
+  connectors: Record<string, unknown> | null;
   staged: AdminReceipt | null;
 }
 
@@ -142,7 +143,17 @@ interface Copy {
   drillsNote: string;
   connectorsTitle: string;
   connectorsNote: string;
+  connectorsLiveNote: string;
   connectorsOutbox: string;
+  connectorsHandlers: string;
+  connectorsWorker: string;
+  connectorsWorkerRunning: string;
+  connectorsWorkerStopped: string;
+  connectorsEventsSeen: string;
+  connectorStatusConfigured: string;
+  connectorStatusNotConfigured: string;
+  connectorVerified: string;
+  connectorExecution: string;
   refusalTitle: string;
   errorTitle: string;
   secretNote: string;
@@ -221,7 +232,18 @@ const COPY: Record<"en" | "ar", Copy> = {
     connectorsTitle: "Connector and data health",
     connectorsNote:
       "Live school connectors, sync freshness, schema-drift and error-budget feeds are not connected in this deployment yet. Connector setup and health reporting arrive with the integration pack; nothing here is simulated.",
+    connectorsLiveNote:
+      "Connector status comes from this deployment's configuration and the background event worker. No credentials or secret values are ever shown.",
     connectorsOutbox: "Outbox delivery health",
+    connectorsHandlers: "Registered outbox handlers",
+    connectorsWorker: "Background event worker",
+    connectorsWorkerRunning: "Running",
+    connectorsWorkerStopped: "Not running",
+    connectorsEventsSeen: "Events observed",
+    connectorStatusConfigured: "Configured",
+    connectorStatusNotConfigured: "Not configured",
+    connectorVerified: "Observed live activity",
+    connectorExecution: "Execution path",
     refusalTitle: "That action is blocked for now",
     errorTitle: "That could not be completed",
     secretNote: "Secrets are never shown here. Credentials are referenced by environment variable name only.",
@@ -298,7 +320,18 @@ const COPY: Record<"en" | "ar", Copy> = {
     connectorsTitle: "صحة الموصلات والبيانات",
     connectorsNote:
       "موصلات المدارس الحية وتحديث المزامنة وانحراف المخطط وميزانية الأخطاء غير متصلة في هذا النشر بعد. يأتي إعداد الموصلات وتقارير صحتها مع حزمة التكامل؛ لا شيء هنا محاكى.",
+    connectorsLiveNote:
+      "تأتي حالة الموصلات من إعداد هذا النشر ومن عامل الأحداث الخلفي. لا تُعرض بيانات اعتماد أو قيم سرية أبداً.",
     connectorsOutbox: "صحة تسليم الصادر",
+    connectorsHandlers: "معالجات الصادر المسجلة",
+    connectorsWorker: "عامل الأحداث الخلفي",
+    connectorsWorkerRunning: "يعمل",
+    connectorsWorkerStopped: "لا يعمل",
+    connectorsEventsSeen: "الأحداث الملاحظة",
+    connectorStatusConfigured: "مُهيّأ",
+    connectorStatusNotConfigured: "غير مُهيّأ",
+    connectorVerified: "نشاط مباشر مُلاحظ",
+    connectorExecution: "مسار التنفيذ",
     refusalTitle: "هذا الإجراء محجوب حالياً",
     errorTitle: "تعذر إكمال ذلك",
     secretNote: "لا تُعرض الأسرار هنا أبداً. تُشار إلى بيانات الاعتماد باسم متغير البيئة فقط.",
@@ -844,12 +877,83 @@ export function ConnectorsPanel({
 }): ReactElement {
   const c = copy(locale);
   const outbox = state.outbox ?? [];
+  const status = asRecord(state.connectors);
+  const connectors = Array.isArray(status?.connectors)
+    ? (status?.connectors as Array<Record<string, unknown>>).filter(
+        (item): item is Record<string, unknown> => asRecord(item) !== null,
+      )
+    : [];
+  const handlers = Array.isArray(status?.outbox_handlers)
+    ? (status?.outbox_handlers as unknown[]).map((item) => String(item))
+    : [];
+  const worker = asRecord(status?.event_worker);
+  const hasLive = connectors.length > 0;
+  const workerRunning = worker?.running === true;
+  const eventsSeen = typeof worker?.event_count === "number" ? worker.event_count : 0;
   return (
     <div className="alan-admin-panel" role="tabpanel" aria-label={c.tabs.connectors}>
       <h2>{c.connectorsTitle}</h2>
-      <p className="alan-admin-note" role="note" data-connectors-provisioned="false">
-        {c.connectorsNote}
-      </p>
+      {hasLive ? (
+        <>
+          <p className="alan-admin-note" role="note" data-connectors-provisioned="true">
+            {c.connectorsLiveNote}
+          </p>
+          <section className="alan-admin-card" data-role="connector-status-list">
+            <h3>{c.connectorsTitle}</h3>
+            <ul className="alan-admin-connectors">
+              {connectors.map((connector) => {
+                const configured = connector.status === "configured";
+                const connectorId = String(connector.connector_id ?? "");
+                return (
+                  <li
+                    key={connectorId}
+                    data-connector-id={connectorId}
+                    data-connector-status={String(connector.status ?? "")}
+                  >
+                    <strong>{String(connector.display_name ?? connectorId)}</strong>{" "}
+                    <span className="alan-admin-badge">
+                      {configured ? c.connectorStatusConfigured : c.connectorStatusNotConfigured}
+                    </span>
+                    {connector.verified === true ? (
+                      <span className="alan-admin-badge" data-connector-verified="true">
+                        {c.connectorVerified}
+                      </span>
+                    ) : null}
+                    <p className="alan-admin-note">{String(connector.note ?? "")}</p>
+                    <p className="alan-admin-note">
+                      {c.connectorExecution}: {String(connector.execution_path ?? "")}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          <section className="alan-admin-card" data-role="outbox-handlers">
+            <h3>{c.connectorsHandlers}</h3>
+            {handlers.length === 0 ? (
+              <p className="alan-admin-empty">{c.outboxEmpty}</p>
+            ) : (
+              <ul>
+                {handlers.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section className="alan-admin-card" data-role="event-worker-status">
+            <h3>{c.connectorsWorker}</h3>
+            <p>
+              {workerRunning ? c.connectorsWorkerRunning : c.connectorsWorkerStopped}
+              {" · "}
+              {c.connectorsEventsSeen}: {eventsSeen}
+            </p>
+          </section>
+        </>
+      ) : (
+        <p className="alan-admin-note" role="note" data-connectors-provisioned="false">
+          {c.connectorsNote}
+        </p>
+      )}
       <p className="alan-admin-note">{c.secretNote}</p>
       <section className="alan-admin-card">
         <h3>{c.connectorsOutbox}</h3>
@@ -970,6 +1074,7 @@ function initialState(): ConnectAdminState {
     benchmarks: null,
     compliance: null,
     drills: null,
+    connectors: null,
     staged: null,
   };
 }
@@ -996,7 +1101,7 @@ export function ConnectAdminSurface({
         usage: ["/admin/usage", "/admin/retention"],
         group: ["/group/schools", "/group/benchmarks"],
         compliance: ["/admin/compliance-pack", "/admin/drills"],
-        connectors: ["/admin/outbox"],
+        connectors: ["/admin/connectors", "/admin/outbox"],
       };
       const results = await Promise.allSettled(paths[tab].map((path) => api.get(path)));
       const values = results.map((result) => (result.status === "fulfilled" ? result.value : null));
@@ -1034,7 +1139,8 @@ export function ConnectAdminSurface({
               ? (asRecord(values[1])?.drills as unknown[])
               : [];
         } else if (tab === "connectors") {
-          next.outbox = Array.isArray(values[0]) ? (values[0] as unknown[]) : asRecord(values[0])?.outbox as unknown[] ?? null;
+          next.connectors = asRecord(values[0]);
+          next.outbox = Array.isArray(values[1]) ? (values[1] as unknown[]) : asRecord(values[1])?.outbox as unknown[] ?? null;
         }
         return next;
       });

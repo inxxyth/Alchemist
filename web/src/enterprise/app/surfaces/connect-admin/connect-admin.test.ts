@@ -45,6 +45,7 @@ function baseState(overrides: Partial<ConnectAdminState> = {}): ConnectAdminStat
       dpia: { status: "template" },
     },
     drills: [],
+    connectors: null,
     staged: null,
     ...overrides,
   };
@@ -152,6 +153,46 @@ describe("ConnectAdminSurface", () => {
     expect(visible(html)).toContain("not connected in this deployment yet");
     expect(visible(html)).toContain("nothing here is simulated");
     expect(visible(html)).toContain("No outbound deliveries have been staged yet.");
+  });
+
+  it("renders configured connectors, verified activity, handlers and worker status", () => {
+    const html = renderView({
+      tab: "connectors",
+      connectors: {
+        connectors: [
+          {
+            connector_id: "gmail",
+            display_name: "Gmail (approved email)",
+            status: "configured",
+            verified: true,
+            note: "Google credentials are configured.",
+            execution_path: "Gate approval then outbox delivery",
+          },
+          {
+            connector_id: "policy_mcp",
+            display_name: "Policy MCP",
+            status: "not_configured",
+            verified: false,
+            note: "No Policy MCP endpoint is configured in this deployment.",
+            execution_path: "Read-only policy document lookup",
+          },
+        ],
+        outbox_handlers: ["parent_circular", "classroom_post"],
+        event_worker: { running: true, event_count: 3, sources: ["gmail"] },
+      },
+    });
+    expect(html).toContain('data-connectors-provisioned="true"');
+    expect(html).toContain('data-connector-id="gmail"');
+    expect(html).toContain('data-connector-status="configured"');
+    expect(html).toContain('data-connector-id="policy_mcp"');
+    expect(html).toContain('data-connector-status="not_configured"');
+    expect(html).toContain('data-connector-verified="true"');
+    expect(visible(html)).toContain("Configured");
+    expect(visible(html)).toContain("Not configured");
+    expect(visible(html)).toContain("parent_circular");
+    expect(visible(html)).toContain("classroom_post");
+    expect(visible(html)).toContain("Running");
+    expect(visible(html)).toContain("Events observed: 3");
   });
 
   it("renders refusals in plain language and Arabic RTL copy", () => {

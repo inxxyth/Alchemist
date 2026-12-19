@@ -15,6 +15,7 @@ import base64
 import binascii
 import hashlib
 import math
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -637,6 +638,114 @@ def build_enterprise_router(
             "tenant_limits": overview["tenant_limits"],
             "feature_flags": overview["feature_flags"],
             "kill_switch": overview["kill_switch"],
+        }
+
+    @router.get("/api/enterprise/v1/admin/connectors")
+    def admin_connectors(request: Request) -> dict[str, Any]:
+        actor = _actor(request)
+        _guard_query(request)
+        overview = _overview(actor)
+        worker = getattr(request.app.state, "event_worker", None)
+        if worker is not None and callable(getattr(worker, "summary", None)):
+            worker_summary = worker.summary(actor)
+        else:
+            worker_summary = {
+                "running": False,
+                "last_poll": None,
+                "event_count": 0,
+                "important_count": 0,
+                "sources": [],
+            }
+        seen_sources = set(worker_summary.get("sources") or ())
+        google_creds = bool(
+            (os.environ.get("MSOE_GMAIL_ACCESS_TOKEN") or "").strip()
+            or (os.environ.get("MSOE_CONNECTOR_GOOGLE_TOKEN") or "").strip()
+        )
+        policy_configured = bool((os.environ.get("MSOE_POLICY_MCP_URL") or "").strip())
+        gate_state = getattr(request.app.state, "gate_state", None)
+        outbox = getattr(gate_state, "outbox", None) if gate_state is not None else None
+        handlers = (
+            list(outbox.handler_names)
+            if outbox is not None and hasattr(outbox, "handler_names")
+            else []
+        )
+        connectors = [
+            {
+                "connector_id": "gmail",
+                "display_name": "Gmail (approved email)",
+                "category": "email",
+                "status": "configured" if google_creds else "not_configured",
+                "credential_state": "present" if google_creds else "missing",
+                "verified": "gmail" in seen_sources,
+                "execution_path": "Gate approval then outbox delivery",
+                "note": (
+                    "Google credentials are configured; outbound email only "
+                    "executes after a named human approves the staged action."
+                    if google_creds
+                    else "No Google credentials are configured in this deployment."
+                ),
+            },
+            {
+                "connector_id": "google_classroom",
+                "display_name": "Google Classroom",
+                "category": "learning",
+                "status": "configured" if google_creds else "not_configured",
+                "credential_state": "present" if google_creds else "missing",
+                "verified": "google_classroom" in seen_sources,
+                "execution_path": "Gate approval then outbox Classroom draft handler",
+                "note": (
+                    "Google credentials are configured; draft posts require "
+                    "granted write scopes and named human approval."
+                    if google_creds
+                    else "No Google credentials are configured in this deployment."
+                ),
+            },
+            {
+                "connector_id": "school_erp",
+                "display_name": "School ERP / SIS",
+                "category": "school_data",
+                "status": "configured",
+                "credential_state": "not_required_read_only",
+                "verified": "erp" in seen_sources,
+                "execution_path": "Read-only roster and event polling",
+                "note": "Read-only school data endpoint used for roster and event polling.",
+            },
+            {
+                "connector_id": "policy_mcp",
+                "display_name": "Policy MCP",
+                "category": "policy",
+                "status": "configured" if policy_configured else "not_configured",
+                "credential_state": "present" if policy_configured else "missing",
+                "verified": False,
+                "execution_path": "Read-only policy document lookup",
+                "note": (
+                    "Policy MCP endpoint is configured for grounded policy lookup."
+                    if policy_configured
+                    else "No Policy MCP endpoint is configured in this deployment."
+                ),
+            },
+            {
+                "connector_id": "database",
+                "display_name": "School database",
+                "category": "storage",
+                "status": "configured" if settings.database_url else "not_configured",
+                "credential_state": "present" if settings.database_url else "missing",
+                "verified": False,
+                "execution_path": "Durable Gate, audit, outbox and workspace state",
+                "note": (
+                    "PostgreSQL is configured for durable state."
+                    if settings.database_url
+                    else "No PostgreSQL database is configured; state is per-process."
+                ),
+            },
+        ]
+        return {
+            "generated_at": _now().isoformat(),
+            "tenant": _tenant(actor),
+            "connectors": connectors,
+            "outbox_handlers": handlers,
+            "event_worker": worker_summary,
+            "connector_data_health": overview["connector_data_health"],
         }
 
     @router.get("/api/enterprise/v1/admin/retention")

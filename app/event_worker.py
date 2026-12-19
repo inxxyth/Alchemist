@@ -52,6 +52,8 @@ class EventWorkerRuntime:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._lock = threading.Lock()
         self._started = False
+        self._running = False
+        self._last_poll: Optional[dict[str, Any]] = None
 
     # storage helpers -------------------------------------------------
     def _keys(self) -> dict[str, Any]:
@@ -373,7 +375,29 @@ class EventWorkerRuntime:
                 if triage["important"]:
                     important_count += 1
                     cards.append(self._card_from_event(record, actor))
-            return {"new_events": new_count, "important": important_count}
+            result = {"new_events": new_count, "important": important_count}
+            self._last_poll = {"at": _iso(self._clock()), **result}
+            return result
+
+    def summary(self, actor: Any) -> dict[str, Any]:
+        events = self.events(actor)
+        sources = sorted(
+            {
+                str(event.get("source"))
+                for event in events
+                if event.get("source")
+            }
+        )
+        important = sum(
+            1 for event in events if (event.get("triage") or {}).get("important")
+        )
+        return {
+            "running": bool(self._running),
+            "last_poll": dict(self._last_poll) if self._last_poll else None,
+            "event_count": len(events),
+            "important_count": important,
+            "sources": sources,
+        }
 
     def start(self, interval_seconds: float = 300.0) -> None:
         if self._started:
@@ -391,4 +415,5 @@ class EventWorkerRuntime:
                 time.sleep(max(5.0, float(interval_seconds)))
 
         thread = threading.Thread(target=_loop, name="alan-event-worker", daemon=True)
+        self._running = True
         thread.start()
