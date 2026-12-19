@@ -402,6 +402,80 @@ def build_enterprise_router(
     org_graph = OrgGraphService(audit=audit, clock=now_fn)
     coordination = CoordinationService(graph=org_graph, audit=audit, clock=now_fn)
     decision_log = DecisionLog(audit=audit, clock=now_fn)
+    _org_seeded: set[tuple[str, str]] = set()
+
+    def _ensure_org_seeded(request: Request, actor: ActorContext) -> None:
+        key = (actor.group_id, actor.school_id)
+        if key in _org_seeded:
+            return
+        dataset = getattr(request.app.state, "workspace_dataset", None)
+        if dataset is None:
+            return
+        if getattr(dataset, "group_id", None) != actor.group_id:
+            return
+        try:
+            if actor.school_id not in dataset.school_ids():
+                return
+        except Exception:
+            return
+        from alan_platform.tenancy import ActorContext as _Actor
+
+        system = _Actor(
+            actor_id="system:org-inventory-sync",
+            actor_type="staff",
+            role_ids=("principal", "it_admin", "hr"),
+            group_id=actor.group_id,
+            school_id=actor.school_id,
+            scopes=(f"school:{actor.school_id}",),
+            session_id="system-org-sync",
+        )
+        staff_rows = [
+            row for row in getattr(dataset, "staff", ())
+            if getattr(row, "school_id", None) == actor.school_id
+        ]
+        principal_id = next(
+            (
+                str(row.staff_id)
+                for row in staff_rows
+                if "principal" in tuple(getattr(row, "role_ids", ()))
+            ),
+            None,
+        )
+        dept_by_role = {
+            "principal": "Leadership",
+            "deputy": "Leadership",
+            "head_of_academic": "Academic",
+            "head_of_year": "Student Services",
+            "head_of_department": "Academic",
+            "teacher": "Academic",
+            "attendance_officer": "Student Services",
+            "counselor": "Student Services",
+            "nurse": "Health",
+            "registrar": "Administration",
+            "finance": "Finance",
+            "hr": "Administration",
+            "it_admin": "Administration",
+        }
+        for row in staff_rows:
+            roles = tuple(getattr(row, "role_ids", ()) or ())
+            role = str(roles[0]) if roles else "staff"
+            department = dept_by_role.get(role, "School Operations")
+            reports_to = None
+            if principal_id and str(row.staff_id) != principal_id and role != "principal":
+                reports_to = principal_id
+            try:
+                org_graph.add_staff(
+                    system,
+                    staff_id=str(row.staff_id),
+                    display_name=str(row.display_name),
+                    role=role,
+                    department=department,
+                    reports_to=reports_to,
+                    now=_now(),
+                )
+            except CoordinationError:
+                continue
+        _org_seeded.add(key)
     early_warning = EarlyWarningService(audit=audit, clock=now_fn)
     policy_client = PolicyMCPClient(
         _OfflinePolicyTransport(), ttl_seconds=0, clock=now_fn
@@ -975,6 +1049,7 @@ def build_enterprise_router(
         actor = _actor(request)
         _guard_query(request)
         _require_staff(actor)
+        _ensure_org_seeded(request, actor)
         try:
             nodes = org_graph.staff(actor)
             committees = org_graph.committees(actor)
@@ -1054,6 +1129,7 @@ def build_enterprise_router(
         actor = _actor(request)
         _guard_query(request)
         _require_staff(actor)
+        _ensure_org_seeded(request, actor)
         try:
             result = coordination.workload_advisory(actor)
         except CoordinationError as exc:
@@ -1070,6 +1146,7 @@ def build_enterprise_router(
         actor = _actor(request)
         _guard_query(request)
         _require_staff(actor)
+        _ensure_org_seeded(request, actor)
         try:
             tasks = coordination.tasks(actor)
         except CoordinationError as exc:
@@ -1149,6 +1226,7 @@ def build_enterprise_router(
         actor = _actor(request)
         _guard_query(request)
         _require_staff(actor)
+        _ensure_org_seeded(request, actor)
         entries = decision_log.entries(actor)
         return {
             "generated_at": _now().isoformat(),
