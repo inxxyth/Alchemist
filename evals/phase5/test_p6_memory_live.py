@@ -20,35 +20,44 @@ from alan_platform.tenancy import ActorContext
 from app.config import load_settings
 from app.db import tenant_cursor
 from app.errors import ApiError, error_payload
+from app.memory_handlers import MemoryForgetHandler
+from app.routes_gate import build_gate_router
 from app.routes_knowledge import build_knowledge_router
 
 REQUEST_ID = "req_p6_memory_live"
 NOW = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
 
 
-class _ActorMiddleware:
-    def __init__(self, app: Any, *, actor: ActorContext) -> None:
-        self.app = app
+class _Holder:
+    def __init__(self, actor: ActorContext) -> None:
         self.actor = actor
+
+
+class _ActorMiddleware:
+    def __init__(self, app: Any, *, holder: _Holder) -> None:
+        self.app = app
+        self.holder = holder
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "http":
             state = dict(scope.get("state") or {})
             state["request_id"] = REQUEST_ID
-            state["auth_actor"] = self.actor
+            state["auth_actor"] = self.holder.actor
             scope = dict(scope)
             scope["state"] = state
         await self.app(scope, receive, send)
 
 
-def _tenant_actor() -> tuple[ActorContext, str, str]:
+def _tenant_actor(
+    roles: tuple[str, ...] = ("principal", "it_admin"),
+) -> tuple[ActorContext, str, str]:
     suffix = uuid.uuid4().hex[:10]
     group_id = f"grp-memlive-{suffix}"
     school_id = f"sch-memlive-{suffix}"
     actor = ActorContext(
         actor_id=f"syn-actor-memlive-{suffix}",
         actor_type="staff",
-        role_ids=("principal",),
+        role_ids=roles,
         group_id=group_id,
         school_id=school_id,
         scopes=(f"school:{school_id}",),
@@ -57,8 +66,25 @@ def _tenant_actor() -> tuple[ActorContext, str, str]:
     return actor, group_id, school_id
 
 
+def _second_approver(actor: ActorContext) -> ActorContext:
+    return ActorContext(
+        actor_id=f"{actor.actor_id}-second",
+        actor_type="staff",
+        role_ids=("it_admin",),
+        group_id=actor.group_id,
+        school_id=actor.school_id,
+        scopes=(f"school:{actor.school_id}",),
+        session_id=f"{actor.session_id}-second",
+    )
+
+
 def _seed_memory_graph(
-    dsn: str, actor: ActorContext, *, node_id: str, entry_id: str
+    dsn: str,
+    actor: ActorContext,
+    *,
+    node_id: str,
+    entry_id: str,
+    subject_ref: str | None = None,
 ) -> None:
     entry = {
         "entry_id": entry_id,
@@ -70,7 +96,7 @@ def _seed_memory_graph(
         "content": "Synthetic attendance escalation follows the configured ladder.",
         "structured": {},
         "acl_domains": ["attendance"],
-        "acl_roles": ["principal"],
+        "acl_roles": ["principal", "it_admin"],
         "sensitivity": "internal",
         "provenance": {
             "source_ref": "synthetic:memory:attendance",
@@ -81,7 +107,7 @@ def _seed_memory_graph(
         "effective_from": NOW.isoformat(),
         "effective_to": None,
         "expires_at": None,
-        "subject_ref": None,
+        "subject_ref": subject_ref,
         "owner_actor_id": None,
         "status": "active",
         "quarantined": False,
@@ -104,6 +130,8 @@ def _seed_memory_graph(
         "valid_to": None,
         "created_at": NOW.isoformat(),
     }
+    if subject_ref:
+        node["properties"]["subject_ref"] = subject_ref
     policy_node = {
         "group_id": actor.group_id,
         "school_id": actor.school_id,
@@ -195,14 +223,15 @@ def _seed_memory_graph(
             )
 
 
+def _settings(dsn: str | None) -> Any:
+    env = {"MSOE_APP_ENV": "test", "MSOE_LLM_EXTERNAL": "off"}
+    if dsn is not None:
+        env["MSOE_DATABASE_URL"] = dsn
+    return load_settings(env)
+
+
 def _client(actor: ActorContext, dsn: str) -> TestClient:
-    settings = load_settings(
-        {
-            "MSOE_APP_ENV": "test",
-            "MSOE_LLM_EXTERNAL": "off",
-            "MSOE_DATABASE_URL": dsn,
-        }
-    )
+    settings = _settings(dsn)
     app = FastAPI()
 
     @app.exception_handler(ApiError)
@@ -213,8 +242,43 @@ def _client(actor: ActorContext, dsn: str) -> TestClient:
         )
 
     app.include_router(build_knowledge_router(settings))
-    app.add_middleware(_ActorMiddleware, actor=actor)
+    app.add_middleware(_ActorMiddleware, holder=_Holder(actor))
     return TestClient(app)
+
+
+def _gated_client(
+    holder: _Holder, dsn: str | None
+) -> tuple[TestClient, Any, Any]:
+    settings = _settings(dsn)
+    gate_router = build_gate_router(settings, clock=lambda: NOW)
+    gate_state = gate_router.gate_state
+    knowledge_router = build_knowledge_router(
+        settings, clock=lambda: NOW, gate_state=gate_state
+    )
+    knowledge_state = knowledge_router.knowledge_state
+    gate_state.outbox.register(
+        MemoryForgetHandler(
+            name="data_deletion",
+            memory=knowledge_state.memory,
+            graph=knowledge_state.graph,
+            store=knowledge_state.store,
+            ensure_loaded=knowledge_state.ensure_loaded,
+            clock=lambda: NOW,
+        )
+    )
+    app = FastAPI()
+
+    @app.exception_handler(ApiError)
+    async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error_payload(exc.code, exc.message, REQUEST_ID),
+        )
+
+    app.include_router(gate_router)
+    app.include_router(knowledge_router)
+    app.add_middleware(_ActorMiddleware, holder=holder)
+    return TestClient(app), knowledge_state, gate_state
 
 
 def test_memory_and_graph_routes_hydrate_persisted_tenant_state(pg_db: Any) -> None:
@@ -285,3 +349,163 @@ def test_memory_routes_return_plain_503_when_store_unreachable() -> None:
         body = response.json()
         assert "could not be reached" in body["message"].lower()
         assert "postgresql://" not in response.text
+
+
+def _dual_approve_and_execute(
+    client: TestClient,
+    holder: _Holder,
+    actor: ActorContext,
+    approval_id: str,
+) -> dict[str, Any]:
+    first = client.post(
+        f"/api/enterprise/v1/approvals/{approval_id}/approve",
+        json={"reason": "synthetic first approval"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "PENDING_HUMAN_APPROVAL"
+    holder.actor = _second_approver(actor)
+    second = client.post(
+        f"/api/enterprise/v1/approvals/{approval_id}/approve",
+        json={"reason": "synthetic second approval"},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "APPROVED"
+    executed = client.post(f"/api/enterprise/v1/approvals/{approval_id}/execute")
+    assert executed.status_code == 200, executed.text
+    return executed.json()
+
+
+def test_approved_memory_forget_erases_memory_and_graph_through_outbox() -> None:
+    actor, _, _ = _tenant_actor()
+    holder = _Holder(actor)
+    client, knowledge, _gate_state = _gated_client(holder, None)
+    entry = {
+        "entry_id": "entry-forget-memory",
+        "group_id": actor.group_id,
+        "school_id": actor.school_id,
+        "store": "organizational",
+        "kind": "workflow",
+        "subject": "workflow:forget-target",
+        "content": "Synthetic forget target note with keyword forgetme.",
+        "structured": {},
+        "acl_domains": [],
+        "acl_roles": ["principal", "it_admin"],
+        "sensitivity": "internal",
+        "provenance": {
+            "source_ref": "synthetic:memory:forget-target",
+            "source_type": "verified_workflow",
+        },
+        "confidence": 0.9,
+        "source_priority": 1,
+        "effective_from": NOW.isoformat(),
+        "effective_to": None,
+        "expires_at": None,
+        "subject_ref": "staff:syn-forget-001",
+        "owner_actor_id": None,
+        "status": "active",
+        "quarantined": False,
+        "quarantine_reason": "",
+        "conflict_with": [],
+        "checksum": "b" * 64,
+        "version": 1,
+        "created_at": NOW.isoformat(),
+        "is_evidence": False,
+    }
+    knowledge.memory.import_state(
+        actor, {"entries": [entry], "receipts": [], "counter": 0}
+    )
+    knowledge.graph.add_node(
+        actor,
+        "node-forget-001",
+        "Standard",
+        domain="core",
+        properties={"subject_ref": "staff:syn-forget-001", "code": "FORGET-1"},
+        source_ref="synthetic:graph:forget",
+        now=NOW,
+    )
+    before = client.post(
+        "/api/enterprise/v1/memory/search", json={"query": "forgetme"}
+    )
+    assert [item["entry_id"] for item in before.json()["entries"]] == [
+        "entry-forget-memory"
+    ]
+
+    staged = client.post(
+        "/api/enterprise/v1/memory/forget",
+        json={"subject_ref": "staff:syn-forget-001", "reason": "synthetic request"},
+    )
+    assert staged.status_code == 200, staged.text
+    approval_id = staged.json()["approval_id"]
+    assert knowledge.memory.receipts(actor) == ()
+
+    executed = _dual_approve_and_execute(client, holder, actor, approval_id)
+    result = executed["result"]
+    assert result["deleted"] is True
+    assert result["subject_ref"] == "staff:syn-forget-001"
+    receipt = result["receipt"]
+    assert receipt["deleted_counts"]["organizational"] == 1
+    assert receipt["graph_nodes_removed"] == 1
+    assert executed["outbox"]["status"] == "SUCCEEDED"
+
+    after = client.post(
+        "/api/enterprise/v1/memory/search", json={"query": "forgetme"}
+    )
+    assert after.json()["entries"] == []
+    graph = client.get("/api/enterprise/v1/graph/query")
+    assert graph.json()["nodes"] == []
+    assert knowledge.memory.receipts(actor)[0].receipt_id == receipt["receipt_id"]
+
+
+def test_approved_memory_forget_persists_deletion_across_restart(pg_db: Any) -> None:
+    actor, _group_id, _school_id = _tenant_actor()
+    node_id = f"node-{uuid.uuid4().hex[:8]}"
+    entry_id = f"entry-{uuid.uuid4().hex[:8]}"
+    subject_ref = f"staff:syn-forget-{uuid.uuid4().hex[:8]}"
+    _seed_memory_graph(
+        pg_db.dsn,
+        actor,
+        node_id=node_id,
+        entry_id=entry_id,
+        subject_ref=subject_ref,
+    )
+    holder = _Holder(actor)
+    client, _knowledge, _gate_state = _gated_client(holder, pg_db.dsn)
+    before = client.post(
+        "/api/enterprise/v1/memory/search", json={"query": "attendance"}
+    )
+    assert before.status_code == 200, before.text
+    assert [item["entry_id"] for item in before.json()["entries"]] == [entry_id]
+
+    staged = client.post(
+        "/api/enterprise/v1/memory/forget",
+        json={"subject_ref": subject_ref, "reason": "synthetic persistence check"},
+    )
+    assert staged.status_code == 200, staged.text
+    approval_id = staged.json()["approval_id"]
+    executed = _dual_approve_and_execute(client, holder, actor, approval_id)
+    assert executed["result"]["deleted"] is True
+    assert executed["result"]["receipt"]["deleted_counts"]["organizational"] == 1
+    assert executed["result"]["receipt"]["graph_nodes_removed"] == 1
+
+    # Fresh app/router after restart must see the erased state, not the seed.
+    restarted = _client(actor, pg_db.dsn)
+    after_search = restarted.post(
+        "/api/enterprise/v1/memory/search", json={"query": "attendance"}
+    )
+    assert after_search.status_code == 200, after_search.text
+    assert after_search.json()["entries"] == []
+    after_graph = restarted.get("/api/enterprise/v1/graph/query")
+    assert after_graph.status_code == 200, after_graph.text
+    assert node_id not in {node["node_id"] for node in after_graph.json()["nodes"]}
+    with psycopg.connect(pg_db.dsn, connect_timeout=5) as conn:
+        with tenant_cursor(conn, actor.group_id, actor.school_id) as cur:
+            cur.execute(
+                "SELECT count(*) FROM ent_memory_entry WHERE entry_id = %s",
+                (entry_id,),
+            )
+            assert cur.fetchone()[0] == 0
+            cur.execute(
+                "SELECT count(*) FROM ent_memory_receipt WHERE subject_ref = %s",
+                (subject_ref,),
+            )
+            assert cur.fetchone()[0] == 1

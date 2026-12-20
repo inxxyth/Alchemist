@@ -21,6 +21,7 @@ from app.config import Settings, load_settings
 from app.durable_proactive import PgProactiveStore
 from app.observability_router import build_observability_router
 from app.outbox_handlers import ClassroomWorkHandler, WorkEmailHandler
+from app.memory_handlers import MemoryForgetHandler
 from app.proactive_runtime import ProactiveRuntime
 from app.routes_enterprise import build_enterprise_router
 from app.routes_gate import build_gate_router
@@ -232,10 +233,29 @@ def create_app(
         gate_state.outbox.register(
             ClassroomWorkHandler(name="classroom_post", env=os.environ)
         )
+        knowledge_router = build_knowledge_router(
+            resolved, clock=auth_clock, gate_state=gate_state
+        )
+        knowledge_state = getattr(knowledge_router, "knowledge_state", None)
+        if knowledge_state is not None:
+            gate_state.outbox.register(
+                MemoryForgetHandler(
+                    name="data_deletion",
+                    memory=knowledge_state.memory,
+                    graph=knowledge_state.graph,
+                    store=knowledge_state.store,
+                    ensure_loaded=knowledge_state.ensure_loaded,
+                    clock=auth_clock,
+                )
+            )
+    else:
+        knowledge_router = build_knowledge_router(
+            resolved, clock=auth_clock, gate_state=gate_state
+        )
     app.include_router(
         build_workspace_router(resolved, clock=auth_clock, gate_state=gate_state)
     )
-    app.include_router(build_knowledge_router(resolved, clock=auth_clock, gate_state=gate_state))
+    app.include_router(knowledge_router)
     app.include_router(build_enterprise_router(resolved, clock=auth_clock))
 
     app.add_middleware(AuthMiddleware, runtime=auth_runtime)

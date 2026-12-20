@@ -219,7 +219,7 @@ def build_knowledge_router(
         if getattr(settings, "database_url", None)
         else None
     )
-    hydrated_memory_tenants: set[tuple[str, str]] = set()
+    hydrated_memory_tenants: set[tuple[int, str, str]] = set()
     hydrated_memory_lock = threading.Lock()
     default_disclosure = DisclosureService(
         audit=default_audit, policies={}, clock=resolved_clock
@@ -315,21 +315,36 @@ def build_knowledge_router(
             status_code=503,
         )
 
-    def _ensure_memory_loaded(request: Request, actor: ActorContext) -> None:
-        store = _memory_store(request)
+    def _hydrate_once(
+        store: PgMemoryGraphStore | None,
+        memory: MemoryService,
+        graph: SchoolKnowledgeGraph,
+        actor: ActorContext,
+    ) -> None:
         if store is None:
             return
-        key = (actor.group_id, actor.school_id)
+        key = (id(store), actor.group_id, actor.school_id)
         if key in hydrated_memory_tenants:
             return
+        with hydrated_memory_lock:
+            if key in hydrated_memory_tenants:
+                return
+            store.hydrate(actor, memory, graph)
+            hydrated_memory_tenants.add(key)
+
+    def _ensure_memory_loaded(request: Request, actor: ActorContext) -> None:
         try:
-            with hydrated_memory_lock:
-                if key in hydrated_memory_tenants:
-                    return
-                store.hydrate(actor, _memory(request), _graph(request))
-                hydrated_memory_tenants.add(key)
+            _hydrate_once(
+                _memory_store(request),
+                _memory(request),
+                _graph(request),
+                actor,
+            )
         except RepositoryError as exc:
             raise _memory_store_error() from exc
+
+    def _ensure_default_memory_loaded(actor: ActorContext) -> None:
+        _hydrate_once(default_memory_store, default_memory, default_graph, actor)
 
     def _comms(request: Request) -> SimpleNamespace:
         bundle = _state_value(request, "knowledge_comms", "comms")
@@ -1048,6 +1063,9 @@ def build_knowledge_router(
             "reason": reason,
             "group_id": actor.group_id,
             "school_id": actor.school_id,
+            "requested_by": actor.actor_id,
+            "requested_by_roles": list(actor.role_ids),
+            "requested_by_scopes": list(actor.scopes),
             "deletes_without_approval": False,
         }
         idempotency_seed = f"{actor.group_id}|{actor.school_id}|{subject_ref}|{reason}"
@@ -2019,4 +2037,10 @@ def build_knowledge_router(
             evidence_ids=evidence_ids,
         )
 
+    router.knowledge_state = SimpleNamespace(  # type: ignore[attr-defined]
+        memory=default_memory,
+        graph=default_graph,
+        store=default_memory_store,
+        ensure_loaded=_ensure_default_memory_loaded,
+    )
     return router
