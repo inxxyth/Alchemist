@@ -18,6 +18,7 @@ from app import __version__
 from app.auth import AuthRuntime, build_auth_router, build_host_router
 from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
+from app.durable_proactive import PgProactiveStore
 from app.observability_router import build_observability_router
 from app.outbox_handlers import ClassroomWorkHandler, WorkEmailHandler
 from app.proactive_runtime import ProactiveRuntime
@@ -213,6 +214,11 @@ def create_app(
             approvals=gate_state.approvals,
             dispatcher=gate_state.outbox,
             clock=auth_clock,
+            store=(
+                PgProactiveStore(resolved.database_url, clock=auth_clock)
+                if resolved.database_url
+                else None
+            ),
         )
         for action_type in (
             "parent_circular",

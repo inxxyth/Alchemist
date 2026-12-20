@@ -38,6 +38,7 @@ from alan_platform.tenancy import ActorContext, PrivilegeViolation, TenantViolat
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError, refusal_payload
+from app.repositories import RepositoryError
 from app.proactive_runtime import (
     ProactiveRuntime,
     dataset_supports_actor,
@@ -390,6 +391,19 @@ def build_knowledge_router(
             )
             default_pipelines[key] = pipeline
         return pipeline
+
+    def _proactive_store_error(exc: RepositoryError) -> ApiError:
+        return ApiError(
+            "SERVICE_UNAVAILABLE",
+            "The proactive workspace could not reach its saved state. Try again in a moment.",
+            status_code=503,
+        )
+
+    def _require_pipeline(request: Request, actor: ActorContext) -> ProactivePipeline:
+        try:
+            return _pipeline_for(request, actor)
+        except RepositoryError as exc:
+            raise _proactive_store_error(exc) from exc
 
     def _payload_dict(payload: Optional[Mapping[str, Any]]) -> dict[str, Any]:
         if payload is None:
@@ -1091,7 +1105,10 @@ def build_knowledge_router(
         dataset = getattr(request.app.state, "workspace_dataset", None)
         runtime = getattr(request.app.state, "proactive_runtime", None)
         if dataset_supports_actor(dataset, actor) and isinstance(runtime, ProactiveRuntime):
-            run = runtime.latest(dataset, actor) or run
+            try:
+                run = runtime.latest(dataset, actor) or run
+            except RepositoryError as exc:
+                raise _proactive_store_error(exc) from exc
         signals = []
         if run is not None:
             for signal in getattr(run, "signals", ()) or ():
@@ -1131,7 +1148,7 @@ def build_knowledge_router(
                 status_code=403,
             )
         ts = _now()
-        pipeline = _pipeline_for(request, actor)
+        pipeline = _require_pipeline(request, actor)
         try:
             run = pipeline.run(actor, now=ts)
         except TenantViolation:
@@ -1161,7 +1178,10 @@ def build_knowledge_router(
             and isinstance(runtime, ProactiveRuntime)
             and pipeline is runtime.pipeline_for(dataset, actor)
         ):
-            runtime.remember(dataset, actor, run)
+            try:
+                runtime.remember(dataset, actor, run)
+            except RepositoryError as exc:
+                raise _proactive_store_error(exc) from exc
         visible_signals = [
             signal.to_dict()
             for signal in run.signals
@@ -1214,7 +1234,7 @@ def build_knowledge_router(
                 status_code=400,
             )
         ts = _now()
-        pipeline = _pipeline_for(request, actor)
+        pipeline = _require_pipeline(request, actor)
         try:
             record = pipeline.feedback(
                 actor,
@@ -1284,7 +1304,7 @@ def build_knowledge_router(
                 status_code=403,
             )
         ts = _now()
-        pipeline = _pipeline_for(request, actor)
+        pipeline = _require_pipeline(request, actor)
         try:
             cases = pipeline.list_cases(actor)
         except TenantViolation:
@@ -1363,7 +1383,7 @@ def build_knowledge_router(
         ts = _now()
         detail = scrub_text(_optional_text(body, "detail") or target.value).text
         follow_up = _parse_iso_datetime(body.get("follow_up_due_at"), field="follow_up_due_at")
-        pipeline = _pipeline_for(request, actor)
+        pipeline = _require_pipeline(request, actor)
         try:
             updated = pipeline.case_service.transition(
                 actor,
@@ -1411,6 +1431,17 @@ def build_knowledge_router(
                 "That case cannot move to that step yet. Check the current state and required owner or approval details.",
                 status_code=409,
             ) from exc
+        dataset = getattr(request.app.state, "workspace_dataset", None)
+        runtime = getattr(request.app.state, "proactive_runtime", None)
+        if isinstance(runtime, ProactiveRuntime) and dataset_supports_actor(dataset, actor):
+            try:
+                updated = runtime.save_case(actor, updated)
+            except RepositoryError as exc:
+                raise ApiError(
+                    "SERVICE_UNAVAILABLE",
+                    "The case decision could not be saved. Try again in a moment.",
+                    status_code=503,
+                ) from exc
         response = {
             "status": "recorded",
             "case": updated.to_dict(),

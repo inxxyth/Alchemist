@@ -1500,6 +1500,28 @@ class CaseLoopService:
         self._proposals: list[LearningProposal] = []
         self._counter = 0
 
+    def restore(self, records: "Sequence[CaseRecord]") -> None:
+        """Load persisted cases into this loop without emitting new events.
+
+        Used by durable workers/servers so case identifiers continue after a
+        restart and existing decisions remain visible to human transitions.
+        """
+        for record in records:
+            if not isinstance(record, CaseRecord):
+                raise ProactiveError("case restore requires CaseRecord values")
+            if not record.case_id or not record.group_id or not record.school_id:
+                raise ProactiveError("stored case is missing its tenant or id")
+            existing = self._cases.get(record.case_id)
+            if existing is not None:
+                if existing.group_id != record.group_id or existing.school_id != record.school_id:
+                    raise ProactiveError("case id belongs to another tenant")
+                continue
+            self._cases[record.case_id] = record
+            self._order.append(record.case_id)
+            suffix = record.case_id.removeprefix("case_")
+            if suffix.isdigit():
+                self._counter = max(self._counter, int(suffix))
+
     def _now(self, now: Optional[datetime]) -> datetime:
         ts = now if now is not None else self._clock()
         if ts.tzinfo is None:
@@ -1786,7 +1808,15 @@ class CaseLoopService:
             record = self._cases[case_id]
             if record.state in TERMINAL_CASE_STATES:
                 continue
-            due = datetime.fromisoformat(record.sla_due_at)
+            if not record.sla_due_at or not record.sla_due_at.strip():
+                # Legacy or un-scheduled cases have no SLA to breach.
+                continue
+            try:
+                due = datetime.fromisoformat(record.sla_due_at)
+            except ValueError:
+                continue
+            if due.tzinfo is None:
+                continue
             if ts < due:
                 continue
             if record.escalation_level >= 3:

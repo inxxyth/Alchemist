@@ -1393,6 +1393,49 @@ class ProactivePipeline:
     def trigger_framework(self) -> TriggerFramework:
         return self._triggers
 
+    def restore_signals(
+        self, entries: Iterable[tuple[str, SentinelSignal]]
+    ) -> None:
+        """Restore dedupe, signal ownership and daily noise counters."""
+        day_counts: dict[tuple[str, str, str], int] = {}
+        for dedupe_key, signal in entries:
+            if not isinstance(signal, SentinelSignal):
+                raise ProactiveError("signal restore requires SentinelSignal values")
+            if not isinstance(dedupe_key, str) or not dedupe_key.strip():
+                raise ProactiveError("restored signal needs a dedupe key")
+            if signal.group_id != self._calendar.group_id or signal.school_id != self._calendar.school_id:
+                raise ProactiveError("restored signal belongs to another tenant")
+            scope = (signal.group_id, signal.school_id, dedupe_key)
+            self._seen.setdefault(scope, signal.signal_id)
+            self._signal_sentinel.setdefault(
+                (signal.group_id, signal.school_id, signal.signal_id),
+                signal.sentinel_id,
+            )
+            try:
+                created = datetime.fromisoformat(signal.created_at)
+            except (TypeError, ValueError) as exc:
+                raise ProactiveError("restored signal created_at is invalid") from exc
+            if created.tzinfo is None:
+                raise ProactiveError("restored signal created_at must be timezone-aware")
+            local_date = self._calendar.local_date(created).isoformat()
+            budget_key = (signal.school_id, signal.sentinel_id, local_date)
+            day_counts[budget_key] = day_counts.get(budget_key, 0) + 1
+        for budget_key, count in day_counts.items():
+            self._sentinel_day_counts[budget_key] = max(
+                self._sentinel_day_counts.get(budget_key, 0), count
+            )
+
+    def restore_cases(self, records: Sequence[CaseRecord]) -> None:
+        for record in records:
+            if not isinstance(record, CaseRecord):
+                raise ProactiveError("case restore requires CaseRecord values")
+            if (
+                record.group_id != self._calendar.group_id
+                or record.school_id != self._calendar.school_id
+            ):
+                raise ProactiveError("restored case belongs to another tenant")
+        self._cases.restore(records)
+
     def _now(self, now: Optional[datetime]) -> datetime:
         ts = now if now is not None else self._clock()
         if ts.tzinfo is None:

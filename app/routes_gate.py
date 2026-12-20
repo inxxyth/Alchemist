@@ -32,6 +32,7 @@ from alan_platform.tenancy import (
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError
+from app.repositories import RepositoryError
 from app.proactive_runtime import (
     ProactiveRuntime,
     dataset_supports_actor,
@@ -718,7 +719,7 @@ def build_gate_router(
                         "cases": len(brief.cases),
                     }
                 rhythm = runtime.calendar_for(actor).to_school_rhythm()
-            except (TenantViolation, PrivilegeViolation, ValueError):
+            except (TenantViolation, PrivilegeViolation, ValueError, RepositoryError):
                 # A malformed/stale tenant pipeline must not break the brief;
                 # Today falls back to approvals + work tasks honestly.
                 proactive_cards = []

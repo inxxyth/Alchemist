@@ -480,7 +480,7 @@ def _seed_alpha_domain(cur: Any) -> None:
         "INSERT INTO ent_proactive_case (case_id, group_id, school_id, signal_id, title, "
         "state, owner_role, owner_actor_id, evidence_ids, sla_due_at, escalation_level, "
         "payload, created_at, updated_at) VALUES (%s, %s, %s, 'syn-signal-001', "
-        "'Synthetic attendance review', 'OPEN', 'principal', %s, %s, %s, 0, %s, %s, %s) "
+        "'Synthetic attendance review', 'SIGNAL', 'principal', %s, %s, %s, 0, %s, %s, %s) "
         "ON CONFLICT DO NOTHING",
         (
             "syn-case-001",

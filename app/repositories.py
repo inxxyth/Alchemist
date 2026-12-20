@@ -67,6 +67,7 @@ __all__ = [
     "StoredMetricDefinition",
     "StoredMetricResult",
     "StoredOutboxEntry",
+    "StoredProactiveSignal",
     "StoredSkillEval",
     "StoredSkillTelemetry",
     "StoredTodayBrief",
@@ -2669,6 +2670,17 @@ class StoredTodayBrief:
         )
 
 
+@dataclass(frozen=True)
+class StoredProactiveSignal:
+    """A persisted proactive signal with its sentinel metadata and dedupe key."""
+
+    signal: Signal
+    sentinel_id: str
+    payload: Mapping[str, Any]
+    dedupe_key: Optional[str]
+    status: str
+
+
 class ProactiveRepository(_TenantRepository):
     _SIGNAL_COLUMNS = (
         "signal_id, role_ids, section_id, bucket, title, summary, why_seeing_this, "
@@ -2706,6 +2718,7 @@ class ProactiveRepository(_TenantRepository):
         self,
         signal: Signal,
         *,
+        sentinel_id: Optional[str] = None,
         family_id: Optional[str] = None,
         dedupe_key: Optional[str] = None,
         status: str = "open",
@@ -2740,17 +2753,20 @@ class ProactiveRepository(_TenantRepository):
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
                     "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (group_id, school_id, signal_id) DO UPDATE SET "
+                    "sentinel_id = EXCLUDED.sentinel_id, "
                     "role_ids = EXCLUDED.role_ids, section_id = EXCLUDED.section_id, "
                     "family_id = EXCLUDED.family_id, bucket = EXCLUDED.bucket, "
                     "title = EXCLUDED.title, summary = EXCLUDED.summary, "
                     "why_seeing_this = EXCLUDED.why_seeing_this, "
                     "source_type = EXCLUDED.source_type, source_id = EXCLUDED.source_id, "
-                    "priority_score = EXCLUDED.priority_score, updated_at = EXCLUDED.updated_at",
+                    "priority_score = EXCLUDED.priority_score, payload = EXCLUDED.payload, "
+                    "dedupe_key = EXCLUDED.dedupe_key, status = EXCLUDED.status, "
+                    "updated_at = EXCLUDED.updated_at",
                     (
                         signal.signal_id,
                         self.group_id,
                         self.school_id,
-                        signal.source_type,
+                        (sentinel_id.strip() if isinstance(sentinel_id, str) and sentinel_id.strip() else signal.source_type),
                         Jsonb(list(signal.role_ids)),
                         signal.section_id,
                         family_id,
@@ -2798,6 +2814,32 @@ class ProactiveRepository(_TenantRepository):
                     (self.group_id, self.school_id, signal_id),
                 )
                 return self._signal_from_row(row) if row is not None else None
+
+    def list_signal_records(
+        self, *, status: Optional[str] = None
+    ) -> tuple[StoredProactiveSignal, ...]:
+        sql = (
+            f"SELECT {self._SIGNAL_COLUMNS}, sentinel_id, payload, dedupe_key "
+            "FROM ent_proactive_signal WHERE group_id = %s AND school_id = %s"
+        )
+        params: list[Any] = [self.group_id, self.school_id]
+        if status is not None:
+            sql += " AND status = %s"
+            params.append(status)
+        sql += " ORDER BY created_at, signal_id"
+        with _db_errors():
+            with self._cur() as cur:
+                rows = _fetchall(cur, sql, params)
+        return tuple(
+            StoredProactiveSignal(
+                signal=self._signal_from_row(row),
+                sentinel_id=str(row["sentinel_id"] or ""),
+                payload=dict(row["payload"] or {}),
+                dedupe_key=row["dedupe_key"],
+                status=str(row["status"] or "open"),
+            )
+            for row in rows
+        )
 
     def list_signals(
         self, *, status: Optional[str] = None, bucket: Optional[str] = None
@@ -3019,6 +3061,18 @@ class ProactiveRepository(_TenantRepository):
                 )
                 return self._brief_from_row(row) if row is not None else None
 
+    def get_latest_brief(self, actor_id: str) -> Optional[StoredTodayBrief]:
+        with _db_errors():
+            with self._cur() as cur:
+                row = _fetchone(
+                    cur,
+                    "SELECT brief_id, actor_id, brief_date, payload, created_at FROM ent_today_brief "
+                    "WHERE group_id = %s AND school_id = %s AND actor_id = %s "
+                    "ORDER BY brief_date DESC, created_at DESC LIMIT 1",
+                    (self.group_id, self.school_id, actor_id),
+                )
+                return self._brief_from_row(row) if row is not None else None
+
     def get_today_view(self, actor_id: str, brief_date: str | date) -> Optional[TodayView]:
         brief = self.get_brief(actor_id, brief_date)
         return brief.to_today_view() if brief is not None else None
@@ -3026,8 +3080,11 @@ class ProactiveRepository(_TenantRepository):
     def _case_from_row(
         self, cur: psycopg.Cursor[Any], row: Mapping[str, Any]
     ) -> CaseRecord:
+        raw_state = str(row["state"])
         try:
-            state = CaseState(str(row["state"]))
+            # Legacy rows (and the additive 0002 default) stored OPEN before
+            # the case loop introduced explicit SIGNAL..LEARNED states.
+            state = CaseState.SIGNAL if raw_state == "OPEN" else CaseState(raw_state)
         except ValueError as exc:
             raise RepositoryDataError("The stored case state is not recognised.") from exc
         decisions_rows = _fetchall(
