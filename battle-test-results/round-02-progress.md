@@ -1,5 +1,9 @@
 # Round 2 progress — P0 live AI/proactive wiring
 
+> Superseded for current state and remaining blockers by
+> [`PROGRESS-2026-12-20.md`](PROGRESS-2026-12-20.md). Keep this file for the
+> Round 2 history only.
+
 Date: 2026-12-19
 Branch: `phase-1-foundation`
 
