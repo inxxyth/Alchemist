@@ -657,6 +657,21 @@ def build_enterprise_router(
                 "sources": [],
             }
         seen_sources = set(worker_summary.get("sources") or ())
+        durable_worker = getattr(request.app.state, "durable_worker", None)
+        if durable_worker is not None and callable(
+            getattr(durable_worker, "summary", None)
+        ):
+            durable_worker_summary = durable_worker.summary(actor)
+        else:
+            durable_worker_summary = {
+                "running": False,
+                "ticks": 0,
+                "errors": 0,
+                "interval_seconds": None,
+                "job_types": [],
+                "last_tick": None,
+                "last_error": None,
+            }
         google_creds = bool(
             (os.environ.get("MSOE_GMAIL_ACCESS_TOKEN") or "").strip()
             or (os.environ.get("MSOE_CONNECTOR_GOOGLE_TOKEN") or "").strip()
@@ -745,6 +760,7 @@ def build_enterprise_router(
             "connectors": connectors,
             "outbox_handlers": handlers,
             "event_worker": worker_summary,
+            "durable_worker": durable_worker_summary,
             "connector_data_health": overview["connector_data_health"],
         }
 

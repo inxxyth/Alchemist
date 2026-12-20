@@ -38,6 +38,8 @@ export MSOE_POLICY_MCP_URL="${MSOE_POLICY_MCP_URL:-http://127.0.0.1:8091}"
 export MSOE_POLICY_MCP_TOKEN="${MSOE_POLICY_MCP_TOKEN:-local-bench-policy-mcp-token}"
 export MSOE_ALAN_EVENT_WORKER="${MSOE_ALAN_EVENT_WORKER:-on}"
 export MSOE_DURABLE_THREADS="${MSOE_DURABLE_THREADS:-on}"
+export MSOE_ALAN_DURABLE_WORKER="${MSOE_ALAN_DURABLE_WORKER:-on}"
+export MSOE_DURABLE_WORKER_INTERVAL="${MSOE_DURABLE_WORKER_INTERVAL:-300}"
 export MSOE_EVENT_WORKER_INTERVAL="${MSOE_EVENT_WORKER_INTERVAL:-300}"
 if [ -f "$HOME/.config/alan-test/google-tokens.json" ] && [ -n "${MSOE_GOOGLE_CLIENT_ID:-}" ] && [ -n "${MSOE_GOOGLE_CLIENT_SECRET:-}" ]; then
   _gtoken="$(python3 -m bench.mint_google_token 2>/dev/null || true)"

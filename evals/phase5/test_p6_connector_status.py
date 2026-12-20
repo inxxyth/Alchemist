@@ -86,6 +86,10 @@ def test_admin_connectors_reports_configured_systems_without_secrets(
     assert worker["running"] is False
     assert worker["event_count"] == 0
     assert worker["sources"] == []
+    durable = body["durable_worker"]
+    assert durable["running"] is False
+    assert durable["ticks"] == 0
+    assert durable["job_types"] == []
 
 
 def test_admin_connectors_denies_non_admin_roles(monkeypatch) -> None:

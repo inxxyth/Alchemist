@@ -57,9 +57,22 @@ def _start_event_worker() -> None:
     runtime.start(float(os.environ.get("MSOE_EVENT_WORKER_INTERVAL", "300")))
 
 
+def _start_durable_worker() -> None:
+    if os.environ.get("MSOE_ALAN_DURABLE_WORKER", "off").strip().lower() not in ("on", "1", "true", "yes"):
+        return
+    if not (os.environ.get("MSOE_DATABASE_URL") or "").strip():
+        return
+    from bench.durable_worker import runtime_from_env
+
+    runtime = runtime_from_env()
+    app.state.durable_worker = runtime
+    runtime.start()
+
+
 def main() -> int:
     import uvicorn
 
+    _start_durable_worker()
     _start_event_worker()
     host = os.environ.get("MSOE_BIND_HOST", "127.0.0.1")
     port = int(os.environ.get("MSOE_BIND_PORT", "8000"))
