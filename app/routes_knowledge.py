@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import threading
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Optional, Sequence
@@ -37,6 +38,7 @@ from alan_platform.pii import scrub_record, scrub_text
 from alan_platform.tenancy import ActorContext, PrivilegeViolation, TenantViolation
 from app.auth_middleware import current_actor
 from app.config import Settings
+from app.durable_memory import PgMemoryGraphStore
 from app.errors import ApiError, refusal_payload
 from app.repositories import RepositoryError
 from app.proactive_runtime import (
@@ -162,7 +164,7 @@ def build_knowledge_router(
     gate_state: Any = None,
 ) -> APIRouter:
     """Build the P5.6 lane C router sharing Gate services when supplied."""
-    _ = settings  # flags/auth are enforced by middleware; this lane has no flag
+    # Flags/auth are enforced by middleware; this lane has no feature flag.
     resolved_clock: Callable[[], datetime] = clock or (
         lambda: datetime.now(timezone.utc)
     )
@@ -210,6 +212,15 @@ def build_knowledge_router(
         approvals=default_approvals,
         graph=default_graph,
     )
+    default_memory_store = (
+        PgMemoryGraphStore(
+            getattr(settings, "database_url", None), clock=resolved_clock
+        )
+        if getattr(settings, "database_url", None)
+        else None
+    )
+    hydrated_memory_tenants: set[tuple[str, str]] = set()
+    hydrated_memory_lock = threading.Lock()
     default_disclosure = DisclosureService(
         audit=default_audit, policies={}, clock=resolved_clock
     )
@@ -290,6 +301,35 @@ def build_knowledge_router(
     def _graph(request: Request) -> SchoolKnowledgeGraph:
         candidate = _state_value(request, "knowledge_graph", "school_graph")
         return candidate if candidate is not None else default_graph
+
+    def _memory_store(request: Request) -> PgMemoryGraphStore | None:
+        candidate = _state_value(request, "knowledge_memory_store", "memory_store")
+        if candidate is not None:
+            return candidate
+        return default_memory_store
+
+    def _memory_store_error() -> ApiError:
+        return ApiError(
+            "SERVICE_UNAVAILABLE",
+            "The school memory and graph could not be reached. Try again in a moment.",
+            status_code=503,
+        )
+
+    def _ensure_memory_loaded(request: Request, actor: ActorContext) -> None:
+        store = _memory_store(request)
+        if store is None:
+            return
+        key = (actor.group_id, actor.school_id)
+        if key in hydrated_memory_tenants:
+            return
+        try:
+            with hydrated_memory_lock:
+                if key in hydrated_memory_tenants:
+                    return
+                store.hydrate(actor, _memory(request), _graph(request))
+                hydrated_memory_tenants.add(key)
+        except RepositoryError as exc:
+            raise _memory_store_error() from exc
 
     def _comms(request: Request) -> SimpleNamespace:
         bundle = _state_value(request, "knowledge_comms", "comms")
@@ -727,6 +767,7 @@ def build_knowledge_router(
                 ),
                 status_code=403,
             )
+        _ensure_memory_loaded(request, actor)
         ts = _now()
         graph = _graph(request)
         try:
@@ -849,6 +890,7 @@ def build_knowledge_router(
                 )
             stores = tuple(stores_raw)
         ts = _now()
+        _ensure_memory_loaded(request, actor)
         result = _memory(request).retrieve(
             actor, query=query, stores=stores, now=ts
         )
@@ -909,6 +951,7 @@ def build_knowledge_router(
                 status_code=403,
             )
         ts = _now()
+        _ensure_memory_loaded(request, actor)
         result = _memory(request).retrieve(actor, query="", now=ts)
         counts = {store: 0 for store in MEMORY_STORES}
         for entry in result.entries:

@@ -595,19 +595,83 @@ def _seed_alpha_memory(cur: Any) -> None:
             SEED_NOW,
         ),
     )
+    standard_node = {
+        "group_id": SEED_GROUP_ID,
+        "school_id": "syn-school-alpha",
+        "node_id": "syn-node-attendance-001",
+        "node_type": "Standard",
+        "domain": "core",
+        "properties": {
+            "code": "ATT-FOLLOWUP-1",
+            "label": "Attendance follow-up ladder",
+        },
+        "source_ref": "synthetic:graph:attendance",
+        "valid_from": None,
+        "valid_to": None,
+        "created_at": SEED_NOW,
+    }
+    policy_node = {
+        "group_id": SEED_GROUP_ID,
+        "school_id": "syn-school-alpha",
+        "node_id": "syn-policy-attendance-001",
+        "node_type": "PolicyDocument",
+        "domain": "policy",
+        "properties": {
+            "document_id": "syn-policy-attendance",
+            "snapshot_id": "synthetic",
+            "title": "Synthetic attendance follow-up policy",
+            "source": "synthetic",
+            "revision": "1",
+            "status": "active",
+        },
+        "source_ref": "synthetic:policy:attendance",
+        "valid_from": None,
+        "valid_to": None,
+        "created_at": SEED_NOW,
+    }
+    edge = {
+        "group_id": SEED_GROUP_ID,
+        "school_id": "syn-school-alpha",
+        "edge_id": "syn-edge-standard-policy-001",
+        "source_id": "syn-node-attendance-001",
+        "target_id": "syn-policy-attendance-001",
+        "edge_type": "GOVERNED_BY_POLICY",
+        "source_ref": "synthetic:policy:attendance",
+        "valid_from": None,
+        "valid_to": None,
+        "created_at": SEED_NOW,
+    }
+    for node in (standard_node, policy_node):
+        _insert(
+            cur,
+            "INSERT INTO ent_kg_node (group_id, school_id, node_id, node_type, domain, "
+            "source_ref, payload, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (
+                node["group_id"],
+                node["school_id"],
+                node["node_id"],
+                node["node_type"],
+                node["domain"],
+                node["source_ref"],
+                Jsonb(node),
+                SEED_NOW,
+            ),
+        )
     _insert(
         cur,
-        "INSERT INTO ent_kg_node (group_id, school_id, node_id, node_type, domain, "
-        "source_ref, payload, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT DO NOTHING",
+        "INSERT INTO ent_kg_edge (group_id, school_id, edge_id, source_id, target_id, "
+        "edge_type, source_ref, payload, updated_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
         (
-            SEED_GROUP_ID,
-            "syn-school-alpha",
-            "syn-node-attendance-001",
-            "Standard",
-            "attendance",
-            "synthetic:graph:attendance",
-            Jsonb({"synthetic": True}),
+            edge["group_id"],
+            edge["school_id"],
+            edge["edge_id"],
+            edge["source_id"],
+            edge["target_id"],
+            edge["edge_type"],
+            edge["source_ref"],
+            Jsonb(edge),
             SEED_NOW,
         ),
     )
