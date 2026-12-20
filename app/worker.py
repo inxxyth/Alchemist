@@ -767,10 +767,13 @@ def main(
     registry: Optional[HandlerRegistry | Mapping[str, JobHandler]] = None,
     clock: Optional[Callable[[], datetime]] = None,
     controls: Optional[TenantControlService] = None,
+    dataset_provider: Optional[Callable[[Job], Any]] = None,
+    dsn: Optional[str] = None,
 ) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     owns_conn = False
+    resolved_dsn: Optional[str] = dsn.strip() if isinstance(dsn, str) and dsn.strip() else None
     try:
         try:
             tenants = _parse_tenants(args)
@@ -802,6 +805,7 @@ def main(
                     )
                 )
                 return 2
+            resolved_dsn = settings.database_url
             try:
                 conn = psycopg.connect(settings.database_url, connect_timeout=5)
                 owns_conn = True
@@ -822,6 +826,14 @@ def main(
                 clock=clock if clock is not None else _utcnow,
                 lease_seconds=args.lease_seconds,
                 controls=controls,
+            )
+        if registry is None and resolved_dsn:
+            from app.proactive_jobs import build_proactive_registry
+
+            registry = build_proactive_registry(
+                dsn=resolved_dsn,
+                dataset_provider=dataset_provider,
+                clock=clock if clock is not None else _utcnow,
             )
         worker_id = args.worker_id or f"worker_{uuid.uuid4().hex[:12]}"
         worker = Worker(
