@@ -30,7 +30,7 @@ if [ "${MSOE_BENCH_EXTERNAL_AI:-on}" = "on" ]; then
     exit 1
   fi
   export MSOE_LLM_EXTERNAL=on
-  export MSOE_INVESTIGATION_PLANNER_MODEL="${MSOE_INVESTIGATION_PLANNER_MODEL:-nvidia/nemotron-3.5-lightning:free}"
+  export MSOE_INVESTIGATION_PLANNER_MODEL="${MSOE_INVESTIGATION_PLANNER_MODEL:-prime-intellect/intellect-4}"
 else
   export MSOE_LLM_EXTERNAL=off
 fi

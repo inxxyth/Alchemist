@@ -67,10 +67,10 @@ class ScriptedTransport:
         return nxt
 
 
-def test_default_planner_model_is_qwen4_35b_a3b():
-    assert DEFAULT_PLANNER_MODEL == "qwen/qwen4-35b-a3b"
-    assert planner_model({}) == "qwen/qwen4-35b-a3b"
-    assert planner_model({"OPENROUTER_PLANNER_MODEL": "qwen/qwen4-35b-a3b:tee"}) == "qwen/qwen4-35b-a3b:tee"
+def test_default_planner_model_is_intellect_4():
+    assert DEFAULT_PLANNER_MODEL == "prime-intellect/intellect-4"
+    assert planner_model({}) == "prime-intellect/intellect-4"
+    assert planner_model({"OPENROUTER_PLANNER_MODEL": "qwen/qwen4-35b-a3b"}) == "qwen/qwen4-35b-a3b"
 
 
 def test_build_scope_validates_section_weeks_and_assessment_unit():
@@ -247,8 +247,8 @@ def test_ai_planner_agent_loop_runs_tool_and_finishes_with_verified_artifact():
     assert item.kind == "artifact" and item.artifact is not None
     assert "Section 8B" in item.scope_summary
     assert item.artifact.title == "Why did attendance change in section 8B?"
-    assert answer.planner["model"] == "qwen/qwen4-35b-a3b"
-    assert answer.planner["used_model"] == "qwen/qwen4-35b-a3b"
+    assert answer.planner["model"] == "prime-intellect/intellect-4"
+    assert answer.planner["used_model"] == "prime-intellect/intellect-4"
     assert answer.planner["tool_calls"] == 3
     assert answer.steps == ("Read the attendance records", "Compared the two week windows")
     assert answer.follow_ups == ("Why did attendance change in Grade 7?",)
@@ -263,7 +263,7 @@ def test_ai_planner_agent_loop_runs_tool_and_finishes_with_verified_artifact():
         "decline_request",
         "finish_investigation",
     } <= tool_names
-    assert first_payload["model"] == "qwen/qwen4-35b-a3b"
+    assert first_payload["model"] == "prime-intellect/intellect-4"
     run_tool_message = transport.payloads[2]["messages"][-1]
     assert run_tool_message["role"] == "tool"
     run_payload = json.loads(run_tool_message["content"])

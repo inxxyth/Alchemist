@@ -108,7 +108,7 @@ def test_ask_agent_grounds_data_question_in_investigation_artifact():
     assert answer.results[0].artifact is not None
     assert "Section 8B" in answer.results[0].scope_summary
     assert answer.follow_ups == ("Compare with the other sections",)
-    assert answer.planner["model"] == "qwen/qwen4-35b-a3b"
+    assert answer.planner["model"] == "prime-intellect/intellect-4"
     assert answer.planner["tool_calls"] == 2
     tool_names = {t["function"]["name"] for t in transport.payloads[0]["tools"]}
     assert "finish_research_answer" in tool_names
@@ -299,7 +299,7 @@ def test_work_agent_runs_grounded_multistep_work_and_stages_pending_approval():
     assert action["preview_only"] is True
     assert action["evidence_count"] > 0
     assert len(answer.results) == 1 and answer.results[0].artifact is not None
-    assert answer.planner["model"] == "qwen/qwen4-35b-a3b"
+    assert answer.planner["model"] == "prime-intellect/intellect-4"
     assert answer.planner["tool_calls"] == 4
 
     # The work is staged in the real Gate as pending approval and nothing executed.

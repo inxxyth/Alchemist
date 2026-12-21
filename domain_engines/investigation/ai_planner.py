@@ -1,4 +1,4 @@
-"""AI-driven investigation planner using OpenRouter (Qwen4 35B A3B).
+"""AI-driven investigation planner using OpenRouter (prime-intellect/intellect-4).
 
 The planner is an agentic tool loop, not a keyword router:
 
@@ -66,7 +66,7 @@ from domain_engines.skills.runtime import (
     skill_prompt_block,
 )
 
-DEFAULT_PLANNER_MODEL = "qwen/qwen4-35b-a3b"
+DEFAULT_PLANNER_MODEL = "prime-intellect/intellect-4"
 _PLANNER_MODEL_ENV_KEYS = (
     "MSOE_INVESTIGATION_PLANNER_MODEL",
     "OPENROUTER_PLANNER_MODEL",

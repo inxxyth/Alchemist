@@ -1,4 +1,4 @@
-# AI investigation, Ask & Work agents (OpenRouter · Qwen 4 35B A3B)
+# AI investigation, Ask & Work agents (OpenRouter · Prime Intellect Intellect 4)
 
 All three AI surfaces are agentic OpenRouter tool loops, not keyword routers or
 ungrounded chat wrappers. Shared transport, PII scrub, scope validation, catalog, evidence
@@ -8,7 +8,7 @@ compaction and guardrails live in `domain_engines/investigation/`.
 
 ```text
 question + explicit UI scope choices
-  → AI planner (qwen/qwen4-35b-a3b)
+  → AI planner (prime-intellect/intellect-4)
       tools: list_available_data · run_investigation · ask_clarification
              decline_request · finish_investigation
   → validated scope (tenant-scoped catalog)
@@ -115,7 +115,7 @@ Decision responses (`approve|reject|defer`) also return the updated `today` view
 
 ## Shared model configuration and guardrails
 
-- Default planner model: `qwen/qwen4-35b-a3b` (OpenRouter).
+- Default planner model: `prime-intellect/intellect-4` (OpenRouter).
 - Override with `MSOE_INVESTIGATION_PLANNER_MODEL` or `OPENROUTER_PLANNER_MODEL`.
 - Provider credentials: `OPENROUTER_API_KEY` env only; never commit, log or return it.
   Base URL: `OPENROUTER_BASE_URL` (https required).
