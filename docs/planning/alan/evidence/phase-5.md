@@ -460,3 +460,17 @@ migration/RLS guardrail was weakened.
   responsive mobile layouts and RTL typography. Re-verified with TypeScript,
   192 web tests, production build and live Playwright at 1400px/390px in EN and
   AR with no horizontal overflow, no page errors and one `h1` per surface.
+- Navbar styling and persistence (2026-12-21): `.alan-app-nav` now carries the
+  same forest-green radial gradient card, chart-mark eyebrow, cream active item
+  with coral edge, dark-theme link states and rounded mobile strip as the
+  Investigate cadence. It sticks below the header on desktop and at the top on
+  mobile while main content scrolls. Live Playwright verified at 1400px and
+  390px in EN and AR RTL: nav remains in view after scrolling 1600px/1200px,
+  document scrollWidth equals clientWidth, one `h1` per surface, no page
+  errors. AI policy-card test fixture renamed to a synthetic source to keep the
+  hygiene gate clean.
+- Planner model default changed to `prime-intellect/intellect-4` in
+  `ai_planner.py` and the bench backend default, with override tests updated.
+  Live bench question "Which grades have overdue fees?" returned `status:
+  artifact` with `planner.used_model=prime-intellect/intellect-4` and the UI
+  badge read "Planned with AI · Intellect 4"; no page errors.

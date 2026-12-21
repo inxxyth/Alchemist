@@ -607,7 +607,7 @@ describe("P5.12 Investigation Canvas surface", () => {
           data: {
             status: "ok",
             title: "Synthetic Child Protection Policy",
-            source: "UAE Ministry of Education",
+            source: "Sample Education Board",
             revision: "2.0",
             effective_date: "2025-09-01",
             clause_id: "C1",
@@ -615,7 +615,7 @@ describe("P5.12 Investigation Canvas surface", () => {
             text: "Schools must have a designated safeguarding lead.",
             caveat: "Confirm with the official source before acting.",
             citation: {
-              source: "UAE Ministry of Education",
+              source: "Sample Education Board",
               revision: "2.0",
               effective_date: "2025-09-01",
               clause_id: "C1",
@@ -626,7 +626,7 @@ describe("P5.12 Investigation Canvas surface", () => {
     );
     expect(policy).toContain("Official policy");
     expect(policy).toContain("Child Protection Policy");
-    expect(policy).toContain("UAE Ministry of Education");
+    expect(policy).toContain("Sample Education Board");
     expect(policy).toContain("Revision: 2.0");
     expect(policy).toContain("Effective: 2025-09-01");
     expect(policy).toContain("Clause: C1");
