@@ -1,12 +1,13 @@
 """Durable background job handlers for the proactive sentinel pipeline.
 
 These handlers are internal background work only: they read the tenant dataset,
-run sentinels, persist signals/cases/tasks/Today and escalate overdue cases.
+run sentinels, persist signals/cases/tasks/Today, escalate overdue cases, and
+propose draft skills from repeated verified workflows.
 They never stage an approval, execute an outbox action or send a message; any
 external effect still goes through the human Gate.
 
-The worker CLI registers ``case.sla_sweep`` by itself (it needs only the
-database). ``sentinel.run`` is registered only when the host supplies a dataset
+The worker CLI registers ``case.sla_sweep`` and ``learning.reflect`` using the
+database. ``sentinel.run`` is registered only when the host supplies a dataset
 provider, because a production worker must not invent a school dataset.
 """
 from __future__ import annotations
@@ -14,10 +15,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
+from agent_core.model_gateway import ModelGateway
 from alan_platform.tenancy import ActorContext
 from app.durable_gate import PgAuditLog
 from app.durable_proactive import PgProactiveStore
+from app.learning_jobs import make_learning_reflection_handler
 from app.queue import Job, tenant_runtime_actor
+from app.scheduler import LEARNING_REFLECT
 from domain_engines.proactive.engine import (
     CaseLoopService,
     SchoolCalendarConfig,
@@ -135,14 +139,16 @@ def build_proactive_registry(
     dsn: str,
     dataset_provider: Optional[DatasetProvider] = None,
     clock: Clock = _utcnow,
+    reflection_model: ModelGateway | None = None,
 ) -> dict[str, Callable[[Job, datetime], Any]]:
     """Handlers a host can register on a durable worker for this deployment.
 
     ``sentinel.run`` is included only when the host can supply the tenant
-    dataset; ``case.sla_sweep`` works from PostgreSQL alone.
+    dataset; the SLA and reflection jobs work from PostgreSQL alone.
     """
     handlers: dict[str, Callable[[Job, datetime], Any]] = {
         "case.sla_sweep": make_case_sla_sweep_handler(dsn=dsn, clock=clock),
+        LEARNING_REFLECT: make_learning_reflection_handler(dsn=dsn, clock=clock, model=reflection_model),
     }
     if dataset_provider is not None:
         handlers["sentinel.run"] = make_sentinel_run_handler(

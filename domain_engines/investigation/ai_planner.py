@@ -40,8 +40,14 @@ from alan_platform.pii import scrub_text
 from alan_platform.tenancy import ActorContext
 from domain_engines.investigation.artifact import InvestigationArtifact
 from domain_engines.investigation.engine import InvestigationEngine
-from domain_engines.investigation.school_data import school_data_tool_schema
-from domain_engines.knowledge.policy_tool import policy_lookup_tool_schema
+from domain_engines.investigation.school_data import (
+    query_school_records,
+    school_data_tool_schema,
+)
+from domain_engines.knowledge.policy_tool import (
+    lookup_policy,
+    policy_lookup_tool_schema,
+)
 from domain_engines.investigation.planner import (
     ScopeError,
     ValidatedScope,
@@ -75,6 +81,7 @@ class InvestigationResultItem:
     scope_summary: str
     artifact: Optional[InvestigationArtifact] = None
     refusal: Optional[RefusalEnvelope] = None
+    data: Optional[Mapping[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -83,6 +90,7 @@ class InvestigationResultItem:
             "scope_summary": self.scope_summary,
             "artifact": self.artifact.to_dict() if self.artifact is not None else None,
             "refusal": self.refusal.to_dict() if self.refusal is not None else None,
+            "data": dict(self.data) if self.data is not None else None,
         }
 
 
@@ -548,34 +556,89 @@ def _override_error(
     return None
 
 
+_RECORD_DOMAIN_LABELS = {
+    "overview": "School overview",
+    "roster": "Roster",
+    "attendance": "Attendance records",
+    "assessment": "Assessment records",
+    "finance": "Finance",
+    "staff": "Staff",
+    "clinic": "Clinic",
+    "compliance": "Consent and compliance",
+}
+
+
+def _records_scope_summary(domain: str, args: Mapping[str, Any]) -> str:
+    parts = [_RECORD_DOMAIN_LABELS.get(domain, domain.replace("_", " ").title())]
+    if args.get("grade") not in (None, ""):
+        parts.append(f"Grade {args['grade']}")
+    if args.get("section_label") not in (None, ""):
+        parts.append(f"Section {args['section_label']}")
+    if args.get("subject") not in (None, ""):
+        parts.append(str(args["subject"]))
+    return " · ".join(parts)
+
+
+def _records_refusal(payload: Mapping[str, Any]) -> RefusalEnvelope:
+    raw_missing = payload.get("missing")
+    missing = (
+        tuple(str(item) for item in raw_missing if str(item).strip())
+        if isinstance(raw_missing, (list, tuple))
+        else ()
+    )
+    raw_next = payload.get("next_steps")
+    next_steps = (
+        tuple(str(item) for item in raw_next if str(item).strip())
+        if isinstance(raw_next, (list, tuple))
+        else ()
+    )
+    return refuse(
+        str(payload.get("code") or "NO_EVIDENCE"),
+        detail=str(payload.get("message") or ""),
+        missing=missing,
+        next_steps=next_steps,
+    )
+
+
 def _finalize_result_items(
     items: list[InvestigationResultItem],
 ) -> tuple[InvestigationResultItem, ...]:
-    """Keep artifacts and refusals that cover a different topic/scope."""
+    """Keep artifacts, record/policy answers and uncovered refusals."""
     artifacts = [item for item in items if item.kind == "artifact"]
+    extras = [item for item in items if item.kind in ("school_records", "policy")]
     refusals = [item for item in items if item.kind == "refusal"]
-    if not artifacts:
+    if not artifacts and not extras:
         return tuple(refusals)
     kept: list[InvestigationResultItem] = []
-    seen: set[tuple[Optional[str], str]] = set()
-    for item in artifacts:
-        key = (item.topic, item.scope_summary)
+    seen: set[tuple[Optional[str], Optional[str], str]] = set()
+    for item in [*artifacts, *extras]:
+        key = (item.kind, item.topic, item.scope_summary)
         if key in seen:
             continue
         seen.add(key)
         kept.append(item)
     for refusal in refusals:
-        covered = any(
-            artifact.topic == refusal.topic
-            and (
+        covered = False
+        for artifact in artifacts:
+            if artifact.topic != refusal.topic:
+                continue
+            if (
                 not refusal.scope_summary
                 or refusal.scope_summary.split(" · ")[:2]
                 == artifact.scope_summary.split(" · ")[:2]
-            )
-            for artifact in artifacts
-        )
+            ):
+                covered = True
+                break
         if not covered:
-            key = (refusal.topic, refusal.scope_summary)
+            for extra in extras:
+                if (
+                    extra.topic == refusal.topic
+                    and extra.scope_summary == refusal.scope_summary
+                ):
+                    covered = True
+                    break
+        if not covered:
+            key = (refusal.kind, refusal.topic, refusal.scope_summary)
             if key not in seen:
                 seen.add(key)
                 kept.append(refusal)
@@ -714,6 +777,7 @@ def investigate_with_ai(
     tools = _tool_schemas()
     results: list[InvestigationResultItem] = []
     tool_calls_total = 0
+    tool_names: list[str] = []
     used_model: Optional[str] = None
     started = time.monotonic()
     final_action: Optional[dict[str, Any]] = None
@@ -830,6 +894,8 @@ def investigate_with_ai(
             call_id = str(call.get("id") or f"call_{tool_calls_total}")
             function = call.get("function") or {}
             name = str(function.get("name") or "")
+            if name and name not in tool_names:
+                tool_names.append(name)
             try:
                 args = _parse_tool_args(function.get("arguments"))
             except ValueError as exc:
@@ -847,6 +913,83 @@ def investigate_with_ai(
                         },
                     )
                 )
+                continue
+
+            if name == "query_school_records":
+                domain = str(args.get("domain") or "").strip().lower()
+                records_payload = query_school_records(
+                    dataset,
+                    actor,
+                    domain=domain,
+                    grade=(
+                        str(args["grade"])
+                        if args.get("grade") not in (None, "")
+                        else None
+                    ),
+                    section_label=(
+                        str(args["section_label"])
+                        if args.get("section_label") not in (None, "")
+                        else None
+                    ),
+                    subject=(
+                        str(args["subject"])
+                        if args.get("subject") not in (None, "")
+                        else None
+                    ),
+                    now=now,
+                )
+                messages.append(tool_result(call_id, name, records_payload))
+                records_summary = _records_scope_summary(domain, args)
+                if records_payload.get("status") == "ok":
+                    results.append(
+                        InvestigationResultItem(
+                            kind="school_records",
+                            topic=domain,
+                            scope_summary=records_summary,
+                            data=records_payload,
+                        )
+                    )
+                elif records_payload.get("status") == "refusal":
+                    item = InvestigationResultItem(
+                        kind="refusal",
+                        topic=domain,
+                        scope_summary=records_summary,
+                        refusal=_records_refusal(records_payload),
+                    )
+                    last_refusal = item
+                    results.append(item)
+                continue
+
+            if name == "lookup_policy":
+                document_id = str(args.get("document_id") or "").strip()
+                clause_id = (
+                    str(args["clause_id"])
+                    if args.get("clause_id") not in (None, "")
+                    else None
+                )
+                policy_payload = lookup_policy(document_id, clause_id, env=env)
+                messages.append(tool_result(call_id, name, policy_payload))
+                title = str(policy_payload.get("title") or document_id)
+                if policy_payload.get("status") == "ok":
+                    policy_summary = f"{title} · {clause_id}" if clause_id else title
+                    results.append(
+                        InvestigationResultItem(
+                            kind="policy",
+                            topic=document_id,
+                            scope_summary=policy_summary,
+                            data=policy_payload,
+                        )
+                    )
+                elif policy_payload.get("status") == "refusal":
+                    refusal = _records_refusal(policy_payload)
+                    item = InvestigationResultItem(
+                        kind="refusal",
+                        topic=document_id,
+                        scope_summary=f"Policy · {document_id}",
+                        refusal=refusal,
+                    )
+                    last_refusal = item
+                    results.append(item)
                 continue
 
             if name == "run_investigation":
@@ -1047,6 +1190,7 @@ def investigate_with_ai(
             break
 
     meta["tool_calls"] = tool_calls_total
+    meta["tool_names"] = list(tool_names)
     meta["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     if used_model is not None:
         meta["used_model"] = used_model
@@ -1137,15 +1281,19 @@ def investigate_with_ai(
         )
 
     kinds = {item.kind for item in finalized_items}
-    if kinds == {"artifact"}:
-        status = "artifact"
-    elif kinds == {"refusal"}:
+    if kinds == {"refusal"}:
         status = "refusal"
-    else:
+    elif "refusal" in kinds:
         status = "mixed"
-    top_refusal = next(
-        (item.refusal for item in finalized_items if item.kind == "refusal"),
-        None,
+    else:
+        status = "artifact"
+    top_refusal = (
+        next(
+            (item.refusal for item in finalized_items if item.kind == "refusal"),
+            None,
+        )
+        if status == "refusal"
+        else None
     )
     return UniversalAnswer(
         status=status,
@@ -1154,7 +1302,7 @@ def investigate_with_ai(
         interpretation=interpretation,
         steps=steps,
         results=finalized_items,
-        refusal=top_refusal if status == "refusal" else None,
+        refusal=top_refusal,
         follow_ups=follow_ups,
         planner=dict(meta),
     )

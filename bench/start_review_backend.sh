@@ -48,6 +48,11 @@ if [ -f "$HOME/.config/alan-test/google-tokens.json" ] && [ -n "${MSOE_GOOGLE_CL
     export MSOE_CONNECTOR_GOOGLE_TOKEN="$_gtoken"
   fi
   unset _gtoken
+  if _classroom_token="$(MSOE_GOOGLE_TOKEN_LABEL=classroom-teacher python3 -m bench.mint_google_token 2>/dev/null)" &&
+    [ -n "$_classroom_token" ]; then
+    export MSOE_CONNECTOR_GOOGLE_TOKEN="$_classroom_token"
+  fi
+  unset _classroom_token
 fi
 nohup python3 -m bench.review_backend >"$runtime/review-backend.log" 2>&1 &
 echo $! >"$runtime/review-backend.pid"

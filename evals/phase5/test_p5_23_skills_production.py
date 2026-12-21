@@ -32,9 +32,12 @@ def _actor(roles=("principal",)):
     )
 
 
-def _outcome(text: str, *, case_id: str = "attendance_followup", verified: bool = True, evidence=("ev-1",)):
+def _outcome(
+    text: str, *, case_id: str = "attendance_followup", verified: bool = True,
+    evidence=("ev-1",), outcome_id: str = "out-1",
+):
     return VerifiedOutcome(
-        outcome_id="out-1",
+        outcome_id=outcome_id,
         case_id=case_id,
         group_id="syn-group-001",
         school_id="syn-school-alpha",
@@ -53,9 +56,14 @@ def test_reflection_worker_suggests_draft_only_on_repeated_verified_work():
     actor = _actor()
     before = {record.package.skill_id for record in registry.list(actor)}
 
-    assert worker.observe(actor, _outcome("Draft attendance follow-up letters for review."), now=NOW) is None
+    outcome = _outcome("Draft attendance follow-up letters for review.")
+    assert worker.observe(actor, outcome, now=NOW) is None
+    assert worker.observe(actor, outcome, now=NOW) is None
     assert worker.observe(actor, _outcome("unverified outcome", verified=False), now=NOW) is None
-    record = worker.observe(actor, _outcome("Draft attendance follow-up letters for review."), now=NOW)
+    record = worker.observe(
+        actor, _outcome("Draft attendance follow-up letters for review.", outcome_id="out-2"),
+        now=NOW,
+    )
     assert record is not None
     assert record.status == "draft"
     assert record.package.status == "draft"
@@ -77,7 +85,9 @@ def test_reflection_worker_suggests_draft_only_on_repeated_verified_work():
         worker.observe(foreign, _outcome("Draft attendance follow-up letters for review."), now=NOW)
 
     # Unsafe reflection text is refused and never drafted.
-    pii_outcome = _outcome("Email parent@example.invalid about attendance", case_id="pii_case")
+    pii_outcome = _outcome(
+        "Email parent@example.invalid about attendance", case_id="pii_case", outcome_id="out-pii",
+    )
     with pytest.raises(Exception):
         worker.observe(actor, pii_outcome, now=NOW)
     assert all("pii_case" not in item.package.skill_id for item in registry.list(actor))
@@ -89,7 +99,7 @@ def test_eval_runner_records_report_without_promoting():
     actor = _actor()
     worker = SkillReflectionWorker(registry=registry, audit=audit, threshold=2, clock=lambda: NOW)
     worker.observe(actor, _outcome("Review attendance exceptions."))
-    record = worker.observe(actor, _outcome("Review attendance exceptions."))
+    record = worker.observe(actor, _outcome("Review attendance exceptions.", outcome_id="out-2"))
     assert record is not None
     runner = SkillEvalRunner(registry=registry, audit=audit, clock=lambda: NOW)
     result = runner.run(actor, record.package.skill_id, now=NOW)

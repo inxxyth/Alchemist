@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from fastapi import APIRouter, Query, Request, Response
@@ -20,7 +23,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from agent_core.refusal import RefusalEnvelope, refuse
-from agent_core.skill_commands import SkillCommandService
+from agent_core.skill_commands import SkillCommandOutcome, SkillCommandService
 from agent_core.work_queue import WorkItemStatus, WorkQueueError, WorkQueueService
 from agent_core.workspace import (
     Thread,
@@ -41,6 +44,7 @@ from alan_platform.tenancy import (
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError, refusal_payload
+from app.repositories import RepositoryError
 from domain_engines.investigation.artifact import verify_artifact
 from domain_engines.investigation.artifacts import (
     ArtifactBranding,
@@ -50,7 +54,13 @@ from domain_engines.investigation.artifacts import (
     ArtifactSpec,
     export_artifact,
 )
+from domain_engines.investigation.ai_planner import investigate_with_ai
 from domain_engines.investigation.ask_agent import ask_with_ai
+from domain_engines.investigation.planner import (
+    build_catalog,
+    school_sections,
+    validate_overrides,
+)
 from domain_engines.investigation.work_agent import work_with_ai
 from domain_engines.investigation.v1 import (
     InvestigationQuery,
@@ -95,6 +105,31 @@ def _llm_env(settings: Settings) -> Mapping[str, str]:
     env = dict(os.environ)
     env["MSOE_LLM_EXTERNAL"] = "on"
     return env
+
+
+def _classroom_courses_for_work(env: Mapping[str, str]) -> Mapping[str, Any]:
+    from connectors.classroom.google_classroom import build_google_classroom_adapter
+    from connectors.sdk.adapter import ConnectorError
+
+    try:
+        adapter = build_google_classroom_adapter(env=env, timeout=8.0, max_retries=0)
+        rows = adapter.read(entity="courses", limit=50)
+    except ConnectorError:
+        return {
+            "status": "unavailable",
+            "courses": [],
+            "error": "Connected Google Classroom courses could not be listed right now.",
+        }
+    courses = [
+        {
+            "course_id": str(row.get("id") or ""),
+            "name": str(row.get("name") or "")[:160],
+            "state": str(row.get("state") or ""),
+        }
+        for row in rows
+        if str(row.get("id") or "").strip()
+    ]
+    return {"status": "ok", "courses": courses}
 
 _DEFAULT_EVAL_CASES: tuple[dict[str, str], ...] = (
     {"case_id": "tools_read_propose", "check": "only_read_propose_tools"},
@@ -151,6 +186,47 @@ def _refusal_response(
         status_code=status_code,
         content=refusal_payload(envelope, _request_id(request)),
     )
+
+
+def _skill_command_payload(outcome: SkillCommandOutcome) -> dict[str, Any]:
+    view = outcome.to_view()
+    view["invoked"] = outcome.kind == "skill_invoked"
+    return view
+
+
+def _investigate_skill_command_response(
+    outcome: SkillCommandOutcome, question: str
+) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "question": question,
+        "interpretation": "",
+        "steps": [],
+        "results": [],
+        "needs": [],
+        "options": {},
+        "follow_ups": list(outcome.next_steps),
+        "planner": {
+            "provider": "skill_commands",
+            "model": "slash-command",
+            "used_model": "slash-command",
+            "tool_calls": 0,
+            "steps": 0,
+        },
+        "skill_command": _skill_command_payload(outcome),
+    }
+    if outcome.refusal is not None:
+        return {
+            **base,
+            "status": "refusal",
+            "message": outcome.refusal.message,
+            "refusal": outcome.refusal.to_dict(),
+        }
+    return {
+        **base,
+        "status": "mixed" if outcome.kind == "skill_invoked" else "artifact",
+        "message": outcome.message,
+        "refusal": None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -347,6 +423,11 @@ class InvestigationCreateRequest(BaseModel):
     subgroup: Optional[str] = None
 
 
+class InvestigationAiRunRequest(BaseModel):
+    question: str
+    overrides: dict[str, Any] = Field(default_factory=dict)
+
+
 class SubscribeRequest(BaseModel):
     follow_up_days: Optional[int] = None
 
@@ -460,6 +541,11 @@ def build_workspace_router(
     skill_commands = SkillCommandService(
         registry=skill_registry, engine=skill_engine, audit=audit, clock=_now
     )
+    skill_store = None
+    if getattr(settings, "database_url", None):
+        from app.durable_skills import PgSkillStore
+
+        skill_store = PgSkillStore(str(settings.database_url), clock=_now)
     _marketplace_services: dict[int, MarketplaceService] = {}
     _marketplace_signers: dict[int, MarketplaceSigner] = {}
 
@@ -481,7 +567,7 @@ def build_workspace_router(
             _marketplace_signers[key] = signer
         return service
 
-    _seeded_tenants: set[tuple[str, str]] = set()
+    _skill_state_lock = threading.Lock()
     _draft_counter = 0
     _thread_spaces: dict[str, dict[str, Any]] = {}
 
@@ -508,6 +594,79 @@ def build_workspace_router(
             "The investigation canvas is not enabled for this school yet. "
             "An administrator can turn on the investigation canvas feature flag to use it.",
         )
+
+    def _skills_enabled() -> bool:
+        try:
+            return bool(settings.feature_enabled(ENTERPRISE_SKILLS_V1))
+        except KeyError:
+            return False
+
+    def _policy_mcp_configured() -> bool:
+        return bool(
+            str(os.environ.get("MSOE_POLICY_MCP_URL", "")).strip()
+            and str(os.environ.get("MSOE_POLICY_MCP_TOKEN", "")).strip()
+        )
+
+    def _investigation_capabilities(
+        *,
+        supported: bool,
+        grades: Sequence[str],
+        subjects_by_grade: Mapping[str, Sequence[str]],
+        policy_available: bool,
+    ) -> list[dict[str, Any]]:
+        has_assessments = any(bool(items) for items in subjects_by_grade.values())
+        return [
+            {
+                "id": "attendance",
+                "label": "Attendance investigations",
+                "description": (
+                    "Why attendance changed in a grade or section, with trend, "
+                    "driver breakdown, data-quality checks and clinic context."
+                ),
+                "mode": "investigation",
+                "available": supported and bool(grades),
+            },
+            {
+                "id": "assessment",
+                "label": "Assessment investigations",
+                "description": (
+                    "Why assessment scores changed for a subject, comparing published "
+                    "assessments and control subjects with evidence and caveats."
+                ),
+                "mode": "investigation",
+                "available": supported and bool(grades) and has_assessments,
+            },
+            {
+                "id": "school_records",
+                "label": "School records",
+                "description": (
+                    "Verified counts, totals and breakdowns across roster, attendance, "
+                    "assessment, finance, staff, clinic, consent and school overview."
+                ),
+                "mode": "records",
+                "domains": [
+                    "overview",
+                    "roster",
+                    "attendance",
+                    "assessment",
+                    "finance",
+                    "staff",
+                    "clinic",
+                    "compliance",
+                ],
+                "available": supported,
+            },
+            {
+                "id": "policy",
+                "label": "Policy and regulation lookup",
+                "description": (
+                    "Look up official UAE education policy and regulation text with "
+                    "source, revision, effective date and clause citation."
+                ),
+                "mode": "policy",
+                "available": supported and policy_available,
+            },
+        ]
 
     def _require_skills_flag() -> None:
         _require_flag(
@@ -659,13 +818,46 @@ def build_workspace_router(
                 status_code=403,
             ) from None
 
-    def _ensure_p0_seeded(actor: ActorContext) -> None:
+    def _skill_store_error() -> ApiError:
+        return ApiError(
+            "SERVICE_UNAVAILABLE",
+            "The school skills library could not be reached. Try again in a moment.",
+            status_code=503,
+        )
+
+    def _changed_skill_ids(
+        before_state: Mapping[str, Any], after_state: Mapping[str, Any]
+    ) -> list[str]:
+        changed: set[str] = set()
+        before_records = {
+            str(record["package"]["skill_id"]): record
+            for record in before_state.get("records", ())
+        }
+        after_records = {
+            str(record["package"]["skill_id"]): record
+            for record in after_state.get("records", ())
+        }
+        for skill_id in set(before_records) | set(after_records):
+            if before_records.get(skill_id) != after_records.get(skill_id):
+                changed.add(skill_id)
+        before_usage = before_state.get("usage") or {}
+        after_usage = after_state.get("usage") or {}
+        for skill_id in set(before_usage) | set(after_usage):
+            if before_usage.get(skill_id) != after_usage.get(skill_id):
+                changed.add(skill_id)
+        for field in ("pins", "locks"):
+            before_set = set(before_state.get(field) or ())
+            after_set = set(after_state.get(field) or ())
+            changed.update(before_set ^ after_set)
+        return sorted(skill_id for skill_id in changed if skill_id in after_records)
+
+    def _seed_missing_skills(actor: ActorContext) -> None:
         if actor.actor_type not in ("staff", "service"):
             return
-        tenant_key = (actor.group_id, actor.school_id)
-        if tenant_key in _seeded_tenants:
-            return
+        existing = {record.package.skill_id for record in skill_registry.list(actor)}
         for package in P0_SKILLS:
+            if package.skill_id in existing:
+                continue
             adapted = replace(
                 package,
                 owner_actor_id=actor.actor_id,
@@ -673,13 +865,43 @@ def build_workspace_router(
                 school_id=actor.school_id,
                 scope_role_ids=tuple(dict.fromkeys(package.scope_role_ids + actor.role_ids)),
             )
+            skill_registry.register(actor, adapted, now=_now())
+
+    @contextmanager
+    def _skill_session(actor: ActorContext):
+        with _skill_state_lock:
+            if skill_store is None:
+                _seed_missing_skills(actor)
+                yield
+                return
+            before = None
+            committed = False
             try:
-                skill_registry.register(actor, adapted, now=_now())
-            except (SkillGuardrailError, PermissionError, TenantViolation):
-                # If a tenant already holds this id, seeding stops for that
-                # package without hiding the rest of the catalog.
-                continue
-        _seeded_tenants.add(tenant_key)
+                with skill_store.transaction(actor) as conn:
+                    skill_store.hydrate(actor, skill_registry, connection=conn)
+                    before = skill_registry.export_state(actor)
+                    _seed_missing_skills(actor)
+                    yield
+                    skill_store.save_skills(
+                        actor, skill_registry,
+                        _changed_skill_ids(before, skill_registry.export_state(actor)),
+                        connection=conn,
+                    )
+                committed = True
+            except RepositoryError:
+                raise _skill_store_error() from None
+            finally:
+                if not committed and before is not None:
+                    skill_registry.import_state(actor, before, replace=True)
+
+    def _with_skills(endpoint: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(endpoint)
+        def handle(**kwargs: Any) -> Any:
+            actor = _actor(kwargs["request"])
+            _require_skills_flag()
+            with _skill_session(actor):
+                return endpoint(**kwargs)
+        return handle
 
     # ------------------------------------------------------------------
     # Ask & Work: threads and SSE
@@ -815,13 +1037,14 @@ def build_workspace_router(
         except KeyError:
             skills_enabled = False
         if content.startswith("/") and skills_enabled:
-            slash_outcome = skill_commands.handle(
-                actor,
-                content,
-                mode="work" if thread.mode is ThreadMode.WORK else "ask",
-                verified_thread=thread,
-                now=ts,
-            )
+            with _skill_session(actor):
+                slash_outcome = skill_commands.handle(
+                    actor,
+                    content,
+                    mode="work" if thread.mode is ThreadMode.WORK else "ask",
+                    verified_thread=thread,
+                    now=ts,
+                )
 
         if slash_outcome is not None and slash_outcome.handled:
             if slash_outcome.kind == "refused" and slash_outcome.refusal is not None:
@@ -890,6 +1113,9 @@ def build_workspace_router(
                             approvals=approvals,
                             history=history,
                             env=_llm_env(settings),
+                            classroom_courses=(
+                                lambda: _classroom_courses_for_work(_llm_env(settings))
+                            ),
                         )
                     except TenantViolation:
                         answer = None
@@ -932,7 +1158,11 @@ def build_workspace_router(
                                     "detail": "verified school-record aggregate computed",
                                 }
                             )
-                        elif tool_name in ("list_available_data", "list_connected_systems"):
+                        elif tool_name in (
+                            "list_available_data",
+                            "list_connected_systems",
+                            "list_classroom_courses",
+                        ):
                             answer_trace.append(
                                 {
                                     "tool_name": tool_name,
@@ -1024,7 +1254,11 @@ def build_workspace_router(
                                     "detail": "verified school-record aggregate computed",
                                 }
                             )
-                        elif tool_name in ("list_available_data", "list_connected_systems"):
+                        elif tool_name in (
+                            "list_available_data",
+                            "list_connected_systems",
+                            "list_classroom_courses",
+                        ):
                             answer_trace.append(
                                 {
                                     "tool_name": tool_name,
@@ -1407,6 +1641,289 @@ def build_workspace_router(
         body["evidence_count"] = len(record.artifact.evidence_ledger)
         return JSONResponse(status_code=201, content=body)
 
+    @router.get("/api/enterprise/v1/investigations/options")
+    def investigation_options(request: Request) -> dict[str, Any]:
+        actor = _actor(request)
+        _require_investigation_flag()
+        ts = _now()
+        dataset = _dataset_for(request, ts)
+        base_topics = [
+            {
+                "id": "attendance",
+                "required": ["grade"],
+                "optional": ["section_id"],
+            },
+            {
+                "id": "assessment",
+                "required": ["grade", "subject"],
+                "optional": ["section_id"],
+            },
+            {
+                "id": "clinic",
+                "required": [],
+                "optional": ["grade"],
+            },
+            {
+                "id": "finance",
+                "required": [],
+                "optional": ["grade"],
+            },
+            {
+                "id": "admissions",
+                "required": [],
+                "optional": [],
+            },
+        ]
+        if not _dataset_supports(dataset, actor):
+            return {
+                "supported": False,
+                "topics": [
+                    {**topic, "available": False, "note": "No connected school records for this school yet."}
+                    for topic in base_topics
+                ],
+                "grades": [],
+                "subjects_by_grade": {},
+                "sections_by_grade": {},
+            }
+        catalog = build_catalog(dataset, actor)
+        grades = list(catalog["grades"])
+        subjects_by_grade = {
+            str(grade): list(subjects)
+            for grade, subjects in catalog["subjects_by_grade"].items()
+        }
+        sections_by_grade: dict[str, list[dict[str, str]]] = {}
+        for section in school_sections(dataset, actor):
+            sections_by_grade.setdefault(section.grade, []).append(
+                {"section_id": section.section_id, "label": section.label}
+            )
+        funnel = (getattr(dataset, "markers", {}) or {}).get("admissions_funnel")
+        admissions_available = (
+            isinstance(funnel, Mapping)
+            and len(funnel) >= 2
+            and all(
+                isinstance(count, (int, float))
+                and not isinstance(count, bool)
+                and count >= 5
+                for count in funnel.values()
+            )
+        )
+        availability = {
+            "attendance": bool(grades),
+            "assessment": bool(grades)
+            and any(subjects_by_grade.get(grade) for grade in grades),
+            "clinic": True,
+            "finance": True,
+            "admissions": admissions_available,
+        }
+        notes = {
+            "attendance": ""
+            if availability["attendance"]
+            else "No attendance records with grade sections are connected yet.",
+            "assessment": ""
+            if availability["assessment"]
+            else "No published assessments are connected for this school yet.",
+            "clinic": "",
+            "finance": "",
+            "admissions": ""
+            if admissions_available
+            else "Admissions funnel data is not connected for this school yet.",
+        }
+        return {
+            "supported": True,
+            "topics": [
+                {
+                    **topic,
+                    "available": availability[topic["id"]],
+                    "note": notes[topic["id"]],
+                }
+                for topic in base_topics
+            ],
+            "grades": grades,
+            "subjects_by_grade": subjects_by_grade,
+            "sections_by_grade": sections_by_grade,
+        }
+
+    @router.get("/api/enterprise/v1/investigations/ai/catalog")
+    def investigation_ai_catalog(request: Request) -> dict[str, Any]:
+        actor = _actor(request)
+        _require_investigation_flag()
+        ts = _now()
+        dataset = _dataset_for(request, ts)
+        ai_enabled = _external_ai_enabled(settings)
+        skills_enabled = _skills_enabled()
+        policy_available = _policy_mcp_configured()
+        if not _dataset_supports(dataset, actor):
+            return {
+                "supported": False,
+                "ai_enabled": ai_enabled,
+                "skills_enabled": skills_enabled,
+                "policy_available": policy_available,
+                "grades": [],
+                "sections_by_grade": {},
+                "subjects_by_grade": {},
+                "assessments": [],
+                "max_week": 0,
+                "topics": [],
+                "metrics": [],
+                "examples": [],
+                "capabilities": _investigation_capabilities(
+                    supported=False,
+                    grades=(),
+                    subjects_by_grade={},
+                    policy_available=policy_available,
+                ),
+            }
+        catalog = build_catalog(dataset, actor)
+        grades = list(catalog.get("grades", []))
+        broad_examples = [
+            "How many active students are enrolled in the school?",
+            "Which grades have overdue fees?",
+            "Summarise staff roles across the school.",
+            "How many clinic visits were recorded this term?",
+            "Why did attendance change in Grade 8?",
+            "Why did assessment scores change in Grade 8?",
+        ]
+        if policy_available:
+            broad_examples.append(
+                "What does the UAE child protection policy require for schools?"
+            )
+        examples = list(
+            dict.fromkeys([*catalog.get("examples", []), *broad_examples])
+        )[:8]
+        for candidate in broad_examples:
+            if "fee" in candidate.lower() and candidate not in examples:
+                examples[-1] = candidate
+                break
+        return {
+            "supported": True,
+            "ai_enabled": ai_enabled,
+            "skills_enabled": skills_enabled,
+            "policy_available": policy_available,
+            **catalog,
+            "examples": examples,
+            "capabilities": _investigation_capabilities(
+                supported=True,
+                grades=grades,
+                subjects_by_grade=catalog.get("subjects_by_grade", {}),
+                policy_available=policy_available,
+            ),
+        }
+
+    @router.post("/api/enterprise/v1/investigations/ai/run")
+    def run_ai_investigation(
+        payload: InvestigationAiRunRequest, request: Request
+    ) -> Any:
+        actor = _actor(request)
+        _require_investigation_flag()
+        question = _scrub((payload.question or "").strip())
+        if not question:
+            raise ApiError(
+                "INVALID_REQUEST",
+                "Ask a question to investigate.",
+                status_code=400,
+            )
+        if len(question) > 2000:
+            raise ApiError(
+                "INVALID_REQUEST",
+                "Keep the investigation question under 2000 characters.",
+                status_code=400,
+            )
+        overrides = dict(payload.overrides or {})
+        try:
+            validate_overrides(overrides)
+        except PrivilegeViolation:
+            raise ApiError(
+                "FORBIDDEN",
+                "School and user identity fields are set by the server.",
+                status_code=403,
+            ) from None
+        except ValueError as exc:
+            raise ApiError(
+                "INVALID_REQUEST",
+                str(exc) or "Check the scope choices and try again.",
+                status_code=400,
+            ) from None
+        ts = _now()
+
+        skill_package = None
+        skill_command_payload: Optional[dict[str, Any]] = None
+        effective_question = question
+        if question.startswith("/") and _skills_enabled():
+            try:
+                with _skill_session(actor):
+                    outcome = skill_commands.handle(
+                        actor,
+                        question,
+                        mode="ask",
+                        verified_thread=None,
+                        now=ts,
+                    )
+            except TenantViolation:
+                return _refusal_response(
+                    _refuse_plain(
+                        "TENANT_DENIED",
+                        detail="I can't use skills that belong to a different school or group.",
+                        next_steps=["Sign in to the school that owns those skills"],
+                    ),
+                    request,
+                    status_code=403,
+                )
+            if outcome.handled:
+                if outcome.kind == "skill_invoked" and outcome.package is not None:
+                    skill_package = outcome.package
+                    effective_question = outcome.request or question
+                    skill_command_payload = _skill_command_payload(outcome)
+                else:
+                    return _investigate_skill_command_response(outcome, question)
+
+        dataset = _dataset_for(request, ts)
+        if not _dataset_supports(dataset, actor):
+            return _refusal_response(
+                _refuse_plain(
+                    "NO_EVIDENCE",
+                    detail=(
+                        "I can't investigate this school yet because no connected "
+                        "school records are attached to this workspace."
+                    ),
+                    missing=["a connected school dataset for this school"],
+                    next_steps=[
+                        "Connect this school's data source and try again",
+                        "Sign in to a school with connected records",
+                    ],
+                ),
+                request,
+            )
+        try:
+            answer = investigate_with_ai(
+                dataset,
+                actor,
+                effective_question,
+                now=ts,
+                overrides=overrides,
+                env=_llm_env(settings),
+                skill=skill_package,
+            )
+        except TenantViolation:
+            return _refusal_response(
+                _refuse_plain(
+                    "TENANT_DENIED",
+                    detail="I can't investigate records that belong to a different school or group.",
+                    next_steps=["Sign in to the school that owns those records"],
+                ),
+                request,
+                status_code=403,
+            )
+        except (PrivilegeViolation, ValueError) as exc:
+            raise ApiError(
+                "INVALID_REQUEST",
+                str(exc) or "Check the scope choices and try again.",
+                status_code=400,
+            ) from None
+        body = answer.to_dict()
+        if skill_command_payload is not None:
+            body["skill_command"] = skill_command_payload
+        return body
+
     @router.get("/api/enterprise/v1/investigations")
     def list_investigations(request: Request) -> dict[str, Any]:
         actor = _actor(request)
@@ -1649,13 +2166,12 @@ def build_workspace_router(
     # Skills, Studio, Library and Marketplace
     # ------------------------------------------------------------------
     @router.get("/api/enterprise/v1/skills")
+    @_with_skills
     def list_skills(
         request: Request,
         status: Optional[str] = Query(default=None),
     ) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         try:
             records = skill_registry.list(actor, status=status)
         except (SkillGuardrailError, PermissionError, TenantViolation) as exc:
@@ -1666,10 +2182,9 @@ def build_workspace_router(
         }
 
     @router.get("/api/enterprise/v1/skills/curator")
+    @_with_skills
     def skills_curator(request: Request) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         try:
             report = skill_registry.curator_report(actor, now=_now())
         except (SkillGuardrailError, PermissionError, TenantViolation) as exc:
@@ -1677,10 +2192,9 @@ def build_workspace_router(
         return report
 
     @router.get("/api/enterprise/v1/skills/{skill_id}")
+    @_with_skills
     def get_skill(skill_id: str, request: Request) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         try:
             record = skill_registry.get(actor, skill_id, now=_now())
         except (KeyError, PermissionError, TenantViolation, SkillGuardrailError) as exc:
@@ -1719,13 +2233,12 @@ def build_workspace_router(
         }
 
     @router.post("/api/enterprise/v1/skills/draft")
+    @_with_skills
     def create_skill_draft(
         payload: SkillDraftRequest, request: Request
     ) -> JSONResponse:
         nonlocal _draft_counter
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         ts = _now()
         name = _scrub((payload.name or "").strip())
         if not name:
@@ -1807,9 +2320,13 @@ def build_workspace_router(
         if payload.skill_id:
             skill_id = _scrub(payload.skill_id.strip())
         else:
-            _draft_counter += 1
             slug = "".join(ch if ch.isalnum() else "_" for ch in name.lower()).strip("_") or "skill"
-            skill_id = f"studio.{slug}.{_draft_counter:03d}"
+            existing_ids = {record.package.skill_id for record in skill_registry.list(actor)}
+            while True:
+                _draft_counter += 1
+                skill_id = f"studio.{slug}.{_draft_counter:03d}"
+                if skill_id not in existing_ids:
+                    break
         existing: Optional[SkillRecord]
         try:
             existing = skill_registry.get(actor, skill_id, now=ts)
@@ -1941,10 +2458,9 @@ def build_workspace_router(
         )
 
     @router.get("/api/enterprise/v1/skills/{skill_id}/evals")
+    @_with_skills
     def get_skill_evals(skill_id: str, request: Request) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         try:
             record = skill_registry.get(actor, skill_id, now=_now())
         except (KeyError, PermissionError, TenantViolation, SkillGuardrailError) as exc:
@@ -1964,10 +2480,9 @@ def build_workspace_router(
         }
 
     @router.post("/api/enterprise/v1/skills/{skill_id}/evals")
+    @_with_skills
     def run_skill_evals_route(skill_id: str, request: Request) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         ts = _now()
         try:
             record = skill_registry.get(actor, skill_id, now=ts)
@@ -2005,18 +2520,18 @@ def build_workspace_router(
         }
 
     @router.post("/api/enterprise/v1/skills/{skill_id}/promote")
+    @_with_skills
     def promote_skill(
         skill_id: str, payload: SkillPromoteRequest, request: Request
     ) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         if payload.second_approver_actor_id:
             raise ApiError(
                 "INVALID_REQUEST",
                 "A second approver must sign in as their own session; the API does not accept an approver id from the request body.",
                 status_code=400,
             )
+        now_ts = _now()
         try:
             record = skill_registry.promote(
                 actor,
@@ -2024,7 +2539,7 @@ def build_workspace_router(
                 payload.target_status,
                 note=_scrub((payload.note or "").strip()),
                 second_actor=None,
-                now=_now(),
+                now=now_ts,
             )
         except (KeyError, PermissionError, TenantViolation, SkillGuardrailError) as exc:
             if isinstance(exc, TenantViolation):
@@ -2042,18 +2557,18 @@ def build_workspace_router(
         }
 
     @router.post("/api/enterprise/v1/skills/{skill_id}/rollback")
+    @_with_skills
     def rollback_skill(
         skill_id: str, payload: SkillRollbackRequest, request: Request
     ) -> dict[str, Any]:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
+        now_ts = _now()
         try:
             record = skill_registry.rollback(
                 actor,
                 skill_id,
                 note=_scrub((payload.note or "").strip()),
-                now=_now(),
+                now=now_ts,
             )
         except (KeyError, PermissionError, TenantViolation, SkillGuardrailError) as exc:
             if isinstance(exc, TenantViolation):
@@ -2094,12 +2609,11 @@ def build_workspace_router(
         return {"packs": list(packs), "count": len(packs)}
 
     @router.post("/api/enterprise/v1/marketplace/packs/import")
+    @_with_skills
     def import_marketplace_pack(
         payload: PackImportRequest, request: Request
     ) -> JSONResponse:
         actor = _actor(request)
-        _require_skills_flag()
-        _ensure_p0_seeded(actor)
         marketplace_service = _marketplace_for(request)
         ts = _now()
         try:

@@ -234,6 +234,7 @@ def test_work_route_stages_approval_in_shared_gate_and_work_queue(monkeypatch: A
                     "audience": "Families of students in Grade 8",
                     "subject": "Attendance follow-up",
                     "body": "Dear Parent or Guardian, please review your child's attendance record with the school office.",
+                    "recipients": ["self"],
                     "evidence_investigations": [0],
                 },
             )

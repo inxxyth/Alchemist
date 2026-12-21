@@ -828,12 +828,14 @@ def main(
                 controls=controls,
             )
         if registry is None and resolved_dsn:
+            from app.learning_jobs import reflection_model_from_env
             from app.proactive_jobs import build_proactive_registry
 
             registry = build_proactive_registry(
                 dsn=resolved_dsn,
                 dataset_provider=dataset_provider,
                 clock=clock if clock is not None else _utcnow,
+                reflection_model=reflection_model_from_env(offline=args.offline),
             )
         worker_id = args.worker_id or f"worker_{uuid.uuid4().hex[:12]}"
         worker = Worker(

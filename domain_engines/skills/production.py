@@ -7,7 +7,7 @@ with passing evals, and marketplace signing keys are resolved from env names.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
 
@@ -138,6 +138,7 @@ class SkillReflectionWorker:
         self._counts: dict[tuple[str, str, str], int] = {}
         self._evidence: dict[tuple[str, str, str], list[str]] = {}
         self._proposed: dict[tuple[str, str, str], str] = {}
+        self._observed: set[tuple[str, str, str]] = set()
         self._counter = 0
 
     def _now(self, now: Optional[datetime]) -> datetime:
@@ -152,12 +153,17 @@ class SkillReflectionWorker:
         outcome: Any,
         *,
         now: Optional[datetime] = None,
+        review_note: str = "",
     ) -> SkillRecord | None:
         ts = self._now(now)
-        if actor.actor_type != "staff":
-            raise PermissionError("only staff can run skill reflection")
+        attendance_worker = (
+            actor.actor_type == "service"
+            and {"worker:jobs", "attendance"}.issubset(actor.scopes)
+        )
+        if actor.actor_type != "staff" and not attendance_worker:
+            raise PermissionError("skill reflection requires staff or a scoped workflow worker")
         fields = _outcome_fields(outcome)
-        if fields.get("group_id") not in ("", None) and (
+        if (
             fields.get("group_id") != actor.group_id or fields.get("school_id") != actor.school_id
         ):
             raise TenantViolation("reflection outcome belongs to another tenant")
@@ -166,11 +172,13 @@ class SkillReflectionWorker:
         text = str(fields.get("outcome_text", "")).strip()
         evidence_ids = tuple(str(item) for item in fields.get("evidence_ids", ()) if str(item).strip())
         case_id = str(fields.get("case_id", "")).strip()
-        if not text or not evidence_ids or not case_id:
+        outcome_id = str(fields.get("outcome_id") or "").strip()
+        if not text or not evidence_ids or not case_id or not outcome_id or not fields.get("verified_by"):
             return None
         workflow_key = str(fields.get("workflow_key") or case_id).strip()
         key = (actor.group_id, actor.school_id, workflow_key)
-        if key in self._proposed:
+        outcome_key = (actor.group_id, actor.school_id, outcome_id)
+        if key in self._proposed or outcome_key in self._observed:
             return None
         if _scan_text_injection(text) or _scan_text_for_secrets(text) or contains_pii(text):
             self._audit.append(
@@ -184,9 +192,7 @@ class SkillReflectionWorker:
             )
             raise SkillGuardrailError("reflection text failed security/PII scan")
         count = self._counts.get(key, 0) + 1
-        self._counts[key] = count
-        self._evidence.setdefault(key, []).extend(evidence_ids)
-        self._evidence[key] = sorted(set(self._evidence[key]))
+        source_refs = sorted(set(self._evidence.get(key, ())) | set(evidence_ids))
         self._audit.append(
             group_id=actor.group_id,
             school_id=actor.school_id,
@@ -197,6 +203,9 @@ class SkillReflectionWorker:
             occurred_at=ts,
         )
         if count < self._threshold:
+            self._counts[key] = count
+            self._evidence[key] = source_refs
+            self._observed.add(outcome_key)
             return None
         self._counter += 1
         slug = re.sub(r"[^a-z0-9]+", "_", workflow_key.lower()).strip("_") or "workflow"
@@ -218,7 +227,7 @@ class SkillReflectionWorker:
             group_id=actor.group_id,
             school_id=actor.school_id,
             scope_level="role",
-            scope_role_ids=tuple(actor.role_ids),
+            scope_role_ids=("attendance_officer", "principal") if attendance_worker else tuple(actor.role_ids),
             owner_scopes=tuple(actor.scopes),
             category="reflection",
             triggers=("manual",),
@@ -251,15 +260,18 @@ class SkillReflectionWorker:
                 "origin": "verified_outcome_reflection",
                 "workflow_key": workflow_key,
                 "verified_outcome_count": count,
-                "source_refs": list(self._evidence[key]),
+                "source_refs": source_refs,
                 "created_at": ts.isoformat(),
             },
             queries=("-- read-only draft query suggested from reflection",),
             checks=("evidence_ids_present", "small_cell_suppressed"),
             templates=("{{findings}}\n\nEvidence: {{evidence_ids}}\n",),
-            references=tuple(self._evidence[key]),
+            references=tuple(source_refs),
             skill_md=(
                 f"# Suggested skill: {workflow_key}\n\n"
+                "1. Read the relevant attendance evidence using the governed school query.\n"
+                "2. Check freshness and note any gaps before drafting an attendance follow-up.\n"
+                "3. Cite the evidence and ask a named staff member to review. External action requires the Gate.\n\n"
                 "Draft only. Never activates or schedules itself.\n"
             ),
             files={},
@@ -271,8 +283,15 @@ class SkillReflectionWorker:
             created_at=ts.isoformat(),
             status="draft",
         )
+        if review_note.strip() and len(review_note) <= 500:
+            assisted = replace(
+                package, skill_md=f"{package.skill_md}\n## Review note\n\n{review_note.strip()}\n"
+            )
+            if validate_skill_package(assisted).valid:
+                package = assisted
         record = self._registry.register(actor, package, now=ts)
         self._proposed[key] = record.package.skill_id
+        self._observed.add(outcome_key)
         self._audit.append(
             group_id=actor.group_id,
             school_id=actor.school_id,

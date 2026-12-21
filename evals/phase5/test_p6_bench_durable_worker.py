@@ -67,10 +67,10 @@ def test_bench_durable_worker_schedules_persists_and_dedupes(pg_db: Any) -> None
 
     first = runtime.tick()
     assert first["scheduled"]["status"] == "ok"
-    assert first["scheduled"]["enqueued"] == 2
+    assert first["scheduled"]["enqueued"] == 3
     assert first["worker"]["status"] == "ok"
-    assert first["worker"]["processed"] == 2, first["worker"]
-    assert first["worker"]["succeeded"] == 2, first["worker"]
+    assert first["worker"]["processed"] == 3, first["worker"]
+    assert first["worker"]["succeeded"] == 3, first["worker"]
     assert first["worker"]["failed"] == 0, first["worker"]
 
     after_first = _counts(pg_db.dsn)
@@ -81,7 +81,7 @@ def test_bench_durable_worker_schedules_persists_and_dedupes(pg_db: Any) -> None
         == after_first["ent_proactive_case"] - baseline["ent_proactive_case"]
     )
     assert after_first["ent_today_brief"] > baseline["ent_today_brief"]
-    assert after_first["ent_scheduler_run"] == baseline["ent_scheduler_run"] + 2
+    assert after_first["ent_scheduler_run"] == baseline["ent_scheduler_run"] + 3
     # Background handlers never stage approvals or outbox actions.
     assert after_first["ent_approval_action"] == baseline["ent_approval_action"]
     assert after_first["ent_action_outbox"] == baseline["ent_action_outbox"]
@@ -112,4 +112,4 @@ def test_bench_durable_worker_schedules_persists_and_dedupes(pg_db: Any) -> None
     assert summary["running"] is False
     assert summary["ticks"] == 3
     assert summary["errors"] == 0
-    assert summary["job_types"] == ["sentinel.run", "case.sla_sweep"]
+    assert summary["job_types"] == ["sentinel.run", "case.sla_sweep", "learning.reflect"]

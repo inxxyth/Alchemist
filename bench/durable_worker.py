@@ -2,8 +2,8 @@
 
 Runs only for the synthetic bench tenant. The scheduler enqueues the proactive
 job types once per time slot and the durable worker executes the registered
-handlers (``sentinel.run`` and ``case.sla_sweep``). Handlers persist proactive
-state only; they never stage approvals, execute outbox actions or send anything.
+handlers. They persist proactive state and reflection drafts; they never stage
+approvals, execute outbox actions or send anything.
 """
 from __future__ import annotations
 
@@ -17,8 +17,12 @@ from typing import Any, Callable, Optional
 import psycopg
 
 from app.proactive_jobs import build_proactive_registry
+from app.learning_jobs import reflection_model_from_env
 from app.queue import Job, PgJobQueue
-from app.scheduler import CASE_SLA_SWEEP, SENTINEL_RUN, ScheduledJobType, Scheduler
+from app.scheduler import (
+    CASE_SLA_SWEEP, LEARNING_REFLECT, SENTINEL_RUN,
+    ScheduledJobType, Scheduler, default_job_types,
+)
 from app.worker import Worker
 from bench.workspace_bridge import build_workspace_dataset
 
@@ -28,6 +32,7 @@ DEFAULT_PROFILE = "standard"
 DEFAULT_SEED = 20261216
 DEFAULT_INTERVAL = 300.0
 DEFAULT_JOB_INTERVAL = 300
+REFLECTION_SCHEDULE = next(job for job in default_job_types() if job.name == LEARNING_REFLECT)
 
 
 def _utcnow() -> datetime:
@@ -50,6 +55,7 @@ class DurableWorkerRuntime:
         sla_interval: int = DEFAULT_JOB_INTERVAL,
         clock: Callable[[], datetime] = _utcnow,
         dataset_builder: Callable[..., Any] = build_workspace_dataset,
+        allow_external_ai: bool = False,
     ) -> None:
         if not isinstance(dsn, str) or not dsn.strip():
             raise ValueError("a PostgreSQL DSN is required for the durable worker")
@@ -67,6 +73,7 @@ class DurableWorkerRuntime:
         self._sla_interval = int(sla_interval)
         self._clock = clock
         self._dataset_builder = dataset_builder
+        self._reflection_model = reflection_model_from_env(offline=not allow_external_ai)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -79,6 +86,7 @@ class DurableWorkerRuntime:
         return (
             ScheduledJobType(SENTINEL_RUN, self._sentinel_interval),
             ScheduledJobType(CASE_SLA_SWEEP, self._sla_interval),
+            REFLECTION_SCHEDULE,
         )
 
     def tick(self, *, now: Optional[datetime] = None) -> dict[str, Any]:
@@ -113,13 +121,14 @@ class DurableWorkerRuntime:
                 dsn=self._dsn,
                 dataset_provider=provide,
                 clock=self._clock,
+                reflection_model=self._reflection_model,
             )
             worker = Worker(
                 queue,
                 worker_id="bench-durable-worker",
                 registry=registry,
                 clock=self._clock,
-                offline=True,
+                offline=self._reflection_model is None,
             )
             worked = worker.run(
                 tenants=[(self._group_id, self._school_id)],
@@ -142,7 +151,7 @@ class DurableWorkerRuntime:
                 "ticks": 0,
                 "errors": 0,
                 "interval_seconds": self._interval,
-                "job_types": [SENTINEL_RUN, CASE_SLA_SWEEP],
+                "job_types": [job.name for job in self._job_types()],
                 "last_tick": None,
                 "last_error": None,
             }
@@ -152,7 +161,7 @@ class DurableWorkerRuntime:
                 "ticks": self._ticks,
                 "errors": self._errors,
                 "interval_seconds": self._interval,
-                "job_types": [SENTINEL_RUN, CASE_SLA_SWEEP],
+                "job_types": [job.name for job in self._job_types()],
                 "last_tick": self._last_tick,
                 "last_error": self._last_error,
             }
@@ -206,6 +215,7 @@ def runtime_from_env() -> DurableWorkerRuntime:
         sla_interval=int(
             os.environ.get("MSOE_DURABLE_WORKER_SLA_INTERVAL", str(DEFAULT_JOB_INTERVAL))
         ),
+        allow_external_ai=True,
     )
 
 

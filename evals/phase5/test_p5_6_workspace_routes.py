@@ -461,6 +461,7 @@ def test_investigation_flag_off_is_honest_plain_unavailable() -> None:
     client = _client(app, "alpha")
     for method, path, payload in (
         ("get", "/api/enterprise/v1/investigations", None),
+        ("get", "/api/enterprise/v1/investigations/options", None),
         (
             "post",
             "/api/enterprise/v1/investigations",
@@ -484,6 +485,23 @@ def test_investigation_create_subscribe_export_and_refusals() -> None:
     )
     app.state.workspace_dataset = generate(as_of=AS_OF)
     client = _client(app, "alpha")
+
+    options = client.get("/api/enterprise/v1/investigations/options")
+    assert options.status_code == 200
+    option_body = options.json()
+    assert option_body["supported"] is True
+    assert "8" in option_body["grades"]
+    assert option_body["subjects_by_grade"]["8"]
+    assert option_body["sections_by_grade"]["8"][0]["section_id"]
+    topics_by_id = {topic["id"]: topic for topic in option_body["topics"]}
+    assert topics_by_id["attendance"]["available"] is True
+    assert topics_by_id["attendance"]["required"] == ["grade"]
+    assert topics_by_id["assessment"]["available"] is True
+    assert topics_by_id["assessment"]["required"] == ["grade", "subject"]
+    assert topics_by_id["clinic"]["available"] is True
+    assert topics_by_id["finance"]["available"] is True
+    assert topics_by_id["admissions"]["available"] is False
+    assert topics_by_id["admissions"]["note"]
 
     created = client.post(
         "/api/enterprise/v1/investigations",

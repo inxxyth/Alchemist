@@ -667,6 +667,157 @@ class SkillRecord:
         }
 
 
+def _state_str_list(value: Any, field: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise SkillGuardrailError(f"stored skill {field} must be a list")
+    return tuple(str(item) for item in value)
+
+
+def _state_mapping_list(value: Any, field: str) -> tuple[Mapping[str, Any], ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise SkillGuardrailError(f"stored skill {field} must be a list")
+    items: list[Mapping[str, Any]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise SkillGuardrailError(f"stored skill {field} must contain objects")
+        items.append(dict(item))
+    return tuple(items)
+
+
+def _state_mapping(value: Any, field: str) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise SkillGuardrailError(f"stored skill {field} must be an object")
+    return dict(value)
+
+
+def skill_package_to_state(package: SkillPackage) -> dict[str, Any]:
+    """Lossless JSON-safe snapshot of a skill package for durable storage."""
+    return {
+        "skill_id": package.skill_id,
+        "name": package.name,
+        "description": package.description,
+        "version": package.version,
+        "owner_actor_id": package.owner_actor_id,
+        "group_id": package.group_id,
+        "school_id": package.school_id,
+        "scope_level": package.scope_level,
+        "scope_role_ids": list(package.scope_role_ids),
+        "owner_scopes": list(package.owner_scopes),
+        "category": package.category,
+        "triggers": list(package.triggers),
+        "required_permissions": list(package.required_permissions),
+        "data_requirements": list(package.data_requirements),
+        "tool_steps": [dict(step) for step in package.tool_steps],
+        "approval_policy": dict(package.approval_policy),
+        "autonomy_ceiling": package.autonomy_ceiling,
+        "output_schema": dict(package.output_schema),
+        "slas": dict(package.slas),
+        "eval_cases": [dict(case) for case in package.eval_cases],
+        "provenance": dict(package.provenance),
+        "queries": list(package.queries),
+        "checks": list(package.checks),
+        "templates": list(package.templates),
+        "references": list(package.references),
+        "skill_md": package.skill_md,
+        "files": {str(path): str(content) for path, content in package.files.items()},
+        "protected_core": package.protected_core,
+        "two_key_promotion": package.two_key_promotion,
+        "tools_sandboxed": package.tools_sandboxed,
+        "activated": package.activated,
+        "scheduled": package.scheduled,
+        "created_at": package.created_at,
+        "status": package.status,
+    }
+
+
+def skill_package_from_state(data: Mapping[str, Any]) -> SkillPackage:
+    if not isinstance(data, Mapping):
+        raise SkillGuardrailError("stored skill package must be an object")
+    try:
+        return SkillPackage(
+            skill_id=str(data["skill_id"]),
+            name=str(data["name"]),
+            description=str(data["description"]),
+            version=str(data["version"]),
+            owner_actor_id=str(data["owner_actor_id"]),
+            group_id=str(data["group_id"]),
+            school_id=str(data["school_id"]),
+            scope_level=str(data["scope_level"]),
+            scope_role_ids=_state_str_list(data.get("scope_role_ids"), "scope_role_ids"),
+            owner_scopes=_state_str_list(data.get("owner_scopes"), "owner_scopes"),
+            category=str(data["category"]),
+            triggers=_state_str_list(data.get("triggers"), "triggers"),
+            required_permissions=_state_str_list(
+                data.get("required_permissions"), "required_permissions"
+            ),
+            data_requirements=_state_str_list(
+                data.get("data_requirements"), "data_requirements"
+            ),
+            tool_steps=_state_mapping_list(data.get("tool_steps"), "tool_steps"),
+            approval_policy=_state_mapping(data.get("approval_policy"), "approval_policy"),
+            autonomy_ceiling=str(data["autonomy_ceiling"]),
+            output_schema=_state_mapping(data.get("output_schema"), "output_schema"),
+            slas=_state_mapping(data.get("slas"), "slas"),
+            eval_cases=_state_mapping_list(data.get("eval_cases"), "eval_cases"),
+            provenance=_state_mapping(data.get("provenance"), "provenance"),
+            queries=_state_str_list(data.get("queries"), "queries"),
+            checks=_state_str_list(data.get("checks"), "checks"),
+            templates=_state_str_list(data.get("templates"), "templates"),
+            references=_state_str_list(data.get("references"), "references"),
+            skill_md=str(data.get("skill_md", "")),
+            files=_state_mapping(data.get("files"), "files"),
+            protected_core=bool(data.get("protected_core", False)),
+            two_key_promotion=bool(data.get("two_key_promotion", False)),
+            tools_sandboxed=bool(data.get("tools_sandboxed", False)),
+            activated=bool(data.get("activated", False)),
+            scheduled=bool(data.get("scheduled", False)),
+            created_at=str(data.get("created_at", "")),
+            status=str(data.get("status", "draft")),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SkillGuardrailError("stored skill package is malformed") from exc
+
+
+def skill_record_to_state(record: SkillRecord) -> dict[str, Any]:
+    return {
+        "package": skill_package_to_state(record.package),
+        "status": record.status,
+        "eval_report": dict(record.eval_report or {}),
+        "updated_at": record.updated_at,
+        "updated_by": record.updated_by,
+        "history": [skill_record_to_state(item) for item in record.history],
+        "last_note": record.last_note,
+        "last_diff": dict(record.last_diff or {}),
+    }
+
+
+def skill_record_from_state(data: Mapping[str, Any]) -> SkillRecord:
+    if not isinstance(data, Mapping):
+        raise SkillGuardrailError("stored skill record must be an object")
+    status = str(data.get("status") or "")
+    if status not in SKILL_STATUSES:
+        raise SkillGuardrailError("stored skill record has an unknown status")
+    raw_history = data.get("history") or ()
+    if not isinstance(raw_history, (list, tuple)):
+        raise SkillGuardrailError("stored skill history must be a list")
+    return SkillRecord(
+        package=skill_package_from_state(data["package"]),
+        status=status,
+        eval_report=_state_mapping(data.get("eval_report"), "eval_report"),
+        updated_at=str(data["updated_at"]),
+        updated_by=str(data["updated_by"]),
+        history=tuple(skill_record_from_state(item) for item in raw_history),
+        last_note=str(data.get("last_note") or ""),
+        last_diff=_state_mapping(data.get("last_diff"), "last_diff"),
+    )
+
+
 class SkillRegistry:
     """Tenant-scoped versioned skill registry with lifecycle, audit and rollback."""
 
@@ -682,6 +833,108 @@ class SkillRegistry:
         self._usage: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
         self._pins: set[tuple[str, str, str]] = set()
         self._locks: set[tuple[str, str, str]] = set()
+
+    def export_state(self, actor: ActorContext) -> dict[str, Any]:
+        """Return this tenant's skills, usage, pins and locks as plain JSON data."""
+        tenant = (actor.group_id, actor.school_id)
+        records = [
+            skill_record_to_state(record)
+            for (group_id, school_id, _skill_id), record in sorted(self._records.items())
+            if (group_id, school_id) == tenant
+        ]
+        usage = {
+            skill_id: list(entries)
+            for (group_id, school_id, skill_id), entries in sorted(self._usage.items())
+            if (group_id, school_id) == tenant
+        }
+        pins = sorted(
+            skill_id
+            for group_id, school_id, skill_id in self._pins
+            if (group_id, school_id) == tenant
+        )
+        locks = sorted(
+            skill_id
+            for group_id, school_id, skill_id in self._locks
+            if (group_id, school_id) == tenant
+        )
+        return {"records": records, "usage": usage, "pins": pins, "locks": locks}
+
+    def import_state(
+        self,
+        actor: ActorContext,
+        state: Mapping[str, Any],
+        *,
+        replace: bool = True,
+    ) -> dict[str, int]:
+        """Load validated tenant state, rejecting malformed or cross-tenant data."""
+        if not isinstance(state, Mapping):
+            raise SkillGuardrailError("stored skill state must be an object")
+        raw_records = state.get("records", ())
+        if not isinstance(raw_records, (list, tuple)):
+            raise SkillGuardrailError("stored skill records must be a list")
+        staged_records: dict[tuple[str, str, str], SkillRecord] = {}
+        for item in raw_records:
+            record = skill_record_from_state(item)
+            if (
+                record.package.group_id != actor.group_id
+                or record.package.school_id != actor.school_id
+            ):
+                raise TenantViolation("stored skill belongs to another tenant")
+            for prior in record.history:
+                if (
+                    prior.package.group_id != actor.group_id
+                    or prior.package.school_id != actor.school_id
+                ):
+                    raise TenantViolation("stored skill history belongs to another tenant")
+            key = self._key(actor, record.package.skill_id)
+            if key in staged_records:
+                raise SkillGuardrailError("stored skill state contains a duplicate skill id")
+            staged_records[key] = record
+        raw_usage = state.get("usage", {}) or {}
+        if not isinstance(raw_usage, Mapping):
+            raise SkillGuardrailError("stored skill usage must be an object")
+        staged_usage: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for skill_id, entries in raw_usage.items():
+            if not isinstance(entries, (list, tuple)):
+                raise SkillGuardrailError("stored skill usage entries must be a list")
+            clean: list[dict[str, Any]] = []
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    raise SkillGuardrailError("stored skill usage entry must be an object")
+                clean.append(dict(entry))
+            staged_usage[self._key(actor, str(skill_id))] = clean
+        raw_pins = state.get("pins", ()) or ()
+        raw_locks = state.get("locks", ()) or ()
+        if not isinstance(raw_pins, (list, tuple)) or not isinstance(raw_locks, (list, tuple)):
+            raise SkillGuardrailError("stored skill pins and locks must be lists")
+        staged_pins = {self._key(actor, str(skill_id)) for skill_id in raw_pins}
+        staged_locks = {self._key(actor, str(skill_id)) for skill_id in raw_locks}
+        tenant = (actor.group_id, actor.school_id)
+        if replace:
+            for key in [k for k in self._records if (k[0], k[1]) == tenant]:
+                self._records.pop(key, None)
+            for key in [k for k in self._usage if (k[0], k[1]) == tenant]:
+                self._usage.pop(key, None)
+            self._pins = {k for k in self._pins if (k[0], k[1]) != tenant}
+            self._locks = {k for k in self._locks if (k[0], k[1]) != tenant}
+        for key, record in staged_records.items():
+            self._records[key] = record
+            self._usage.setdefault(key, [])
+        for key, entries in staged_usage.items():
+            if key in self._records:
+                self._usage[key] = entries
+        for key in staged_pins:
+            if key in self._records:
+                self._pins.add(key)
+        for key in staged_locks:
+            if key in self._records:
+                self._locks.add(key)
+        return {
+            "records": len(staged_records),
+            "usage": sum(len(v) for v in staged_usage.values()),
+            "pins": len([k for k in staged_pins if k in self._records]),
+            "locks": len([k for k in staged_locks if k in self._records]),
+        }
 
     def _now(self, now: Optional[datetime] = None) -> datetime:
         ts = now if now is not None else self._clock()

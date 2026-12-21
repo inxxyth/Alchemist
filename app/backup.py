@@ -102,6 +102,7 @@ TENANT_TABLES: tuple[TableSpec, ...] = (
     TableSpec("ent_metric_definition", "school"),
     TableSpec("ent_metric_result", "school"),
     TableSpec("ent_skill", "school"),
+    TableSpec("ent_skill_registry_state", "school"),
     TableSpec("ent_skill_eval", "school"),
     TableSpec("ent_skill_telemetry", "school"),
     TableSpec("ent_marketplace_pack", "group_or_school"),

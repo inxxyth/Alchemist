@@ -72,12 +72,30 @@ test.describe("Alan production workspace smoke", () => {
     await graph.getByRole("tab", { name: "Forget / erasure" }).click();
     await expect(graph.locator("main")).toContainText("Nothing is deleted immediately");
 
+    const connectorResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/enterprise/v1/admin/connectors",
+    );
     const admin = await openSurface(page, "#/connect-admin");
     await expect(admin.locator("main")).toContainText("Access matrix and standing rules");
     await admin.getByRole("tab", { name: "Group console" }).click();
     await expect(admin.locator("main")).toContainText("aggregate only");
     await admin.getByRole("tab", { name: "Connectors" }).click();
-    await expect(admin.locator('[data-connectors-provisioned="false"]')).toBeVisible();
+    const response = await connectorResponse;
+    expect(response.ok()).toBe(true);
+    const { connectors } = await response.json() as {
+      connectors: { connector_id: string; status: string }[];
+    };
+    expect(Array.isArray(connectors)).toBe(true);
+    await expect(admin.locator("[data-connectors-provisioned]")).toHaveAttribute(
+      "data-connectors-provisioned", String(connectors.length > 0),
+    );
+    const connectorRows = admin.locator("[data-connector-id]");
+    await expect(connectorRows).toHaveCount(connectors.length);
+    for (const connector of connectors) {
+      await expect(admin.locator(`[data-connector-id="${connector.connector_id}"]`)).toHaveAttribute(
+        "data-connector-status", connector.status,
+      );
+    }
     await admin.getByRole("tab", { name: "Advanced views" }).click();
     await expect(admin.locator("main")).toContainText("Advisory only");
     await admin.getByRole("tab", { name: "Voice & ingestion" }).click();

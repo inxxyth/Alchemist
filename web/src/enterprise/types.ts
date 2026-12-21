@@ -267,11 +267,12 @@ export interface PlannerCatalog {
 }
 
 export interface InvestigationResultItem {
-  kind: "artifact" | "refusal";
+  kind: "artifact" | "refusal" | "school_records" | "policy";
   topic?: string | null;
   scope_summary: string;
   artifact?: InvestigationArtifact | null;
   refusal?: RefusalPayload | null;
+  data?: Record<string, unknown> | null;
 }
 
 export interface PlannerMeta {
@@ -279,6 +280,7 @@ export interface PlannerMeta {
   model?: string | null;
   used_model?: string | null;
   tool_calls?: number;
+  tool_names?: string[];
   steps?: number;
   elapsed_ms?: number;
   skill?: Record<string, unknown> | null;
@@ -356,6 +358,23 @@ export interface UniversalAnswer {
   follow_ups?: string[];
   planner?: PlannerMeta;
   skill_command?: SkillCommandPayload | null;
+}
+
+export interface InvestigationCapability {
+  id: string;
+  label: string;
+  description: string;
+  mode: string;
+  available: boolean;
+  domains?: string[];
+}
+
+export interface InvestigationAiCatalog extends PlannerCatalog {
+  supported: boolean;
+  ai_enabled: boolean;
+  skills_enabled: boolean;
+  policy_available?: boolean;
+  capabilities: InvestigationCapability[];
 }
 
 export interface InvestigationOverride {

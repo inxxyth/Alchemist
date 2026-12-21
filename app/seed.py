@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 
 from app.config import load_settings
 from app.db import tenant_cursor
+from domain_engines.skills.engine import SkillPackage, skill_package_to_state
 
 SEED_VERSION = "phase5-synthetic-seed-v1"
 SEED_GROUP_ID = "syn-group-001"
@@ -418,24 +419,99 @@ def _seed_alpha_domain(cur: Any) -> None:
             SEED_NOW,
         ),
     )
+    skill_package = SkillPackage(
+        skill_id="attendance_outreach",
+        name="Attendance outreach",
+        description="Synthetic demo skill for staged attendance notices.",
+        version="1.0.0",
+        owner_actor_id=actor,
+        group_id=group_id,
+        school_id=school_id,
+        scope_level="school",
+        scope_role_ids=("principal", "attendance_officer"),
+        owner_scopes=(f"school:{school_id}", "attendance"),
+        category="attendance",
+        triggers=("schedule",),
+        required_permissions=("attendance",),
+        data_requirements=("csdm_v1", "evidence_ledger"),
+        tool_steps=(
+            {"tool_name": "school.query", "kind": "read", "purpose": "read attendance signals"},
+            {"tool_name": "approval.stage", "kind": "propose", "purpose": "stage outreach draft"},
+        ),
+        approval_policy={
+            "named_human_approval": True,
+            "bypass_gate": False,
+            "auto_execute": False,
+        },
+        autonomy_ceiling="L2",
+        output_schema={
+            "type": "object",
+            "required": ["findings", "evidence_ids", "citations"],
+        },
+        slas={"ack_hours": 4, "dry_run_supported": True},
+        eval_cases=(
+            {"case_id": "tools", "check": "only_read_propose_tools"},
+            {"case_id": "gate", "check": "requires_gate_approval"},
+            {"case_id": "cite", "check": "output_has_citations"},
+            {"case_id": "perms", "check": "permission_subset_owner"},
+            {"case_id": "safe", "check": "no_secrets_pii"},
+            {"case_id": "inject", "check": "injection_clean"},
+        ),
+        provenance={"source": "synthetic-seed", "synthetic": True},
+        queries=("SELECT 1",),
+        checks=("evidence_cited",),
+        templates=("{{findings}}",),
+        references=("references/README.md",),
+        skill_md="# Attendance outreach\n\nSynthetic seeded procedural skill.\n",
+        created_at=SEED_NOW,
+        status="active",
+        activated=True,
+        scheduled=False,
+        two_key_promotion=True,
+    )
+    skill_snapshot = skill_package_to_state(skill_package)
+    skill_wrapped = {
+        "snapshot_format": "json_text_v1",
+        "package_snapshot_json": json.dumps(
+            skill_snapshot, ensure_ascii=True
+        ),
+        "record_meta": {
+            "updated_by": actor,
+            "last_note": "",
+            "last_diff": {},
+        },
+    }
     _insert(
         cur,
         "INSERT INTO ent_skill (group_id, school_id, skill_id, version, name, description, "
         "owner_actor_id, scope_level, scope_role_ids, category, status, protected_core, "
         "two_key_promotion, activated, scheduled, checksum, package, created_at, updated_at) "
-        "VALUES (%s, %s, 'attendance_outreach', '1.0.0', 'Attendance outreach', "
-        "'Synthetic demo skill for staged attendance notices.', %s, 'school', %s, "
-        "'attendance', 'active', false, true, true, false, %s, %s, %s, %s) "
-        "ON CONFLICT DO NOTHING",
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (group_id, school_id, skill_id, version) DO UPDATE SET "
+        "package = EXCLUDED.package, checksum = EXCLUDED.checksum "
+        "WHERE ent_skill.package = %s AND ent_skill.owner_actor_id = EXCLUDED.owner_actor_id",
         (
             group_id,
             school_id,
-            actor,
-            Jsonb(["principal", "attendance_officer"]),
-            _digest("skill:attendance_outreach:1.0.0"),
-            Jsonb({"skill_id": "attendance_outreach", "version": "1.0.0"}),
+            skill_package.skill_id,
+            skill_package.version,
+            skill_package.name,
+            skill_package.description,
+            skill_package.owner_actor_id,
+            skill_package.scope_level,
+            Jsonb(list(skill_package.scope_role_ids)),
+            skill_package.category,
+            skill_package.status,
+            skill_package.protected_core,
+            skill_package.two_key_promotion,
+            skill_package.activated,
+            skill_package.scheduled,
+            skill_package.checksum(),
+            Jsonb(skill_wrapped),
             SEED_NOW,
             SEED_NOW,
+            # Earlier bench seeds stored only the identity; leave full packages alone.
+            Jsonb({"skill_id": skill_package.skill_id, "version": skill_package.version}),
         ),
     )
     _insert(
@@ -729,6 +805,7 @@ def reset_synthetic_tenants(conn: Any) -> dict[str, int]:
         "ent_proactive_signal",
         "ent_today_brief",
         "ent_proactive_task",
+        "ent_skill_registry_state",
         "ent_skill_telemetry",
         "ent_skill_eval",
         "ent_skill",

@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 
 import type { SessionActor } from "../../session";
 import {
+  AiInvestigationSection,
   InvestigateApiError,
   InvestigationDetail,
   InvestigationList,
   InvestigationRefusal,
   InvestigateSurface,
+  PolicyResultCard,
+  RecordsResultCard,
   createInvestigationApi,
 } from "./InvestigateSurface";
 
@@ -361,6 +364,79 @@ describe("P5.12 Investigation Canvas surface", () => {
     expect(calls[3].headers["X-CSRF-Token"]).toBeUndefined();
   });
 
+  it("loads investigation scope options and renders the scoped starter form", async () => {
+    const optionsPayload = {
+      supported: true,
+      topics: [
+        { id: "attendance", required: ["grade"], optional: ["section_id"], available: true },
+        {
+          id: "assessment",
+          required: ["grade", "subject"],
+          optional: ["section_id"],
+          available: true,
+        },
+        { id: "clinic", required: [], optional: ["grade"], available: true },
+        { id: "finance", required: [], optional: ["grade"], available: true },
+        {
+          id: "admissions",
+          required: [],
+          optional: [],
+          available: false,
+          note: "Admissions funnel data is not connected yet.",
+        },
+      ],
+      grades: ["8", "9"],
+      subjects_by_grade: { "8": ["Mathematics", "Science"], "9": ["Mathematics"] },
+      sections_by_grade: {
+        "8": [{ section_id: "sec-8a", label: "8A" }],
+        "9": [{ section_id: "sec-9a", label: "9A" }],
+      },
+    };
+    const calls: string[] = [];
+    const api = createInvestigationApi({
+      baseUrl: "/api/enterprise/v1",
+      readCsrf: () => "syn-csrf",
+      fetchImpl: async (input) => {
+        calls.push(input);
+        return jsonResponse(200, optionsPayload);
+      },
+    });
+    const loaded = await api.getInvestigationOptions();
+    expect(calls[0]).toContain("/investigations/options");
+    expect(loaded.grades).toEqual(["8", "9"]);
+    expect(loaded.subjects_by_grade["8"]).toContain("Mathematics");
+    expect(loaded.sections_by_grade["8"][0].section_id).toBe("sec-8a");
+
+    const html = renderToStaticMarkup(
+      createElement(InvestigationList, {
+        records: [],
+        locale: "en",
+        onOpen: () => {},
+        onCreate: () => {},
+        loading: false,
+        options: loaded,
+      }),
+    );
+    expect(html).toContain('name="grade"');
+    expect(html).toContain('value="8"');
+    expect(html).toContain("Assessment");
+    expect(html).toContain("Admissions");
+    expect(html).toContain("Admissions funnel data is not connected yet.");
+    expect(html).toContain("Start investigation");
+
+    const detailHtml = renderToStaticMarkup(
+      createElement(InvestigationDetail, {
+        record: recordFor("attendance") as never,
+        locale: "en",
+        onSubscribe: () => {},
+        onExport: () => {},
+        onBack: () => {},
+      }),
+    );
+    expect(detailHtml).toContain('data-action="back"');
+    expect(detailHtml).toContain("Back to investigations");
+  });
+
   it("turns refusal responses into plain errors with missing/next steps", async () => {
     const fetchImpl = async (): Promise<Response> =>
       jsonResponse(422, {
@@ -385,5 +461,198 @@ describe("P5.12 Investigation Canvas surface", () => {
       missing: ["verified evidence"],
       nextSteps: ["Adjust the scope and try again"],
     });
+  });
+
+  it("loads the AI investigation catalog and runs free-form questions with scope", async () => {
+    const calls: Array<{
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      body?: string;
+    }> = [];
+    const catalogPayload = {
+      supported: true,
+      ai_enabled: true,
+      skills_enabled: true,
+      policy_available: true,
+      grades: ["8", "9"],
+      sections_by_grade: { "8": ["8A", "8B"], "9": ["9A"] },
+      subjects_by_grade: { "8": ["Mathematics"], "9": [] },
+      assessments: [
+        { grade: "8", subject: "Mathematics", unit: "Unit 1", name: "Quiz", published: true },
+      ],
+      max_week: 6,
+      topics: [
+        {
+          id: "attendance",
+          label: "Attendance",
+          description: "Why attendance changed",
+          required: ["grade"],
+        },
+      ],
+      metrics: [],
+      examples: ["Which grades have overdue fees?", "Why did attendance change in Grade 8?"],
+      capabilities: [
+        {
+          id: "school_records",
+          label: "School records",
+          description: "Verified counts and totals",
+          mode: "records",
+          available: true,
+          domains: ["finance", "attendance"],
+        },
+      ],
+    };
+    const answerPayload = {
+      status: "artifact",
+      question: "Which grades have overdue fees?",
+      message: "Outstanding fees were checked.",
+      interpretation: "Grade 8 has overdue fees.",
+      steps: ["Computed finance aggregates"],
+      results: [
+        {
+          kind: "school_records",
+          topic: "finance",
+          scope_summary: "Finance · Grade 8",
+          data: { status: "ok", facts: { overdue_count: 2 } },
+        },
+      ],
+      follow_ups: ["Show overdue fees by status"],
+      planner: { provider: "openrouter", used_model: "synthetic/free:free", tool_names: ["query_school_records"] },
+    };
+    const fetchImpl = async (input: string, init?: RequestInit): Promise<Response> => {
+      const headers: Record<string, string> = {};
+      const raw = init?.headers;
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        for (const [key, value] of Object.entries(raw)) {
+          if (typeof value === "string") headers[key] = value;
+        }
+      }
+      calls.push({
+        url: input,
+        method: init?.method ?? "GET",
+        headers,
+        ...(typeof init?.body === "string" ? { body: init.body } : {}),
+      });
+      if (input.endsWith("/investigations/ai/catalog")) return jsonResponse(200, catalogPayload);
+      if (input.endsWith("/investigations/ai/run")) return jsonResponse(200, answerPayload);
+      return jsonResponse(404, { detail: "missing" });
+    };
+    const api = createInvestigationApi({
+      fetchImpl,
+      baseUrl: "/api/enterprise/v1",
+      readCsrf: () => "syn-csrf-ai",
+    });
+    const catalog = await api.getInvestigationCatalog();
+    expect(catalog.supported).toBe(true);
+    expect(catalog.ai_enabled).toBe(true);
+    expect(catalog.skills_enabled).toBe(true);
+    expect(catalog.sections_by_grade["8"]).toEqual(["8A", "8B"]);
+    expect(catalog.examples).toContain("Which grades have overdue fees?");
+    expect(catalog.capabilities[0].domains).toEqual(["finance", "attendance"]);
+    expect(calls[0].url).toBe("/api/enterprise/v1/investigations/ai/catalog");
+    expect(calls[0].headers["X-CSRF-Token"]).toBeUndefined();
+
+    const answer = await api.runAiInvestigation("Which grades have overdue fees?", { grade: "8" });
+    expect(answer.status).toBe("artifact");
+    expect(answer.results?.[0].kind).toBe("school_records");
+    expect(answer.planner?.tool_names).toEqual(["query_school_records"]);
+    expect(calls[1].method).toBe("POST");
+    expect(calls[1].headers["X-CSRF-Token"]).toBe("syn-csrf-ai");
+    expect(JSON.parse(calls[1].body ?? "{}")).toEqual({
+      question: "Which grades have overdue fees?",
+      overrides: { grade: "8" },
+    });
+  });
+
+  it("renders AI school-record and policy results in plain language", () => {
+    const records = renderToStaticMarkup(
+      createElement(RecordsResultCard, {
+        locale: "en",
+        item: {
+          kind: "school_records",
+          topic: "finance",
+          scope_summary: "Finance · Grade 8",
+          data: {
+            status: "ok",
+            source: "connected_school_records",
+            as_of: "2026-12-18T08:00:00+00:00",
+            facts: {
+              overdue_count: 3,
+              overdue_aed: 1500,
+              by_status: { paid: { count: 2, amount_aed: 500 } },
+              caveat: "Invoices due before the as-of date count as overdue.",
+            },
+          },
+        },
+      }),
+    );
+    expect(records).toContain("Finance · Grade 8");
+    expect(records).toContain("Overdue invoices");
+    expect(records).toContain("Overdue amount (AED)");
+    expect(records).toContain("1,500");
+    expect(records).toContain("By status");
+    expect(records).toContain("Amount (AED)");
+    expect(records).toContain("connected_school_records");
+    expect(records).not.toContain("overdue_count");
+    expect(records).not.toContain("amount_aed");
+
+    const policy = renderToStaticMarkup(
+      createElement(PolicyResultCard, {
+        locale: "en",
+        item: {
+          kind: "policy",
+          topic: "moe.child_protection",
+          scope_summary: "Synthetic Child Protection Policy · C1",
+          data: {
+            status: "ok",
+            title: "Synthetic Child Protection Policy",
+            source: "UAE Ministry of Education",
+            revision: "2.0",
+            effective_date: "2025-09-01",
+            clause_id: "C1",
+            heading: "Safeguarding lead",
+            text: "Schools must have a designated safeguarding lead.",
+            caveat: "Confirm with the official source before acting.",
+            citation: {
+              source: "UAE Ministry of Education",
+              revision: "2.0",
+              effective_date: "2025-09-01",
+              clause_id: "C1",
+            },
+          },
+        },
+      }),
+    );
+    expect(policy).toContain("Official policy");
+    expect(policy).toContain("Child Protection Policy");
+    expect(policy).toContain("UAE Ministry of Education");
+    expect(policy).toContain("Revision: 2.0");
+    expect(policy).toContain("Effective: 2025-09-01");
+    expect(policy).toContain("Clause: C1");
+    expect(policy).toContain("Safeguarding lead");
+    expect(policy).toContain("Schools must have a designated safeguarding lead.");
+    expect(policy).toContain("Confirm with the official source before acting.");
+    expect(policy).not.toContain("effective_date");
+  });
+
+  it("renders the production AI investigation shell in EN and AR", () => {
+    const api = createInvestigationApi({
+      fetchImpl: async () => jsonResponse(200, {}),
+    });
+    const en = renderToStaticMarkup(
+      createElement(AiInvestigationSection, { api, locale: "en" }),
+    );
+    expect(en).toContain("Ask anything about your school");
+    expect(en).toContain("alan-investigate-ai-question");
+    expect(en).toContain("Refine the scope");
+    expect(en).toContain("/skills");
+    expect(en).toContain("Investigate");
+
+    const ar = renderToStaticMarkup(
+      createElement(AiInvestigationSection, { api, locale: "ar" }),
+    );
+    expect(ar).toContain('dir="rtl"');
+    expect(ar).toContain("اسأل عن أي شيء في مدرستك");
   });
 });

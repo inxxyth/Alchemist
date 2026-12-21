@@ -379,3 +379,76 @@ migration/RLS guardrail was weakened.
 - Review stack note: dev-only launcher `/tmp/opencode/alan_review_launcher.py` serves the production shell `enterprise-app.html` on `http://127.0.0.1:5199/`; backend requires `MSOE_CORS_ORIGINS=http://127.0.0.1:5173,http://127.0.0.1:5199` and host embed origin `http://127.0.0.1:5199`; launcher posts one signed host-launch message after app bootstrap (not repeated) and shows "Welcome, Principal".
 - Honest limits: compose image build/start not run offline; most P5.6 route state is still in-memory per router; P5.22/P5.26 persistence modules are not all wired into routes; connector health feed not wired; marketplace signer absent in review (honest 503); backup covers 0001/0002/0005 not 0006; `python-multipart` approved but not installed locally; external gates E1–E10 remain owner/external. No real school data, live provider credentials or certification claim.
 - Commits: P5.20 `019b4ea`; P5.21 `36c088c`; P5.22 `58869f3`; P5.23 `1c11f3e`; P5.24 `36ecc88`; P5.25 `820923e`; P5.26 `40a5333`; P5.27 `60d1307`; P5.28 `086fede`; P5.29/P5.30 final commit recorded in git log.
+
+## Durable Skill Library follow-through (2026-12-21)
+
+- PostgreSQL migration `0010_ent_skill_registry_state.sql` adds tenant RLS
+  state beside canonical `ent_skill` versions and participates in school backups.
+- The synthetic bench returned `200` for an authenticated Skill Library read:
+  11 skills, including the seeded attendance outreach skill and the P0
+  `attendance.daily_brief` draft. `bash bench/verify_bench.sh` reported
+  `BENCH_READY=true`.
+- PostgreSQL tests cover tenant isolation, draft and shadow status across
+  restarts, rollback history, two warm API instances seeing updated versions,
+  reseeding the old synthetic fixture without resetting the tenant, and safe
+  refusal when the library is unavailable. The non-owner test role confirms
+  RLS filters cross-school rows even when the query does not filter by school.
+- `python3 -m pytest evals/phase0 evals/phase1 evals/phase2 evals/phase3 evals/phase4 evals/phase5 -q`:
+  448 passed with and without `MSOE_LLM_EXTERNAL=off`.
+- `cd web && npx --no-install tsc --noEmit && npm test -- --run && npm run build`:
+  188 tests passed; typecheck and build passed.
+
+## Scheduled reflection and Classroom draft follow-through (2026-12-21)
+
+- `learning.reflect` uses named approval decisions and successful outbox
+  receipts for supported attendance workflows. Replays do not increase the
+  outcome count. The worker proposes a draft after two verified executions
+  and does not activate or schedule it.
+- Synthetic PostgreSQL acceptance covers missing execution proof, cross-school
+  exclusion, exclusion of message contents and recipients, draft persistence,
+  and replay across worker restarts. Bench `python3 -m bench.durable_worker
+  --once` completed 3 jobs with 0 failures.
+- Google Classroom announcements and coursework request unpublished `DRAFT`
+  state. Tests cover the separate Classroom token and request payload for both.
+  The live 7A test-course proof staged `apr_000004`, recorded human approval,
+  and executed through the production Gate route and durable outbox. Google
+  readback confirmed state `DRAFT` and the approved title. A replay returned
+  the same provider reference without another execution.
+- Model-assisted reflection gets only the workflow summary and count. The
+  draft rejects unsafe model notes, and offline reflection makes zero model
+  calls. The model boundary is tested with a deterministic transport.
+- The enterprise Phase 0–5 gate passed 452 tests in normal and offline modes.
+- `cd web && npx --no-install playwright test`: 11 passed on the live synthetic
+  bench, including all seven surfaces and Arabic/mobile checks. The connector
+  smoke test now checks the rendered states against the authenticated API response.
+
+## Natural-language AI investigation and production UI (2026-12-21)
+
+- Production routes `GET /api/enterprise/v1/investigations/ai/catalog` and
+  `POST /api/enterprise/v1/investigations/ai/run` reuse the existing feature
+  flags, tenant guards, PII scrub, refusal envelopes and slash-command service.
+  The catalog is scoped to the actor's school and reports attendance,
+  assessment, school-records and (when configured) policy capabilities.
+- `ai_planner` now handles `query_school_records` and `lookup_policy` tool
+  calls, returning typed `school_records`/`policy` result items alongside
+  artifacts and refusals, deduplicating by kind/topic/scope and reporting
+  `planner.tool_names`. Mixed results return `status: "mixed"`.
+- The production Investigate surface adds a plain-English question composer
+  with example chips, optional scope refinement, clarification chips, follow-up
+  chips, `/skills` access, grounded artifact rendering through `AnswerView` and
+  `InvestigationCanvas`, school-record fact cards, policy citation cards and
+  refusal/loading/error states in EN and AR RTL.
+- `evals/phase5/test_p6_ai_investigation_routes.py`: 8 passed (catalog scoping,
+  artifact/records/policy results, clarify/refusal, offline/model failure,
+  missing data, overrides, tenant isolation, PII scrub, slash commands).
+- Full Python gate: `python3 -m pytest evals/phase0 evals/phase1 evals/phase2
+  evals/phase3 evals/phase4 evals/phase5 -q` → 462 passed; with
+  `MSOE_LLM_EXTERNAL=off` → 462 passed.
+- Web: `npx tsc --noEmit` exit 0; `npm test -- --run` → 25 files / 192 tests;
+  `npm run build` → both entries built.
+- Live bench (external AI on): authenticated free-form question "Which grades
+  have overdue fees?" returned seven grounded `school_records` cards; a policy
+  question returned the MoE National Child Protection Policy citation card;
+  `/skills` rendered the skill command panel; the production UI showed loading,
+  results, scope refinement and canvas expansion with no horizontal overflow at
+  1400px or 390px and no page errors.

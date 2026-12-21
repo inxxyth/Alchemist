@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Mapping, Optional
@@ -32,6 +33,7 @@ EMAIL_ACTION_TYPES = (
     "fee_reminder",
     "staff_email",
 )
+_CLASSROOM_COURSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
 def _require_text(payload: Mapping[str, Any], name: str) -> str:
@@ -135,7 +137,7 @@ class WorkEmailHandler(GuardedHandler):
 
 
 class ClassroomWorkHandler(GuardedHandler):
-    """Post an approved Work draft to Google Classroom (write scope required)."""
+    """Create an unpublished Google Classroom draft after Gate approval."""
 
     def __init__(
         self,
@@ -152,7 +154,11 @@ class ClassroomWorkHandler(GuardedHandler):
         if str(payload.get("channel") or "").lower() != "google_classroom":
             raise ValueError("Classroom handler requires channel google_classroom")
         course_id = str(payload.get("course_id") or "").strip()
-        if not course_id:
+        if (
+            not course_id
+            or course_id.lower() in ("none", "null", "undefined")
+            or not _CLASSROOM_COURSE_ID_RE.match(course_id)
+        ):
             raise ValueError(
                 "Approved Classroom draft requires a selected course_id before execution."
             )
@@ -162,7 +168,10 @@ class ClassroomWorkHandler(GuardedHandler):
         kind = str(payload.get("classroom_kind") or "announcement").strip().lower()
         if kind not in ("announcement", "coursework"):
             raise ValueError("classroom_kind must be announcement or coursework")
-        token = str(self._env.get(GMAIL_TOKEN_ENV, "")).strip()
+        token = (
+            self._env.get("MSOE_CONNECTOR_GOOGLE_TOKEN", "").strip()
+            or self._env.get(GMAIL_TOKEN_ENV, "").strip()
+        )
         if not token:
             raise ChannelSendError(
                 "Google OAuth token for Classroom write is not configured.",
@@ -180,7 +189,7 @@ class ClassroomWorkHandler(GuardedHandler):
         ).rstrip("/")
         if kind == "announcement":
             url = f"{base}/v1/courses/{course_id}/announcements"
-            request_body = {"text": body}
+            request_body = {"text": body, "state": "DRAFT"}
         else:
             url = f"{base}/v1/courses/{course_id}/courseWork"
             request_body = {

@@ -64,6 +64,15 @@
   `/<id> [request]` and `/create skill <name>` also work. Skill Library shows
   live skills in plain English with summary tiles, check badges and use
   actions.
+- **Durable Skill Library (synthetic bench):** with PostgreSQL configured,
+  drafts, promotions, rollback history, usage, pins and locks survive a
+  restart. Skill requests share the same tenant-scoped state across API
+  instances; loading the library never activates a draft.
+- **Natural-language AI investigation:** Investigate accepts plain-English
+  questions, example chips, optional scope refinement and slash commands
+  through the production AI routes, returning grounded artifacts, verified
+  school-record fact cards, policy citations and plain-English refusals in
+  EN/AR (RTL).
 - **Future channel wiring:** Teams / Google Classroom / WhatsApp staff-channel
   inbound commands are deferred; see the execution-plan note.
 

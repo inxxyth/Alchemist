@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from agent_core.model_gateway import (
     LLMConfigError,
@@ -68,6 +69,7 @@ from gate.approvals import ApprovalService, GateError
 
 MAX_WORK_INVESTIGATIONS = 3
 MAX_STAGED_ACTIONS = 4
+_CLASSROOM_COURSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 WORK_EXAMPLES = (
     "Prepare an attendance follow-up circular for the families of the most affected section.",
@@ -259,6 +261,22 @@ def _work_tools() -> list[dict[str, Any]]:
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_classroom_courses",
+                "description": (
+                    "List the active Google Classroom courses connected to this "
+                    "school account. Use a returned course_id for classroom_post "
+                    "drafts; never invent a course ID."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            },
+        },
         base["list_available_data"],
         base["query_school_records"],
         base["lookup_policy"],
@@ -420,7 +438,33 @@ def _work_tools() -> list[dict[str, Any]]:
     ]
 
 
-def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
+def _verified_recipient_ids(env: Optional[Mapping[str, str]]) -> list[str]:
+    if not env:
+        return []
+    raw = str(env.get("MSOE_WORK_RECIPIENT_DIRECTORY") or "").strip()
+    if not raw:
+        return []
+    try:
+        mapping = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(mapping, Mapping):
+        return []
+    return sorted(
+        str(key).strip()
+        for key, value in mapping.items()
+        if str(key).strip()
+        and "@" not in str(key)
+        and str(value or "").strip()
+    )
+
+
+def _system_prompt(
+    catalog: Mapping[str, Any],
+    *,
+    skill: Any = None,
+    recipient_ids: Optional[list[str]] = None,
+) -> str:
     systems = [
         {
             "id": item["id"],
@@ -446,6 +490,10 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "(roster, attendance, assessment, finance, staff, clinic, compliance, overview), "
         "gather deeper grounded why/trend facts with run_investigation, and prepare work "
         "with stage_work_action. You may chain several tool calls in one goal.\n"
+        "- Before any classroom_post draft, call list_classroom_courses and set "
+        "course_id to one of the returned course IDs. Never invent a course ID or "
+        "pass None. Use classroom_kind coursework for assignments or quizzes and "
+        "announcement for class announcements.\n"
         "- You cannot send, post, write records, approve, or claim any action was "
         "sent or completed. stage_work_action stores a draft/work item with status "
         "PENDING_HUMAN_APPROVAL; only a named human with authority can approve "
@@ -480,6 +528,12 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         + json.dumps(action_types, ensure_ascii=False)
         + "\n\nConnected data catalog (JSON):\n"
         + json.dumps(catalog, ensure_ascii=False)
+        + (
+            "\n\nVerified recipient IDs available for email drafts (pass these exact IDs in recipients; never use email addresses):\n"
+            + json.dumps(recipient_ids, ensure_ascii=False)
+            if recipient_ids
+            else ""
+        )
         + skill_prompt_block(skill)
     )
 
@@ -531,6 +585,7 @@ def work_with_ai(
     timeout: float = 60.0,
     max_steps: int = 10,
     skill: Optional[Any] = None,
+    classroom_courses: Optional[Callable[[], Mapping[str, Any]]] = None,
 ) -> WorkAnswer:
     """Plan and stage multi-step work for a delegated goal with the AI Work agent."""
     require_tenant(dataset, actor)
@@ -597,8 +652,16 @@ def work_with_ai(
             )
 
     catalog = build_catalog(dataset, actor)
+    recipient_ids = _verified_recipient_ids(env)
     scrubbed_goal = scrub_text(clean_goal).text
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog, skill=skill)}]
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "system",
+            "content": _system_prompt(
+                catalog, skill=skill, recipient_ids=recipient_ids
+            ),
+        }
+    ]
     messages.extend(_history_messages(history))
     messages.append(
         {
@@ -716,9 +779,34 @@ def work_with_ai(
                             "status": "ok",
                             "systems": connected_systems(),
                             "action_types": work_action_types(),
+                            "verified_recipient_ids": recipient_ids,
                         },
                     )
                 )
+                continue
+
+            if name == "list_classroom_courses":
+                if classroom_courses is None:
+                    course_payload: Mapping[str, Any] = {
+                        "status": "unavailable",
+                        "courses": [],
+                        "error": "Google Classroom is not connected in this session.",
+                    }
+                else:
+                    try:
+                        listed = classroom_courses()
+                        course_payload = (
+                            dict(listed)
+                            if isinstance(listed, Mapping)
+                            else {"status": "error", "courses": []}
+                        )
+                    except Exception:
+                        course_payload = {
+                            "status": "unavailable",
+                            "courses": [],
+                            "error": "Connected Google Classroom courses could not be listed right now.",
+                        }
+                messages.append(tool_msg(call_id, name, course_payload))
                 continue
 
             if name == "list_available_data":
@@ -970,6 +1058,82 @@ def work_with_ai(
                         )
                     )
                     continue
+                course_id = str(args.get("course_id") or "").strip()
+                classroom_kind = str(args.get("classroom_kind") or "").strip().lower()
+                if action_type == "classroom_post":
+                    if (
+                        not course_id
+                        or course_id.lower() in ("none", "null", "undefined")
+                        or not _CLASSROOM_COURSE_ID_RE.match(course_id)
+                    ):
+                        messages.append(
+                            tool_msg(
+                                call_id,
+                                name,
+                                {
+                                    "status": "error",
+                                    "error": (
+                                        "classroom_post requires a real course_id from "
+                                        "list_classroom_courses; never invent one or pass None."
+                                    ),
+                                },
+                            )
+                        )
+                        continue
+                    if classroom_kind not in ("announcement", "coursework"):
+                        messages.append(
+                            tool_msg(
+                                call_id,
+                                name,
+                                {
+                                    "status": "error",
+                                    "error": "classroom_post requires classroom_kind announcement or coursework.",
+                                },
+                            )
+                        )
+                        continue
+                    if classroom_courses is None:
+                        messages.append(
+                            tool_msg(
+                                call_id,
+                                name,
+                                {
+                                    "status": "error",
+                                    "error": "Google Classroom courses could not be verified in this session; the draft was not staged.",
+                                },
+                            )
+                        )
+                        continue
+                    try:
+                        listed_courses = classroom_courses()
+                    except Exception:
+                        listed_courses = {"status": "unavailable", "courses": []}
+                    raw_courses = (
+                        listed_courses.get("courses")
+                        if isinstance(listed_courses, Mapping)
+                        else ()
+                    )
+                    known_course_ids = {
+                        str(item.get("course_id") or "")
+                        for item in (raw_courses or ())
+                        if isinstance(item, Mapping)
+                    }
+                    if course_id not in known_course_ids:
+                        messages.append(
+                            tool_msg(
+                                call_id,
+                                name,
+                                {
+                                    "status": "error",
+                                    "error": (
+                                        "course_id is not one of the connected Google "
+                                        "Classroom courses; call list_classroom_courses "
+                                        "and use a returned course_id."
+                                    ),
+                                },
+                            )
+                        )
+                        continue
                 raw_indices = args.get("evidence_investigations")
                 indices: list[int] = []
                 index_error: Optional[str] = None
@@ -1003,11 +1167,70 @@ def work_with_ai(
                     metric_definitions.extend(artifact.metric_definitions)
                 raw_recipients = args.get("recipients")
                 recipients = []
+                invalid_recipient_format = False
                 if isinstance(raw_recipients, (list, tuple)):
                     for item in raw_recipients[:10]:
                         recipient_id = str(item).strip()
-                        if recipient_id and "@" not in recipient_id and recipient_id not in recipients:
+                        if "@" in recipient_id:
+                            invalid_recipient_format = True
+                            continue
+                        if recipient_id and recipient_id not in recipients:
                             recipients.append(recipient_id)
+                elif raw_recipients not in (None, ""):
+                    invalid_recipient_format = True
+                if channel in ("gmail", "outlook"):
+                    available = ", ".join(recipient_ids) if recipient_ids else "none configured"
+                    if invalid_recipient_format:
+                        messages.append(
+                            tool_msg(
+                                call_id,
+                                name,
+                                {
+                                    "status": "error",
+                                    "error": (
+                                        "recipients must be verified recipient IDs, "
+                                        f"not email addresses; available: {available}"
+                                    ),
+                                },
+                            )
+                        )
+                        continue
+                    if not recipients:
+                        messages.append(
+                            tool_msg(
+                                call_id,
+                                name,
+                                {
+                                    "status": "error",
+                                    "error": (
+                                        "email drafts require at least one verified "
+                                        f"recipient ID in recipients; available: {available}"
+                                    ),
+                                },
+                            )
+                        )
+                        continue
+                    if recipient_ids:
+                        unknown = [
+                            recipient_id
+                            for recipient_id in recipients
+                            if recipient_id not in recipient_ids
+                        ]
+                        if unknown:
+                            messages.append(
+                                tool_msg(
+                                    call_id,
+                                    name,
+                                    {
+                                        "status": "error",
+                                        "error": (
+                                            "unknown recipient ID; use one of the verified "
+                                            f"recipient IDs: {available}"
+                                        ),
+                                    },
+                                )
+                            )
+                            continue
                 payload_fields = {
                     "group_id": actor.group_id,
                     "school_id": actor.school_id,
@@ -1028,11 +1251,8 @@ def work_with_ai(
                 }
                 if recipients:
                     payload_fields["recipients"] = recipients
-                course_id = str(args.get("course_id") or "").strip()
-                if course_id:
+                if action_type == "classroom_post":
                     payload_fields["course_id"] = course_id[:120]
-                classroom_kind = str(args.get("classroom_kind") or "").strip().lower()
-                if classroom_kind in ("announcement", "coursework"):
                     payload_fields["classroom_kind"] = classroom_kind
                 idempotency_key = hashlib.sha256(
                     json.dumps(

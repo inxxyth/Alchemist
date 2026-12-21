@@ -256,6 +256,7 @@ def test_work_agent_runs_grounded_multistep_work_and_stages_pending_approval():
                         "audience": "Families of students in Section 8B",
                         "subject": "Attendance follow-up",
                         "body": "Dear Parent or Guardian, we are reviewing recent attendance patterns and would appreciate your support. Please contact the school office to discuss any concerns.",
+                        "recipients": ["self"],
                         "evidence_investigations": [0],
                     },
                 )
@@ -515,6 +516,81 @@ def test_work_agent_clarification_decline_and_offline_paths():
     assert offline.refusal.code == "PLANNER_UNAVAILABLE"
 
 
+def test_work_agent_lists_verified_recipients_and_requires_them_for_email():
+    dataset = generate()
+    actor = _actor()
+    clock = Clock(AS_OF)
+    _, approvals, _ = gate_stack(clock)
+    directory = {
+        "self": "self@example.invalid",
+        "Founder": "founder@example.invalid",
+    }
+    env = {
+        "MSOE_LLM_EXTERNAL": "on",
+        "MSOE_WORK_RECIPIENT_DIRECTORY": json.dumps(directory),
+    }
+    base_action = {
+        "action_type": "staff_email",
+        "channel": "gmail",
+        "title": "Alan test email",
+        "rationale": "Verify the approved email workflow",
+        "audience": "Founder",
+        "subject": "Alan test email",
+        "body": "This is a test of the approval-gated email workflow.",
+    }
+    transport = ScriptedTransport(
+        [
+            _response(_tool_call("c1", "list_connected_systems", {})),
+            _response(_tool_call("c2", "stage_work_action", base_action)),
+            _response(
+                _tool_call(
+                    "c3",
+                    "stage_work_action",
+                    {**base_action, "recipients": ["founder@example.invalid"]},
+                )
+            ),
+            _response(
+                _tool_call(
+                    "c4",
+                    "stage_work_action",
+                    {**base_action, "recipients": ["Founder"]},
+                )
+            ),
+            _response(
+                _tool_call(
+                    "c5",
+                    "finish_work_plan",
+                    {"summary": "Prepared the test email for approval."},
+                )
+            ),
+        ]
+    )
+    answer = work_with_ai(
+        dataset,
+        actor,
+        "Draft an email to Founder to test the workflow.",
+        now=AS_OF,
+        approvals=approvals,
+        transport=transport,
+        env=env,
+    )
+    assert answer.status == "plan"
+    system_prompt = transport.payloads[0]["messages"][0]["content"]
+    assert "Founder" in system_prompt and "self" in system_prompt
+    assert "founder@example.invalid" not in system_prompt
+    catalog = json.loads(transport.payloads[1]["messages"][-1]["content"])
+    assert catalog["verified_recipient_ids"] == ["Founder", "self"]
+    missing = json.loads(transport.payloads[2]["messages"][-1]["content"])
+    assert missing["status"] == "error" and "recipient" in missing["error"].lower()
+    raw_email = json.loads(transport.payloads[3]["messages"][-1]["content"])
+    assert raw_email["status"] == "error" and "email addresses" in raw_email["error"]
+    staged = json.loads(transport.payloads[4]["messages"][-1]["content"])
+    assert staged["status"] == "staged"
+    pending = approvals.list_pending(actor)
+    assert len(pending) == 1
+    assert pending[0].payload["recipients"] == ["Founder"]
+
+
 def test_connector_catalogue_is_preview_only_and_approval_gated():
     systems = connected_systems()
     assert {s["id"] for s in systems} >= {
@@ -560,3 +636,85 @@ def test_ask_and_work_agents_keep_tenant_scope():
             transport=ScriptedTransport([]),
             env={"MSOE_LLM_EXTERNAL": "on"},
         )
+
+
+def test_work_agent_uses_connected_classroom_course_ids_and_rejects_guesses():
+    dataset = generate()
+    actor = _actor()
+    clock = Clock(AS_OF)
+    _, approvals, _ = gate_stack(clock)
+    courses = {
+        "status": "ok",
+        "courses": [
+            {"course_id": "903957980745", "name": "Synthetic 7A", "state": "ACTIVE"}
+        ],
+    }
+    transport = ScriptedTransport(
+        [
+            _response(_tool_call("c1", "list_classroom_courses", {})),
+            _response(
+                _tool_call(
+                    "c2",
+                    "stage_work_action",
+                    {
+                        "action_type": "classroom_post",
+                        "channel": "google_classroom",
+                        "title": "Synthetic quiz draft",
+                        "rationale": "Check recent learning",
+                        "audience": "Students in class 7-A",
+                        "body": "Five short questions for review.",
+                        "course_id": "None",
+                        "classroom_kind": "coursework",
+                    },
+                )
+            ),
+            _response(
+                _tool_call(
+                    "c3",
+                    "stage_work_action",
+                    {
+                        "action_type": "classroom_post",
+                        "channel": "google_classroom",
+                        "title": "Synthetic quiz draft",
+                        "rationale": "Check recent learning",
+                        "audience": "Students in class 7-A",
+                        "body": "Five short questions for review.",
+                        "course_id": "903957980745",
+                        "classroom_kind": "coursework",
+                    },
+                )
+            ),
+            _response(
+                _tool_call(
+                    "c4",
+                    "finish_work_plan",
+                    {"summary": "Prepared the Classroom draft for approval."},
+                )
+            ),
+        ]
+    )
+    answer = work_with_ai(
+        dataset,
+        actor,
+        "Draft a quiz for class 7-A in Google Classroom.",
+        now=AS_OF,
+        approvals=approvals,
+        transport=transport,
+        env={"MSOE_LLM_EXTERNAL": "on"},
+        classroom_courses=lambda: courses,
+    )
+    assert answer.status == "plan"
+    assert len(answer.actions) == 1
+    pushed = json.loads(transport.payloads[1]["messages"][-1]["content"])
+    assert pushed["status"] == "ok" and pushed["courses"][0]["course_id"] == "903957980745"
+    bad = json.loads(transport.payloads[2]["messages"][-1]["content"])
+    assert bad["status"] == "error"
+    assert "course_id" in bad["error"]
+    good = json.loads(transport.payloads[3]["messages"][-1]["content"])
+    assert good["status"] == "staged"
+    pending = approvals.list_pending(actor)
+    assert len(pending) == 1
+    assert pending[0].payload["course_id"] == "903957980745"
+    assert pending[0].payload["classroom_kind"] == "coursework"
+    tool_names = {t["function"]["name"] for t in transport.payloads[0]["tools"]}
+    assert "list_classroom_courses" in tool_names
