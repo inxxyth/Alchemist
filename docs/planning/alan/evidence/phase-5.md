@@ -452,3 +452,11 @@ migration/RLS guardrail was weakened.
   `/skills` rendered the skill command panel; the production UI showed loading,
   results, scope refinement and canvas expansion with no horizontal overflow at
   1400px or 390px and no page errors.
+- Platform-wide UI polish (2026-12-21): extended the Investigate design
+  cadence through scoped CSS across Today, Ask & Work, Work queue, Skill
+  Library, Graph & memory, Connect & admin and Advanced views: forest-green
+  gradient hero headers with chart marks, serif display headings, layered
+  cards/shadows, pill tab groups, rounded inputs/buttons, focus treatment,
+  responsive mobile layouts and RTL typography. Re-verified with TypeScript,
+  192 web tests, production build and live Playwright at 1400px/390px in EN and
+  AR with no horizontal overflow, no page errors and one `h1` per surface.
