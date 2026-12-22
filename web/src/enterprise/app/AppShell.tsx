@@ -16,12 +16,12 @@ import {
   type Locale,
 } from "./i18n";
 import {
-  firstVisibleSurface,
   resolveRoute,
   surfaceDescription,
   surfaceLabel,
   visibleSurfaces,
   type SurfaceDefinition,
+  type SurfaceId,
 } from "./routes";
 import type { SessionState } from "./session";
 
@@ -35,6 +35,7 @@ export interface AppShellProps {
   onRevoke?: () => void;
   renderSurface?: (surface: SurfaceDefinition, state: SessionState) => ReactNode;
   demoNote?: ReactNode;
+  allowedSurfaces?: readonly SurfaceId[];
 }
 
 const noop = (): void => {};
@@ -166,18 +167,21 @@ function RouteContent({
   locale,
   onNavigate,
   renderSurface,
+  available,
+  restrictSurfaces,
 }: {
   state: SessionState;
   path: string;
   locale: Locale;
   onNavigate: (path: string) => void;
+  available: SurfaceDefinition[];
+  restrictSurfaces: boolean;
   renderSurface?: (surface: SurfaceDefinition, state: SessionState) => ReactNode;
 }) {
   const route = resolveRoute(path, state.flags);
-  const available = visibleSurfaces(state.flags);
 
-  if (route.kind === "not-found") {
-    const fallback = firstVisibleSurface(state.flags);
+  if (route.kind === "not-found" || (restrictSurfaces && !available.some((surface) => surface.id === route.surface.id))) {
+    const fallback = available[0];
     return (
       <section className="alan-app-state" data-route="not-found">
         <h1 className="alan-app-state-title">{appT("notFoundTitle", locale)}</h1>
@@ -270,10 +274,13 @@ export function AppShell({
   onRevoke,
   renderSurface,
   demoNote,
+  allowedSurfaces,
 }: AppShellProps) {
   const locale = state.locale;
   const dir = state.direction;
-  const surfaces = visibleSurfaces(state.flags);
+  const surfaces = visibleSurfaces(state.flags).filter(
+    (surface) => !allowedSurfaces || allowedSurfaces.includes(surface.id),
+  );
   const route = resolveRoute(path, state.flags);
   const currentPath = route.kind === "unavailable" ? route.surface.path : null;
   const navigate = onNavigate ?? noop;
@@ -440,6 +447,8 @@ export function AppShell({
               locale={locale}
               onNavigate={navigate}
               renderSurface={renderSurface}
+              available={surfaces}
+              restrictSurfaces={Boolean(allowedSurfaces)}
             />
           ) : null}
         </main>

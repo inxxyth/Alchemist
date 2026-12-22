@@ -307,7 +307,15 @@ def ask_synthetic_erp(dataset: Any, actor: ActorContext, question: str, **kwargs
     if attendance is None:
         return ask_with_ai(dataset, actor, question, **kwargs)
     grade = attendance.group(1)
-    result = query_school_records(dataset, actor, domain="attendance", grade=grade, now=kwargs["now"])
+    available_grade = grade is None or any(
+        student.group_id == actor.group_id and student.school_id == actor.school_id
+        and student.active and str(student.grade) == grade
+        for student in dataset.students
+    )
+    result = (
+        query_school_records(dataset, actor, domain="attendance", grade=grade, now=kwargs["now"])
+        if available_grade else {}
+    )
     scope = f"Grade {grade}" if grade else "The school"
     rate = result.get("facts", {}).get("attendance_rate")
     events = result.get("facts", {}).get("events", 0)

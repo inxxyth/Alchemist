@@ -86,6 +86,7 @@ export interface InvestigateSurfaceProps {
   fetchImpl?: FetchLike;
   baseUrl?: string;
   readCsrf?: () => string | null;
+  structuredOnly?: boolean;
 }
 
 interface Copy {
@@ -2561,6 +2562,7 @@ export function InvestigateSurface({
   fetchImpl,
   baseUrl,
   readCsrf,
+  structuredOnly = false,
 }: InvestigateSurfaceProps) {
   const c = copy(locale);
   const api = useMemo(
@@ -2713,7 +2715,7 @@ export function InvestigateSurface({
             error={error}
             refusal={null}
             options={options}
-            aiPanel={<AiInvestigationSection api={api} locale={locale} />}
+            aiPanel={structuredOnly ? null : <AiInvestigationSection api={api} locale={locale} />}
             onOpen={(id) => {
               void handleOpen(id);
             }}

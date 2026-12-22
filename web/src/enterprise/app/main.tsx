@@ -75,7 +75,7 @@ function renderConnectedSurface(
     case "ask-work":
       return <AskWorkSurface {...props} />;
     case "investigate":
-      return <InvestigateSurface {...props} />;
+      return <InvestigateSurface {...props} structuredOnly={Boolean(demoPanel)} />;
     case "work-queue":
       return <WorkQueueSurface {...props} />;
     case "library":
@@ -126,14 +126,15 @@ function render(): void {
         state={state}
         path={currentPath}
         renderSurface={renderConnectedSurface}
+        allowedSurfaces={demoPanel ? ["today", "ask-work", "investigate", "work-queue"] : undefined}
         demoNote={demoPanel && (
           <aside className="alan-app-banner" role="note">
-            This shared demo uses synthetic school records. Gmail and Google Classroom are unavailable.
+            Use synthetic records only in this shared demo. Gmail and Google Classroom are unavailable.
             {" "}<a href={demoPanel} target="_blank" rel="noopener noreferrer">Open the ERP testing panel</a>
             {" "}to trigger a sentinel and see the case Alan opens.
             {currentPath === "/ask-work" && (
               <p>Try “What is the attendance rate for grade 8?” or “How many students are enrolled?”
-                In Work, select the option to stage an internal task before sending.</p>
+                In Work, select “Stage an internal follow-up task only” before sending.</p>
             )}
           </aside>
         )}
