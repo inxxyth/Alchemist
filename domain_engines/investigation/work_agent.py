@@ -44,6 +44,7 @@ from domain_engines.investigation.ai_planner import (
     _compact_artifact,
     _finalize_result_items,
     _parse_tool_args,
+    _records_scope_summary,
     _tool_schemas,
     erp_tools,
     planner_model,
@@ -217,6 +218,16 @@ def work_action_types() -> list[dict[str, Any]]:
         }
         for action_id, info in ACTION_TYPES.items()
     ]
+
+
+@dataclass(frozen=True)
+class ProactiveTrigger:
+    """Trusted sentinel context for a single, evidence-linked sandbox proposal."""
+
+    case_id: str
+    domain: str
+    owner_role: str
+    evidence_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -595,9 +606,11 @@ def work_with_ai(
     skill: Optional[Any] = None,
     classroom_courses: Optional[Callable[[], Mapping[str, Any]]] = None,
     erp_only: bool = False,
+    trigger: Optional[ProactiveTrigger] = None,
 ) -> WorkAnswer:
     """Plan and stage multi-step work for a delegated goal with the AI Work agent."""
     require_tenant(dataset, actor)
+    erp_only = erp_only or trigger is not None
     clean_goal = (goal or "").strip()
     examples = ERP_WORK_EXAMPLES if erp_only else WORK_EXAMPLES
     meta: dict[str, Any] = {
@@ -735,6 +748,8 @@ def work_with_ai(
         except Exception as exc:
             meta["elapsed_ms"] = int((time.monotonic() - started) * 1000)
             meta["error"] = type(exc).__name__
+            if trigger is not None and staged_actions:
+                break
             return _work_refusal(
                 clean_goal,
                 refuse(
@@ -749,6 +764,8 @@ def work_with_ai(
         try:
             message = response["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
+            if trigger is not None and staged_actions:
+                break
             return _work_refusal(
                 clean_goal,
                 refuse(
@@ -850,10 +867,16 @@ def work_with_ai(
                 continue
 
             if name == "query_school_records":
+                domain = str(args.get("domain") or "").strip().lower()
+                if trigger is not None and domain != trigger.domain:
+                    messages.append(tool_msg(call_id, name, {
+                        "status": "error", "error": f"Read {trigger.domain} records for this sentinel case.",
+                    }))
+                    continue
                 payload = query_school_records(
                     dataset,
                     actor,
-                    domain=str(args.get("domain") or ""),
+                    domain=domain,
                     grade=str(args["grade"]) if args.get("grade") not in (None, "") else None,
                     section_label=(
                         str(args["section_label"])
@@ -863,6 +886,11 @@ def work_with_ai(
                     subject=str(args["subject"]) if args.get("subject") not in (None, "") else None,
                     now=now,
                 )
+                if trigger is not None and payload.get("status") == "ok":
+                    results.append(InvestigationResultItem(
+                        kind="school_records", topic=domain,
+                        scope_summary=_records_scope_summary(domain, args), data=payload,
+                    ))
                 messages.append(tool_msg(call_id, name, payload))
                 continue
 
@@ -875,6 +903,11 @@ def work_with_ai(
                 continue
 
             if name == "run_investigation":
+                if trigger is not None and args.get("topic") != trigger.domain:
+                    messages.append(tool_msg(call_id, name, {
+                        "status": "error", "error": f"Investigate {trigger.domain} records for this case.",
+                    }))
+                    continue
                 if len(artifact_items) >= MAX_WORK_INVESTIGATIONS:
                     messages.append(
                         tool_msg(
@@ -968,6 +1001,13 @@ def work_with_ai(
                 continue
 
             if name == "stage_work_action":
+                if trigger is not None and (
+                    staged_actions or not any(item.kind in {"artifact", "school_records"} for item in results)
+                ):
+                    messages.append(tool_msg(call_id, name, {
+                        "status": "error", "error": "Read the case evidence before staging exactly one internal task.",
+                    }))
+                    continue
                 if len(staged_actions) >= MAX_STAGED_ACTIONS:
                     messages.append(
                         tool_msg(
@@ -1196,7 +1236,7 @@ def work_with_ai(
                         tool_msg(call_id, name, {"status": "error", "error": index_error})
                     )
                     continue
-                evidence_ids: list[str] = []
+                evidence_ids = list(trigger.evidence_ids) if trigger is not None else []
                 metric_definitions: list[Mapping[str, Any]] = []
                 for index in indices:
                     _, artifact = artifact_items[index]
@@ -1288,6 +1328,11 @@ def work_with_ai(
                     "origin": "work",
                     "origin_label": "Work mode",
                 }
+                if trigger is not None:
+                    payload_fields.update(
+                        origin="sentinel", origin_label="ERP sentinel",
+                        case_id=trigger.case_id, owner_role=trigger.owner_role,
+                    )
                 if recipients:
                     payload_fields["recipients"] = recipients
                 if action_type == "classroom_post":
@@ -1457,7 +1502,9 @@ def work_with_ai(
     meta["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     meta["used_model"] = used_model or requested_model
 
-    if final is None:
+    if final is None or (
+        trigger is not None and staged_actions and final["name"] != "finish_work_plan"
+    ):
         if staged_actions:
             final = {
                 "name": "finish_work_plan",

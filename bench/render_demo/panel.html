@@ -30,6 +30,7 @@
     .result ul { padding-left: 1.15rem; }
     details { margin-block: .6rem; }
     summary { cursor: pointer; font-weight: 650; }
+    .result > a { display: block; margin-top: .55rem; }
     .footer { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-top: 1.5rem; }
   </style>
 </head>
@@ -42,7 +43,7 @@
   </header>
   <main class="bound">
     <h1>ERP testing panel</h1>
-    <p class="lead">Change a synthetic school record and watch Alan’s background worker detect the change and open a case for staff review.</p>
+    <p class="lead">Change a synthetic school record and watch Alan detect it, investigate the evidence and prepare an internal follow-up for staff review.</p>
     <p class="note">This is a shared sandbox. Reset the ERP scenarios to try them again. Live connectors are disabled.</p>
     <div class="grid" id="scenarios"></div>
     <div class="footer">
@@ -59,6 +60,7 @@
     const reset = document.querySelector("#reset");
     const cards = new Map();
     let refreshTimer;
+    let refreshVersion = 0;
 
     function element(tag, text, parent, className) {
       const node = document.createElement(tag);
@@ -81,7 +83,9 @@
       card.result.replaceChildren();
       card.result.hidden = !operation;
       card.button.disabled = !!operation;
-      card.button.textContent = operation?.status === "queued" ? "Waiting for Alan…" : operation ? "Change applied" : "Apply ERP change";
+      card.button.textContent = operation?.status === "planning" ? "Alan is investigating…"
+        : operation?.status === "queued" ? "Waiting for Alan…"
+        : operation ? "Change applied" : "Apply ERP change";
       if (!operation) return;
       const changes = element("details", "", card.result);
       element("summary", `${operation.changes.length} ERP record changes`, changes);
@@ -91,7 +95,7 @@
       }
       if (operation.status === "error") {
         element("p", operation.message, card.result);
-      } else if (operation.status === "complete") {
+      } else if (operation.signal) {
         element("h3", operation.signal.title, card.result);
         element("p", operation.signal.summary, card.result);
         element("p", `${operation.case.status} · ${operation.case.owner.replaceAll("_", " ")}`, card.result);
@@ -100,6 +104,29 @@
         element("p", operation.signal.why, evidence);
         element("p", operation.signal.evidence.join(" · "), evidence);
         element("p", `Case ${operation.case.id}`, evidence);
+        if (operation.status === "planning") {
+          element("p", "Alan is investigating the synthetic records and preparing a follow-up.", card.result);
+        } else if (operation.plan?.status === "prepared") {
+          element("h3", "AI investigation", card.result);
+          element("p", operation.plan.summary, card.result);
+          const findings = element("details", "", card.result);
+          element("summary", "Records checked", findings);
+          for (const item of operation.plan.findings) {
+            element("p", item.scope, findings);
+            const facts = element("ul", "", findings);
+            for (const fact of item.facts) element("li", `${fact.label}: ${fact.value}`, facts);
+          }
+          element("h3", "Follow-up prepared", card.result);
+          element("p", operation.plan.follow_up.title, card.result);
+          element("p", operation.plan.follow_up.body, card.result);
+          element("p", "Awaiting staff approval", card.result, "note");
+          const queue = element("a", "Open the Work queue ↗", card.result);
+          queue.href = "https://alan-by-alchemist.onrender.com/#/work-queue";
+          queue.target = "_blank";
+          queue.rel = "noopener";
+        } else if (operation.plan) {
+          element("p", operation.plan.message, card.result);
+        }
         const link = element("a", "See Alan’s Today brief ↗", card.result);
         link.href = "https://alan-by-alchemist.onrender.com/#/today";
         link.target = "_blank";
@@ -127,9 +154,11 @@
 
     async function refresh() {
       clearTimeout(refreshTimer);
+      const version = ++refreshVersion;
       retry.hidden = true;
       try {
         const { scenarios } = await request(api);
+        if (version !== refreshVersion) return;
         for (const scenario of scenarios) {
           let card = cards.get(scenario.id);
           if (!card) {
@@ -146,12 +175,15 @@
           }
           showResult(card, scenario.operation);
         }
-        const waiting = scenarios.some(item => item.operation?.status === "queued");
+        const planning = scenarios.some(item => item.operation?.status === "planning");
+        const waiting = planning || scenarios.some(item => item.operation?.status === "queued");
         reset.hidden = !scenarios.some(item => item.operation);
         reset.disabled = waiting;
-        status.textContent = waiting ? "Alan is checking the ERP change feed…" : "Connected to the synthetic ERP.";
+        status.textContent = planning ? "Alan is investigating the ERP change…"
+          : waiting ? "Alan is checking the ERP change feed…" : "Connected to the synthetic ERP.";
         if (waiting) refreshTimer = setTimeout(refresh, 950);
       } catch {
+        if (version !== refreshVersion) return;
         status.textContent = "The Alan service could not be reached. It may be starting up.";
         retry.hidden = false;
       }

@@ -24,6 +24,7 @@ from app.api import create_app
 from app.auth import CSRF_COOKIE, SESSION_COOKIE, AuthError
 from app.config import load_settings
 from app.proactive_runtime import ProactiveRuntime
+from bench.render_demo.proactive_planning import plan_follow_up
 from bench.render_demo.scenarios import (
     EXPECTED_SIGNALS,
     GROUP,
@@ -33,12 +34,14 @@ from bench.render_demo.scenarios import (
     seed_erp,
 )
 from bench.workspace_bridge import workspace_dataset_from_erp
+from data.csdm.schema import SyntheticDataset
 from domain_engines.investigation.ask_agent import ask_synthetic_erp
 
 DEMO_ORIGIN = os.environ.get("ALAN_DEMO_ORIGIN", "https://alan-by-alchemist.onrender.com")
 PANEL_ORIGIN = os.environ.get("ALAN_PANEL_ORIGIN", "https://alan-erp-testing.onrender.com")
 FRONTEND = Path(__file__).resolve().parents[2] / "web" / "dist"
 logger = logging.getLogger(__name__)
+ACTIVE_SCENARIO_STATES = {"queued", "planning"}
 
 settings = load_settings({
     "MSOE_APP_ENV": "staging",
@@ -65,6 +68,7 @@ worker_actor = ActorContext(
     session_id="syn-demo-worker",
 )
 erp = seed_erp()
+initial_cursor = erp["changes"][-1]["cursor"]
 operations: dict[str, dict] = {}
 
 
@@ -82,15 +86,15 @@ def publish_snapshot():
     return run
 
 
-def describe_result(operation: dict, run) -> None:
+def describe_result(operation: dict, run) -> bool:
     signal_id = EXPECTED_SIGNALS[operation["scenario"]]
     signal = next((item for item in run.signals if item.signal_id == signal_id), None)
     handoff = next((item for item in run.handoffs if item.signal_id == signal_id), None)
     if signal is None or handoff is None:
         operation.update(status="error", message="The ERP changed, but the expected follow-up was not created.")
-        return
+        return False
     operation.update(
-        status="complete",
+        status="planning",
         processed_at=run.generated_at,
         signal={
             "title": signal.title,
@@ -106,26 +110,55 @@ def describe_result(operation: dict, run) -> None:
             "status": "Open for staff review",
         },
     )
+    return True
+
+
+async def investigate_change(operation: dict, dataset: SyntheticDataset) -> None:
+    try:
+        if settings.llm_external_off:
+            plan = {"status": "unavailable", "message": "AI planning is disabled for this deployment."}
+        else:
+            plan = await asyncio.to_thread(
+                plan_follow_up, operation, dataset, worker_actor, app.state.gate_state.approvals,
+                os.environ, now(),
+            )
+        operation.update(status="complete", plan=plan)
+    except Exception:
+        logger.exception("Alan could not plan a synthetic ERP case")
+        operation.update(
+            status="complete",
+            plan={"status": "unavailable", "message": "Alan could not prepare an AI follow-up for this case."},
+        )
 
 
 async def watch_changes() -> None:
-    cursor = erp["changes"][-1]["cursor"]
-    while True:
-        await asyncio.sleep(0.75)
-        latest = erp["changes"][-1]["cursor"]
-        pending = [item for item in operations.values() if item["status"] == "queued"]
-        if latest == cursor and not pending:
-            continue
-        try:
-            run = publish_snapshot()
-            for operation in pending:
-                describe_result(operation, run)
+    current_erp = erp
+    cursor = initial_cursor
+    async with asyncio.TaskGroup() as planners:
+        while True:
+            await asyncio.sleep(0.75)
+            if current_erp is not erp:
+                current_erp = erp
+                cursor = initial_cursor
+            latest = current_erp["changes"][-1]["cursor"]
+            if latest <= cursor:
+                continue
+            pending = [
+                item for item in operations.values()
+                if item["status"] == "queued" and cursor < item["changes"][-1]["cursor"] <= latest
+            ]
             cursor = latest
-        except Exception:
-            logger.exception("The synthetic ERP worker could not complete its scan")
-            for operation in pending:
-                operation.update(status="error", message="Alan could not process this ERP change.")
-            cursor = latest
+            try:
+                run = publish_snapshot()
+                snapshot = app.state.workspace_dataset
+                for operation in pending:
+                    if describe_result(operation, run):
+                        planners.create_task(investigate_change(operation, snapshot))
+            except Exception:
+                logger.exception("The synthetic ERP worker could not complete its scan")
+                for operation in pending:
+                    if operation["status"] == "queued":
+                        operation.update(status="error", message="Alan could not process this ERP change.")
 
 
 production_lifespan = app.router.lifespan_context
@@ -191,8 +224,8 @@ def require_panel(request: Request) -> None:
 @app.post("/demo-api/reset")
 async def reset_scenarios(request: Request):
     require_panel(request)
-    if any(item["status"] == "queued" for item in operations.values()):
-        raise HTTPException(409, "Wait for Alan to finish the current scan.")
+    if any(item["status"] in ACTIVE_SCENARIO_STATES for item in operations.values()):
+        raise HTTPException(409, "Wait for Alan to finish the current investigation.")
     if operations:
         global erp
         erp = seed_erp()

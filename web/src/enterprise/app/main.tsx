@@ -131,7 +131,7 @@ function render(): void {
           <aside className="alan-app-banner" role="note">
             Use synthetic records only in this shared demo. Gmail and Google Classroom are unavailable.
             {" "}<a href={demoPanel} target="_blank" rel="noopener noreferrer">Open the ERP testing panel</a>
-            {" "}to trigger a sentinel and see the case Alan opens.
+            {" "}to trigger a sentinel and watch Alan investigate and prepare a follow-up.
             {currentPath === "/ask-work" && (
               <p>Try “What is the attendance rate for grade 8?” in Chat / Research.
                 In Work, try “Review Grade 8 attendance and prepare an internal follow-up task.”</p>

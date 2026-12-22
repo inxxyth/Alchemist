@@ -757,3 +757,42 @@ def test_synthetic_erp_work_rejects_connector_tools_and_external_actions():
     assert tools["stage_work_action"]["parameters"]["properties"]["channel"]["enum"] == ["internal"]
     errors = [json.loads(msg["content"]) for msg in transport.payloads[1]["messages"] if msg["role"] == "tool"]
     assert [error["status"] for error in errors] == ["error", "error"]
+
+
+def test_proactive_work_stages_one_internal_task_after_reading_its_domain():
+    from domain_engines.investigation.work_agent import ProactiveTrigger
+
+    _, approvals, _ = gate_stack(Clock(AS_OF))
+    actor = _actor()
+    draft = {
+        "action_type": "internal_task", "channel": "internal", "title": "Review overdue invoices",
+        "rationale": "The synthetic ledger has overdue invoices.", "audience": "Bursar",
+        "body": "Reconcile overdue invoice statuses using the ERP ledger.",
+    }
+    transport = ScriptedTransport([
+        _response(
+            _tool_call("c1", "stage_work_action", draft),
+            _tool_call("c2", "query_school_records", {"domain": "clinic"}),
+        ),
+        _response(
+            _tool_call("c3", "query_school_records", {"domain": "finance"}),
+            _tool_call("c4", "stage_work_action", draft),
+            _tool_call("c5", "stage_work_action", draft),
+        ),
+        RuntimeError("provider disconnected after staging"),
+    ])
+    answer = work_with_ai(
+        generate(), actor, "Review the finance sentinel case.", now=AS_OF, approvals=approvals,
+        transport=transport,
+        trigger=ProactiveTrigger("synthetic-finance-case", "finance", "bursar", ("fee_aging:overdue:5",)),
+    )
+
+    assert answer.status == "plan"
+    assert [item.topic for item in answer.results] == ["finance"]
+    assert answer.results[0].kind == "school_records"
+    assert len(answer.actions) == 1
+    approval = approvals.list_all(actor)[0]
+    assert approval.status is ApprovalStatus.PENDING_HUMAN_APPROVAL
+    assert approval.evidence_ids == ("fee_aging:overdue:5",)
+    assert approval.payload["case_id"] == "synthetic-finance-case"
+    assert approval.payload["owner_role"] == "bursar"
