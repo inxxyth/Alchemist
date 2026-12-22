@@ -109,7 +109,7 @@ def test_attendance_investigation_artifact_is_verified_and_generic():
     assert all(h.evidence_grade in ("A", "B", "C") for h in artifact.hypotheses)
     assert all(h.evidence_ids for h in artifact.hypotheses)
     assert any("clinic" in h.statement.lower() for h in artifact.hypotheses)
-    assert any("concentrated" in h.statement.lower() for h in artifact.hypotheses)
+    assert any("attendance decreased" in h.statement.lower() for h in artifact.hypotheses)
 
     assert all(f.evidence_ids for f in artifact.findings)
     headline = next(f for f in artifact.findings if f.id == "headline")
@@ -380,3 +380,23 @@ def test_undefined_metric_refusal_and_tenant_isolation():
             actor=outsider,
             scope=MetricScope(grade="8"),
         )
+
+
+def test_attendance_improvement_does_not_report_a_section_decline():
+    from bench.render_demo.scenarios import seed_erp
+    from bench.workspace_bridge import workspace_dataset_from_erp
+
+    dataset = workspace_dataset_from_erp(seed_erp(), synced_at=AS_OF)
+    result = InvestigationEngine().investigate(
+        make_actor(roles=("principal",)),
+        dataset,
+        topic="attendance",
+        scope={"grade": "8", "baseline_weeks": [1, 4], "current_weeks": [6, 8]},
+        now=AS_OF,
+    )
+    assert result.ok and result.artifact is not None
+    artifact = result.artifact
+    assert artifact.decompositions[0].data["tiles"][2]["value"] > 0
+    assert not any("attendance decreased" in item.statement.lower() for item in artifact.hypotheses)
+    section = next(item for item in artifact.findings if item.id == "worst_section")
+    assert "decline" not in section.text and "+" in section.text
