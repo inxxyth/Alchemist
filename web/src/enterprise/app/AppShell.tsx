@@ -34,6 +34,7 @@ export interface AppShellProps {
   onVerify?: () => void;
   onRevoke?: () => void;
   renderSurface?: (surface: SurfaceDefinition, state: SessionState) => ReactNode;
+  demoNote?: ReactNode;
 }
 
 const noop = (): void => {};
@@ -268,6 +269,7 @@ export function AppShell({
   onVerify,
   onRevoke,
   renderSurface,
+  demoNote,
 }: AppShellProps) {
   const locale = state.locale;
   const dir = state.direction;
@@ -384,16 +386,12 @@ export function AppShell({
                       <span className="alan-app-nav-label">
                         {surfaceLabel(surface, locale)}
                       </span>
-                      <span className="alan-app-nav-hint">
-                        {surfaceDescription(surface, locale)}
-                      </span>
                     </a>
                   </li>
                 );
               })}
             </ul>
           )}
-          <p className="alan-app-nav-foot">{appT("navFoot", locale)}</p>
         </nav>
 
         <main
@@ -402,7 +400,8 @@ export function AppShell({
           tabIndex={-1}
           aria-busy={state.busy ? "true" : undefined}
         >
-          {state.phase !== "booting" && notice ? (
+          {demoNote}
+          {state.phase !== "booting" && notice && state.notice !== "signed_in" ? (
             <div className="alan-app-banner" role="status" aria-live="polite">
               {notice}
             </div>

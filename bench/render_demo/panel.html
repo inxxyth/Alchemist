@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Alan · ERP testing panel</title>
+  <style>
+    :root { font: 16px/1.55 system-ui, sans-serif; color: #1a322b; background: #f7f5ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { border-bottom: 1px solid #d9e0d9; background: #fffcf5; }
+    .bound { max-width: 68rem; margin: auto; padding-inline: clamp(1.25rem, 5vw, 3rem); }
+    header .bound { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; padding-block: 1rem; }
+    .brand { font-weight: 800; letter-spacing: .12em; }
+    a { color: #155343; text-underline-offset: .22em; }
+    main { padding-block: clamp(2rem, 5vw, 4rem); }
+    h1 { font: 500 clamp(2.4rem, 6vw, 4.6rem)/1.04 Georgia, serif; letter-spacing: -.04em; margin: 0 0 1rem; }
+    h2, h3, p { margin: 0 0 .75rem; }
+    .lead { max-width: 43rem; font-size: 1.13rem; }
+    .note, .status { color: #465b52; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin-top: 2rem; align-items: start; }
+    article { border: 1px solid #d9e0d9; border-radius: 1rem; padding: 1.25rem; background: #fffcf5; overflow-wrap: anywhere; }
+    article h2 { font-size: 1.2rem; }
+    button { font: inherit; font-weight: 650; background: #174e40; color: #fff; border: 0; border-radius: .45rem; padding: .65rem 1rem; cursor: pointer; }
+    button:disabled { cursor: default; background: #e3ebe4; color: #345349; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #c65335; outline-offset: 3px; }
+    .result { border-top: 1px solid #d9e0d9; margin-top: 1rem; padding-top: 1rem; font-size: .92rem; }
+    .result h3 { font-size: 1.02rem; }
+    .result ul { padding-left: 1.15rem; }
+    details { margin-block: .6rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    .footer { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-top: 1.5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bound">
+      <span class="brand">ALAN BY ALCHEMIST</span>
+      <a href="https://alan-by-alchemist.onrender.com/#/today" target="_blank" rel="noopener">Open Alan Today ↗</a>
+    </div>
+  </header>
+  <main class="bound">
+    <h1>ERP testing panel</h1>
+    <p class="lead">Change a synthetic school record and watch Alan’s background worker detect the change and open a case for staff review.</p>
+    <p class="note">This is a shared sandbox. Reset the ERP scenarios to try them again. Live connectors are disabled.</p>
+    <div class="grid" id="scenarios"></div>
+    <div class="footer">
+      <p id="status" class="status" role="status">Connecting to Alan…</p>
+      <button type="button" id="retry" hidden>Reconnect</button>
+      <button type="button" id="reset" hidden>Reset ERP scenarios</button>
+    </div>
+  </main>
+  <script type="module">
+    const api = "https://alan-by-alchemist.onrender.com/demo-api/scenarios";
+    const grid = document.querySelector("#scenarios");
+    const status = document.querySelector("#status");
+    const retry = document.querySelector("#retry");
+    const reset = document.querySelector("#reset");
+    const cards = new Map();
+    let refreshTimer;
+
+    function element(tag, text, parent, className) {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (className) node.className = className;
+      parent.append(node);
+      return node;
+    }
+
+    async function request(url, options) {
+      const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(90000), ...options });
+      if (!response.ok) throw new Error("Alan is temporarily unavailable.");
+      return response.json();
+    }
+
+    function showResult(card, operation) {
+      const fingerprint = JSON.stringify(operation);
+      if (card.fingerprint === fingerprint) return;
+      card.fingerprint = fingerprint;
+      card.result.replaceChildren();
+      card.result.hidden = !operation;
+      card.button.disabled = !!operation;
+      card.button.textContent = operation?.status === "queued" ? "Waiting for Alan…" : operation ? "Change applied" : "Apply ERP change";
+      if (!operation) return;
+      const changes = element("details", "", card.result);
+      element("summary", `${operation.changes.length} ERP record changes`, changes);
+      const rows = element("ul", "", changes);
+      for (const change of operation.changes) {
+        element("li", `${change.entity} · ${change.entity_id} · cursor ${change.cursor}`, rows);
+      }
+      if (operation.status === "error") {
+        element("p", operation.message, card.result);
+      } else if (operation.status === "complete") {
+        element("h3", operation.signal.title, card.result);
+        element("p", operation.signal.summary, card.result);
+        element("p", `${operation.case.status} · ${operation.case.owner.replaceAll("_", " ")}`, card.result);
+        const evidence = element("details", "", card.result);
+        element("summary", "Evidence and case", evidence);
+        element("p", operation.signal.why, evidence);
+        element("p", operation.signal.evidence.join(" · "), evidence);
+        element("p", `Case ${operation.case.id}`, evidence);
+        const link = element("a", "See Alan’s Today brief ↗", card.result);
+        link.href = "https://alan-by-alchemist.onrender.com/#/today";
+        link.target = "_blank";
+        link.rel = "noopener";
+      } else {
+        element("p", "ERP change saved. Waiting for the worker to scan the change feed.", card.result);
+      }
+    }
+
+    async function submit(id, card) {
+      card.button.disabled = true;
+      status.textContent = "Applying change to the synthetic ERP…";
+      try {
+        const operation = await request(`${api}/${id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        });
+        showResult(card, operation);
+        await refresh();
+      } catch {
+        status.textContent = "Could not confirm the ERP change. Reconnect to check its state.";
+        retry.hidden = false;
+      }
+    }
+
+    async function refresh() {
+      clearTimeout(refreshTimer);
+      retry.hidden = true;
+      try {
+        const { scenarios } = await request(api);
+        for (const scenario of scenarios) {
+          let card = cards.get(scenario.id);
+          if (!card) {
+            const article = element("article", "", grid);
+            element("h2", scenario.title, article);
+            element("p", scenario.description, article);
+            const button = element("button", "Apply ERP change", article);
+            button.setAttribute("aria-label", `Apply ${scenario.title.toLowerCase()} change`);
+            const result = element("div", "", article, "result");
+            result.setAttribute("aria-live", "polite");
+            card = { button, result };
+            cards.set(scenario.id, card);
+            button.addEventListener("click", () => void submit(scenario.id, card));
+          }
+          showResult(card, scenario.operation);
+        }
+        const waiting = scenarios.some(item => item.operation?.status === "queued");
+        reset.hidden = !scenarios.some(item => item.operation);
+        reset.disabled = waiting;
+        status.textContent = waiting ? "Alan is checking the ERP change feed…" : "Connected to the synthetic ERP.";
+        if (waiting) refreshTimer = setTimeout(refresh, 950);
+      } catch {
+        status.textContent = "The Alan service could not be reached. It may be starting up.";
+        retry.hidden = false;
+      }
+    }
+
+    reset.addEventListener("click", async () => {
+      reset.disabled = true;
+      try {
+        await request(api.replace(/scenarios$/, "reset"), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+        });
+        await refresh();
+      } catch {
+        status.textContent = "Could not reset the scenarios. Reconnect and try again.";
+        retry.hidden = false;
+      }
+    });
+    retry.addEventListener("click", () => {
+      for (const card of cards.values()) card.fingerprint = undefined;
+      void refresh();
+    });
+    void refresh();
+  </script>
+</body>
+</html>

@@ -72,6 +72,7 @@ from alan_platform.roi import ROILedger
 from alan_platform.settings import FEATURE_FLAG_NAMES
 from alan_platform.tenancy import ActorContext, TenantViolation
 from alan_platform.tenant_controls import TenantControlService, TenantControlsError
+from app.proactive_runtime import workspace_dataset_for
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError
@@ -409,7 +410,7 @@ def build_enterprise_router(
         key = (actor.group_id, actor.school_id)
         if key in _org_seeded:
             return
-        dataset = getattr(request.app.state, "workspace_dataset", None)
+        dataset = workspace_dataset_for(request.app, actor)
         if dataset is None:
             return
         if getattr(dataset, "group_id", None) != actor.group_id:

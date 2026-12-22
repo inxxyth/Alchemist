@@ -10,6 +10,7 @@ from the connected catalog.  Ask mode never writes, sends or changes records.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -292,6 +293,39 @@ def _offline_grounded_answer(
         message=message,
         follow_ups=examples[:3],
         planner=meta,
+    )
+
+
+
+def ask_synthetic_erp(dataset: Any, actor: ActorContext, question: str, **kwargs: Any) -> AskAnswer:
+    """Answer supported sandbox questions with the existing ERP aggregate tools."""
+    attendance = re.fullmatch(
+        r"(?:what is (?:the )?)?attendance rate(?: for grade (\d{1,2}))?\??",
+        question.strip(),
+        re.IGNORECASE,
+    )
+    if attendance is None:
+        return ask_with_ai(dataset, actor, question, **kwargs)
+    grade = attendance.group(1)
+    result = query_school_records(dataset, actor, domain="attendance", grade=grade, now=kwargs["now"])
+    scope = f"Grade {grade}" if grade else "The school"
+    rate = result.get("facts", {}).get("attendance_rate")
+    events = result.get("facts", {}).get("events", 0)
+    examples = ("What is the attendance rate for grade 8?", "How many students are enrolled?")
+    if rate is None or not events:
+        refusal = refuse("NO_EVIDENCE", detail=f"{scope} has no marked attendance records available for this question.")
+        return AskAnswer(
+            status="refusal", question=question, message=refusal.message, refusal=refusal,
+            follow_ups=examples,
+        )
+    message = (
+        f"{scope} recorded {rate:.1%} attendance across {events} marked records. "
+        f"Source: synthetic ERP attendance register, snapshot {result['as_of'][:10]}. "
+        "Attendance here means marked present divided by all marked records."
+    )
+    return AskAnswer(
+        status="answer", question=question, answer=message, message=message, follow_ups=examples,
+        planner={"provider": "deterministic", "tool_names": ["query_school_records"], "evidence": result},
     )
 
 

@@ -94,6 +94,7 @@ if (!rootElement) {
   throw new Error("enterprise app root element is missing");
 }
 
+const demoPanel = import.meta.env.VITE_ALAN_TEST_PANEL as string | undefined;
 const api = new EnterpriseApi();
 const initialLocale =
   typeof document !== "undefined" ? document.documentElement.lang : "en";
@@ -125,6 +126,17 @@ function render(): void {
         state={state}
         path={currentPath}
         renderSurface={renderConnectedSurface}
+        demoNote={demoPanel && (
+          <aside className="alan-app-banner" role="note">
+            This shared demo uses synthetic school records. Gmail and Google Classroom are unavailable.
+            {" "}<a href={demoPanel} target="_blank" rel="noopener noreferrer">Open the ERP testing panel</a>
+            {" "}to trigger a sentinel and see the case Alan opens.
+            {currentPath === "/ask-work" && (
+              <p>Try “What is the attendance rate for grade 8?” or “How many students are enrolled?”
+                In Work, select the option to stage an internal task before sending.</p>
+            )}
+          </aside>
+        )}
         onNavigate={navigate}
         onToggleLocale={() => {
           store.setLocale(store.getState().locale === "ar" ? "en" : "ar");
@@ -176,6 +188,7 @@ void store.bootstrap();
 
 if (
   import.meta.env.PROD &&
+  !demoPanel &&
   typeof navigator !== "undefined" &&
   "serviceWorker" in navigator
 ) {

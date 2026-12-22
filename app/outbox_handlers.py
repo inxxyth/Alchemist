@@ -6,14 +6,19 @@ credentials/recipients/scopes fail closed; nothing is sent/previewed as sent.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
 import urllib.error
 import urllib.request
+from email.message import EmailMessage
 from typing import Any, Callable, Mapping, Optional
 
+import httpx
+
+from app.gmail_followup import GMAIL_THREAD_ID, MAIL_MESSAGE_ID
 from domain_engines.comms.channel_adapters import (
     ApprovedTemplateRegistry,
     ChannelSendError,
@@ -136,6 +141,87 @@ class WorkEmailHandler(GuardedHandler):
         }
 
 
+class GmailReplyDraftHandler(GuardedHandler):
+    """Save an approved reply as an unsent draft in its original Gmail thread."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        env: Optional[Mapping[str, str]] = None,
+        refresh_token: Optional[Callable[[], str]] = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.name = name
+        self._env = dict(env) if env is not None else dict(os.environ)
+        self._refresh_token = refresh_token
+        self._transport = transport
+
+    def _run(self, payload: Mapping[str, Any], *, dry_run: bool) -> Any:
+        if payload.get("channel") != "gmail":
+            raise ValueError("Gmail reply draft requires the Gmail channel")
+        thread_id = _require_text(payload, "thread_id")
+        original_id = _require_text(payload, "in_reply_to")
+        if not GMAIL_THREAD_ID.fullmatch(thread_id) or not MAIL_MESSAGE_ID.fullmatch(original_id):
+            raise ValueError("Gmail reply draft requires a valid source thread and message ID")
+        mailbox = _require_text(payload, "mailbox")
+        recipient = _require_text(payload, "reply_to")
+        subject = _require_text(payload, "subject")
+        body = _require_text(payload, "body")
+        if dry_run:
+            return {"would_create_draft": True, "channel": "gmail", "handler": self.name}
+
+        message = EmailMessage()
+        message["From"] = mailbox
+        message["To"] = recipient
+        message["Subject"] = subject
+        message["In-Reply-To"] = original_id
+        message["References"] = original_id
+        key = hashlib.sha256(json.dumps([mailbox, thread_id, original_id, recipient, subject, body]).encode()).hexdigest()
+        stable_id = f"alan-reply-{key}@alan.invalid"
+        message["Message-ID"] = f"<{stable_id}>"
+        message.set_content(body)
+
+        token = self._env.get(GMAIL_TOKEN_ENV, "").strip()
+        try:
+            if self._refresh_token is not None:
+                token = self._refresh_token() or token
+            if not token:
+                raise ChannelSendError("Reconnect the Gmail mailbox.", code="CHANNEL_AUTH_NOT_CONFIGURED")
+            with httpx.Client(
+                base_url="https://gmail.googleapis.com/gmail/v1/users/me/",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=15.0,
+                transport=self._transport,
+            ) as client:
+                profile = client.get("profile")
+                profile.raise_for_status()
+                if profile.json().get("emailAddress", "").casefold() != mailbox.casefold():
+                    raise ChannelSendError("The connected Gmail account changed.", code="CHANNEL_MISMATCH")
+                # Recover from a provider success followed by an interrupted local receipt.
+                existing = client.get("messages", params={"q": f"in:drafts rfc822msgid:{stable_id}"})
+                existing.raise_for_status()
+                for item in existing.json().get("messages") or []:
+                    if item.get("threadId") == thread_id:
+                        return {"draft_created": True, "provider_ref": item["id"]}
+                response = client.post("drafts", json={"message": {
+                    "raw": base64.urlsafe_b64encode(message.as_bytes()).decode("ascii"),
+                    "threadId": thread_id,
+                }})
+                response.raise_for_status()
+                return {"draft_created": True, "provider_ref": response.json()["id"]}
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in (401, 403):
+                raise ChannelSendError(
+                    "Gmail draft access is required. Reconnect Gmail with permission to create drafts.",
+                    code="GMAIL_COMPOSE_SCOPE_REQUIRED", status=status,
+                ) from exc
+            raise ChannelSendError("Gmail could not create the draft.", code="CHANNEL_PROVIDER_ERROR", status=status) from exc
+        except httpx.RequestError as exc:
+            raise ChannelSendError("Gmail could not be reached.", code="PROVIDER_TRANSPORT_ERROR") from exc
+
+
 class ClassroomWorkHandler(GuardedHandler):
     """Create an unpublished Google Classroom draft after Gate approval."""
 
@@ -145,10 +231,12 @@ class ClassroomWorkHandler(GuardedHandler):
         name: str,
         env: Optional[Mapping[str, str]] = None,
         http_request: Optional[Callable[..., tuple[int, Mapping[str, str], bytes]]] = None,
+        refresh_token: Optional[Callable[[], str]] = None,
     ) -> None:
         self.name = name
         self._env = dict(env) if env is not None else dict(os.environ)
         self._http_request = http_request
+        self._refresh_token = refresh_token
 
     def _run(self, payload: Mapping[str, Any], *, dry_run: bool) -> Any:
         if str(payload.get("channel") or "").lower() != "google_classroom":
@@ -184,6 +272,11 @@ class ClassroomWorkHandler(GuardedHandler):
                 "classroom_kind": kind,
                 "handler": self.name,
             }
+        if self._refresh_token is not None:
+            try:
+                token = self._refresh_token() or token
+            except (OSError, ValueError):
+                pass
         base = str(
             self._env.get("MSOE_CONNECTOR_GOOGLE_BASE_URL", "https://classroom.googleapis.com")
         ).rstrip("/")

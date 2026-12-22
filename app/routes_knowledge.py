@@ -42,6 +42,7 @@ from app.durable_memory import PgMemoryGraphStore
 from app.errors import ApiError, refusal_payload
 from app.repositories import RepositoryError
 from app.proactive_runtime import (
+    workspace_dataset_for,
     ProactiveRuntime,
     dataset_supports_actor,
     get_runtime_for_app,
@@ -411,7 +412,7 @@ def build_knowledge_router(
             if callable(injected) and not isinstance(injected, ProactivePipeline):
                 return injected(actor)
             return injected
-        dataset = getattr(request.app.state, "workspace_dataset", None)
+        dataset = workspace_dataset_for(request.app, actor)
         runtime = getattr(request.app.state, "proactive_runtime", None)
         if dataset_supports_actor(dataset, actor):
             if not isinstance(runtime, ProactiveRuntime):
@@ -1163,7 +1164,7 @@ def build_knowledge_router(
         ts = _now()
         key = (actor.group_id, actor.school_id)
         run = last_runs.get(key)
-        dataset = getattr(request.app.state, "workspace_dataset", None)
+        dataset = workspace_dataset_for(request.app, actor)
         runtime = getattr(request.app.state, "proactive_runtime", None)
         if dataset_supports_actor(dataset, actor) and isinstance(runtime, ProactiveRuntime):
             try:
@@ -1232,7 +1233,7 @@ def build_knowledge_router(
         key = (actor.group_id, actor.school_id)
         if run.signals or run.cases or key not in last_runs:
             last_runs[key] = run
-        dataset = getattr(request.app.state, "workspace_dataset", None)
+        dataset = workspace_dataset_for(request.app, actor)
         runtime = getattr(request.app.state, "proactive_runtime", None)
         if (
             dataset_supports_actor(dataset, actor)
@@ -1492,7 +1493,7 @@ def build_knowledge_router(
                 "That case cannot move to that step yet. Check the current state and required owner or approval details.",
                 status_code=409,
             ) from exc
-        dataset = getattr(request.app.state, "workspace_dataset", None)
+        dataset = workspace_dataset_for(request.app, actor)
         runtime = getattr(request.app.state, "proactive_runtime", None)
         if isinstance(runtime, ProactiveRuntime) and dataset_supports_actor(dataset, actor):
             try:

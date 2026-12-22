@@ -102,6 +102,7 @@ interface Copy {
   eventCount: string;
   recentEvents: string;
   breakGlass: string;
+  technicalDetails: string;
   outboxTitle: string;
   outboxEmpty: string;
   usageTitle: string;
@@ -162,11 +163,11 @@ interface Copy {
 const COPY: Record<"en" | "ar", Copy> = {
   en: {
     eyebrow: "Connect & admin",
-    title: "School controls and group console",
+    title: "School settings",
     tabs: {
       access: "Access & rules",
-      audit: "Audit & outbox",
-      usage: "Usage, flags & retention",
+      audit: "Activity & deliveries",
+      usage: "Usage & settings",
       group: "Group console",
       compliance: "Compliance",
       connectors: "Connectors",
@@ -174,23 +175,24 @@ const COPY: Record<"en" | "ar", Copy> = {
     loading: "Loading admin view…",
     refresh: "Refresh",
     working: "Working…",
-    accessTitle: "Access matrix and standing rules",
+    accessTitle: "Who can access what",
     accessIntro:
-      "Access is derived from your signed-in role and school. Obligations, field masks and data classes stay visible.",
+      "Review what each school role can see and do.",
     roles: "Roles",
-    domains: "Domains and data classes",
-    evaluated: "Evaluated for you",
+    domains: "Types of school information",
+    evaluated: "Your access",
     allowed: "Allowed",
     denied: "Not allowed",
     standingRules: "Standing rules",
     nobody: "Nothing to show for your role yet.",
-    auditTitle: "Audit, break-glass and outbox",
+    auditTitle: "Activity, emergency access and deliveries",
     chainVerified: "Audit chain verified",
     eventCount: "Recorded events",
     recentEvents: "Recent events",
-    breakGlass: "Break-glass log",
-    outboxTitle: "Outbox deliveries",
-    outboxEmpty: "No outbound deliveries have been staged yet.",
+    breakGlass: "Emergency access log",
+    technicalDetails: "Technical details",
+    outboxTitle: "Delivery history",
+    outboxEmpty: "No deliveries to show yet.",
     usageTitle: "Usage, feature flags and kill switch",
     billing: "Billing and budget",
     limits: "Tenant limits",
@@ -235,7 +237,7 @@ const COPY: Record<"en" | "ar", Copy> = {
     connectorsLiveNote:
       "Connector status comes from this deployment's configuration and the background event worker. No credentials or secret values are ever shown.",
     connectorsOutbox: "Outbox delivery health",
-    connectorsHandlers: "Registered outbox handlers",
+    connectorsHandlers: "Supported delivery actions",
     connectorsWorker: "Background event worker",
     connectorsWorkerRunning: "Running",
     connectorsWorkerStopped: "Not running",
@@ -277,7 +279,8 @@ const COPY: Record<"en" | "ar", Copy> = {
     eventCount: "الأحداث المسجلة",
     recentEvents: "الأحداث الأخيرة",
     breakGlass: "سجل الطوارئ",
-    outboxTitle: "تسليمات الصادر",
+    technicalDetails: "التفاصيل التقنية",
+    outboxTitle: "سجل التسليم",
     outboxEmpty: "لم تُحفظ أي إرسالات خارجية بعد.",
     usageTitle: "الاستخدام وأعلام الميزات ومفتاح الإيقاف",
     billing: "الفوترة والميزانية",
@@ -497,8 +500,13 @@ function ScalarList({ items }: { items: unknown[] }): ReactElement {
   );
 }
 
-function JsonBlock({ value }: { value: unknown }): ReactElement {
-  return <pre className="alan-admin-pre">{JSON.stringify(value, null, 2)}</pre>;
+function JsonBlock({ value, label }: { value: unknown; label: string }): ReactElement {
+  return (
+    <details className="alan-admin-technical">
+      <summary>{label}</summary>
+      <pre className="alan-admin-pre">{JSON.stringify(value, null, 2)}</pre>
+    </details>
+  );
 }
 
 function ValueSummary({ value }: { value: ReactNode }): ReactElement {
@@ -579,7 +587,7 @@ export function AccessPanel({
       </div>
       <section className="alan-admin-card">
         <h3>{c.standingRules}</h3>
-        {ruleList.length === 0 ? <JsonBlock value={rules} /> : <JsonBlock value={ruleList} />}
+        {ruleList.length === 0 ? <JsonBlock label={c.technicalDetails} value={rules} /> : <JsonBlock label={c.technicalDetails} value={ruleList} />}
       </section>
     </div>
   );
@@ -615,16 +623,16 @@ export function AuditPanel({
         </section>
         <section className="alan-admin-card">
           <h3>{c.breakGlass}</h3>
-          {breakGlass.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock value={breakGlass} />}
+          {breakGlass.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock label={c.technicalDetails} value={breakGlass} />}
         </section>
       </div>
       <section className="alan-admin-card">
         <h3>{c.recentEvents}</h3>
-        {recent.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock value={recent.slice(0, 10)} />}
+        {recent.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock label={c.technicalDetails} value={recent.slice(0, 10)} />}
       </section>
       <section className="alan-admin-card">
         <h3>{c.outboxTitle}</h3>
-        {outbox.length === 0 ? <p className="alan-admin-empty">{c.outboxEmpty}</p> : <JsonBlock value={outbox} />}
+        {outbox.length === 0 ? <p className="alan-admin-empty">{c.outboxEmpty}</p> : <JsonBlock label={c.technicalDetails} value={outbox} />}
       </section>
     </div>
   );
@@ -664,19 +672,19 @@ export function UsagePanel({
       <div className="alan-admin-grid">
         <section className="alan-admin-card">
           <h3>{c.billing}</h3>
-          <JsonBlock value={billing} />
+          <JsonBlock label={c.technicalDetails} value={billing} />
         </section>
         <section className="alan-admin-card">
           <h3>{c.limits}</h3>
-          <JsonBlock value={limits} />
+          <JsonBlock label={c.technicalDetails} value={limits} />
         </section>
         <section className="alan-admin-card">
           <h3>{c.flags}</h3>
-          {Object.keys(flags).length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock value={flags} />}
+          {Object.keys(flags).length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock label={c.technicalDetails} value={flags} />}
         </section>
         <section className="alan-admin-card">
           <h3>{c.killSwitch}</h3>
-          <JsonBlock value={killSwitch} />
+          <JsonBlock label={c.technicalDetails} value={killSwitch} />
         </section>
       </div>
       {state.staged ? stagedSummary(state.staged, locale) : null}
@@ -756,7 +764,7 @@ export function UsagePanel({
       </div>
       <section className="alan-admin-card">
         <h3>{c.retentionTitle}</h3>
-        {retention.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock value={retention} />}
+        {retention.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock label={c.technicalDetails} value={retention} />}
       </section>
     </div>
   );
@@ -853,16 +861,16 @@ export function CompliancePanel({
       </section>
       <section className="alan-admin-card">
         <h3>{c.securityFindings}</h3>
-        <JsonBlock value={compliance.security_findings ?? compliance.findings ?? {}} />
+        <JsonBlock label={c.technicalDetails} value={compliance.security_findings ?? compliance.findings ?? {}} />
       </section>
       <section className="alan-admin-card">
         <h3>{c.drillsTitle}</h3>
         <p className="alan-admin-note">{c.drillsNote}</p>
-        {drills.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock value={drills} />}
+        {drills.length === 0 ? <p className="alan-admin-empty">{c.nobody}</p> : <JsonBlock label={c.technicalDetails} value={drills} />}
       </section>
       <section className="alan-admin-card">
         <h3>Pack</h3>
-        <JsonBlock value={{ ...compliance, security_findings: undefined, drills: undefined }} />
+        <JsonBlock label={c.technicalDetails} value={{ ...compliance, security_findings: undefined, drills: undefined }} />
       </section>
     </div>
   );
@@ -957,7 +965,7 @@ export function ConnectorsPanel({
       <p className="alan-admin-note">{c.secretNote}</p>
       <section className="alan-admin-card">
         <h3>{c.connectorsOutbox}</h3>
-        {outbox.length === 0 ? <p className="alan-admin-empty">{c.outboxEmpty}</p> : <JsonBlock value={outbox} />}
+        {outbox.length === 0 ? <p className="alan-admin-empty">{c.outboxEmpty}</p> : <JsonBlock label={c.technicalDetails} value={outbox} />}
       </section>
     </div>
   );

@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 from alan_platform.tenancy import ActorContext
+from gate.action_classifier import CLASSROOM_REVISION_WORKSHEET, CONNECTOR_REPLIES, GMAIL_REPLY_DRAFT, OUTLOOK_REPLY, TEAMS_REPLY, WHATSAPP_REPLY
 from gate.approvals import Approval, ApprovalService, ApprovalStatus, GateError
 
 ACTION_TYPE_LABELS: dict[str, str] = {
@@ -25,6 +26,11 @@ ACTION_TYPE_LABELS: dict[str, str] = {
     "fee_reminder": "Fee reminder",
     "staff_email": "Staff email",
     "classroom_post": "Google Classroom post",
+    GMAIL_REPLY_DRAFT: "Gmail reply draft",
+    WHATSAPP_REPLY: "WhatsApp reply",
+    OUTLOOK_REPLY: "Outlook reply",
+    TEAMS_REPLY: "Microsoft Teams reply",
+    CLASSROOM_REVISION_WORKSHEET: "Google Classroom revision worksheet",
     "teams_message": "Microsoft Teams message",
     "internal_task": "Internal follow-up task",
 }
@@ -75,6 +81,10 @@ DESTINATION_LABELS: dict[str, str] = {
     "internal://approvals": "Approval queue",
     "internal://sis-write-proposal": "School records change request",
     "gmail:school-verified": "Gmail",
+    "gmail:drafts": "Gmail drafts",
+    "outlook:reply": "Outlook conversation",
+    "teams:reply": "Microsoft Teams thread",
+    "whatsapp_business:reply": "WhatsApp conversation",
     "outlook:school-verified": "Outlook",
     "teams:school-channel": "Microsoft Teams",
     "google_classroom:class": "Google Classroom",
@@ -209,7 +219,10 @@ class ApprovalInboxService:
             "audience": str(payload.get("audience") or ""),
             "subject": str(payload.get("subject") or ""),
             "body": str(payload.get("body") or ""),
-            "prepared_by": _actor_label(approval.proposer_actor_id),
+            "prepared_by": (
+                "Alan" if approval.action_type in CONNECTOR_REPLIES | {CLASSROOM_REVISION_WORKSHEET, GMAIL_REPLY_DRAFT}
+                else _actor_label(approval.proposer_actor_id)
+            ),
             "required_approver_roles": required_roles,
             "created_at": approval.created_at.isoformat() if approval.created_at else "",
             "expires_at": approval.expires_at.isoformat() if approval.expires_at else "",

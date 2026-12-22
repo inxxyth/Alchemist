@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from threading import RLock
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 import psycopg
@@ -173,10 +174,12 @@ class PgApprovalService(ApprovalService):
         if not isinstance(dsn, str) or not dsn.strip():
             raise GateError("a PostgreSQL DSN is required for durable approvals", code="CONFIG_ERROR")
         self._dsn = dsn
+        self._lock = RLock()
 
     @contextmanager
     def _repo(self, group_id: str, school_id: str) -> Iterator[EnterpriseRepositories]:
-        with psycopg.connect(self._dsn, connect_timeout=5) as conn:
+        # The base Gate hydrates into shared maps during each repository operation.
+        with self._lock, psycopg.connect(self._dsn, connect_timeout=5) as conn:
             yield EnterpriseRepositories(
                 conn, group_id=group_id, school_id=school_id
             )
@@ -310,6 +313,10 @@ class PgApprovalService(ApprovalService):
                 raise
             self._save_if_changed(repos, approval_id, previous)
             return result
+
+    def has_staged(self, actor: ActorContext, idempotency_key: str) -> bool:
+        with self._repo(actor.group_id, actor.school_id) as repos:
+            return repos.approvals.get_by_idempotency_key(idempotency_key) is not None
 
     def _list(self, actor: ActorContext, *, pending_only: bool) -> tuple[Approval, ...]:
         with self._repo(actor.group_id, actor.school_id) as repos:

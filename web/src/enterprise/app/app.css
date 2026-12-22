@@ -540,7 +540,6 @@ body:has(.alan-app-shell) {
 
   .alan-app-nav-item {
     flex: 0 0 auto;
-    inline-size: min(15rem, 72vw);
     scroll-snap-align: start;
   }
 
@@ -566,10 +565,6 @@ body:has(.alan-app-shell) {
 
   .alan-app-header-actions {
     justify-content: flex-start;
-  }
-
-  .alan-app-session-buttons {
-    inline-size: 100%;
   }
 
   .alan-app-panel,
@@ -814,6 +809,7 @@ body:has(.alan-app-shell) {
 
 .alan-app-nav-link {
   gap: 0.2rem;
+  min-block-size: 44px;
   padding-block: 0.62rem;
   padding-inline: 0.75rem;
   border: 1px solid transparent;

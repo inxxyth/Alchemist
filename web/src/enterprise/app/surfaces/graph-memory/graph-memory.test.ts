@@ -96,7 +96,7 @@ describe("GraphMemorySurface", () => {
     expect(html).toContain("2027-06-30");
     expect(html).toContain("IMPLEMENTS");
     expect(html).toContain("Source links");
-    expect(visible(html)).toContain("hidden by role, tenant or date filters");
+    expect(visible(html)).toContain("outside your access or date filters");
   });
 
   it("renders honest empty graph state and message", () => {

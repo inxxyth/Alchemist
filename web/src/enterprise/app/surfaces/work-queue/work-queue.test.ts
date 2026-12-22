@@ -472,7 +472,7 @@ describe("work queue model helpers", () => {
     const closed = evaluateCompletionProof(task({ status: "DONE", requires_gate: true, approval_id: "apr_0001" }), [approval({ status: "APPROVED" })], [outbox()]);
     expect(closed.canComplete).toBe(false);
     expect(closed.code).toBe("CLOSED");
-    expect(completionProofMessage(ready, "en")).toMatch(/verified/i);
+    expect(completionProofMessage(ready, "en")).toMatch(/approved and completed/i);
     expect(completionProofMessage(ready, "ar")).not.toBe(completionProofMessage(ready, "en"));
   });
 
@@ -732,7 +732,8 @@ describe("work queue rendered markup", () => {
       outboxRecords: [],
       onApprove: noop,
     });
-    expect(text(missingPolicy)).toContain("No policy checks were included with this action.");
+    expect(text(missingPolicy)).toContain("Record references");
+    expect(missingPolicy).not.toContain("data-check-status");
   });
 
   it("shows execute only for approved actions and retry only for failed outbox rows", () => {
@@ -756,7 +757,7 @@ describe("work queue rendered markup", () => {
     expect(failed).toContain('data-outbox-status="FAILED"');
     expect(failed).toContain('data-action="retry"');
     expect(failed).not.toContain('data-action="execute"');
-    expect(text(failed)).toContain("attempts: 2/3");
+    expect(text(failed)).toContain("The action did not finish. You can retry it.");
 
     const dead = render(ApprovalCard, {
       approval: approval({ status: "APPROVED" }),
@@ -787,7 +788,7 @@ describe("work queue rendered markup", () => {
     expect(fresh).toContain('data-dual-required="true"');
     expect(fresh).toContain('data-dual-status="NEEDS_TWO"');
     expect(fresh).toContain('data-dual-approved="0"');
-    expect(text(fresh)).toMatch(/two different named approvers/i);
+    expect(text(fresh)).toMatch(/two different people must approve/i);
     expect(fresh).toContain('data-action="approve"');
 
     const oneRecorded = render(ApprovalCard, {
@@ -910,7 +911,7 @@ describe("work queue rendered markup", () => {
     expect(taskForm).toContain('for="alan-queue-task-title"');
     expect(taskForm).toContain('id="alan-queue-task-title"');
     expect(taskForm).toContain('id="alan-queue-task-source"');
-    expect(taskForm).toContain("Only real details you enter are recorded");
+    expect(taskForm).toContain("Create task");
     expect(taskForm).not.toContain("Follow up on staged attendance notice");
 
     const handoffForm = render(CreateHandoffForm, { tasks: [], locale: "en", onCreate: noop });

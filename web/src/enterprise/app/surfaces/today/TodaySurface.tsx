@@ -58,8 +58,8 @@ const TEXT: Record<string, LocalizedText> = {
   eyebrow: { en: "Live today", ar: "اليوم المباشر" },
   title: { en: "Today", ar: "اليوم" },
   subtitle: {
-    en: "What needs your attention today, scoped to your role.",
-    ar: "ما يحتاج إلى انتباهك اليوم، ضمن نطاق دورك.",
+    en: "What needs your attention today.",
+    ar: "ما يحتاج إلى انتباهك اليوم.",
   },
   loadingTitle: {
     en: "Loading today's work…",
@@ -79,14 +79,13 @@ const TEXT: Record<string, LocalizedText> = {
     ar: "لا يوجد ما يحتاج إلى انتباهك الآن",
   },
   emptyBody: {
-    en: "There are no items waiting for your role today. New signals will appear here when they need review.",
-    ar: "لا توجد عناصر تنتظر دورك اليوم. ستظهر الإشارات الجديدة هنا عند الحاجة إلى مراجعتها.",
+    en: "New items will appear here when they need your review.",
+    ar: "ستظهر العناصر الجديدة هنا عندما تحتاج إلى مراجعتك.",
   },
-  lowSignalTag: { en: "Low signal", ar: "إشارة منخفضة" },
-  lowSignalTitle: { en: "Low-signal day", ar: "يوم منخفض الإشارات" },
+  lowSignalTitle: { en: "Nothing urgent today", ar: "لا شيء عاجل اليوم" },
   lowSignalBody: {
-    en: "Nothing urgent came in for your role. You can check again later or review the counts below.",
-    ar: "لم يصل شيء عاجل لدورك. يمكنك التحقق لاحقاً أو مراجعة الأعداد أدناه.",
+    en: "You can still review the items below.",
+    ar: "لا يزال بإمكانك مراجعة العناصر أدناه.",
   },
   bucketCountsLabel: {
     en: "Counts by priority bucket",
@@ -124,10 +123,6 @@ const TEXT: Record<string, LocalizedText> = {
   feedbackUnavailable: {
     en: "Feedback isn't available for this item.",
     ar: "التقييم غير متاح لهذا العنصر.",
-  },
-  feedbackNote: {
-    en: "Feedback only records your preference; nothing is sent or changed directly.",
-    ar: "تسجل التقييمات تفضيلك فقط؛ لا يُرسل أو يُغيَّر شيء مباشرة.",
   },
   feedbackBusy: { en: "Saving feedback…", ar: "جارٍ حفظ التقييم…" },
   feedbackSuccess: { en: "Feedback recorded.", ar: "تم تسجيل التقييم." },
@@ -936,7 +931,6 @@ function CardFeedbackControls({
   state: FeedbackViewState;
   onFeedback?: (card: TodayCardModel, action: FeedbackAction) => void;
 }): ReactElement {
-  const hasSignal = Boolean(card.signalId);
   const pending = state.status === "pending";
   return (
     <div
@@ -944,7 +938,6 @@ function CardFeedbackControls({
       role="group"
       aria-label={`${tx("feedbackLabel", locale)}: ${card.title}`}
       data-signal-id={card.signalId ?? undefined}
-      data-feedback-available={hasSignal ? "true" : "false"}
     >
       <div className="alan-today-feedback-actions">
         {FEEDBACK_ACTIONS.map((action) => (
@@ -953,26 +946,14 @@ function CardFeedbackControls({
             type="button"
             className="alan-today-action"
             data-today-action={action}
-            disabled={!hasSignal || pending}
-            onClick={() => {
-              if (hasSignal) onFeedback?.(card, action);
-            }}
+            disabled={pending}
+            onClick={() => onFeedback?.(card, action)}
             aria-label={`${feedbackActionLabel(action, locale)} — ${card.title}`}
           >
             {feedbackActionLabel(action, locale)}
           </button>
         ))}
       </div>
-      {!hasSignal ? (
-        <p
-          className="alan-today-feedback-unavailable"
-          data-feedback-unavailable="true"
-        >
-          {tx("feedbackUnavailable", locale)}
-        </p>
-      ) : (
-        <p className="alan-today-feedback-note">{tx("feedbackNote", locale)}</p>
-      )}
       {state.status === "pending" ? (
         <p
           className="alan-today-feedback-status"
@@ -1017,6 +998,14 @@ function CardItem({
   feedback: FeedbackViewState;
   onFeedback?: (card: TodayCardModel, action: FeedbackAction) => void;
 }): ReactElement {
+  const approval = card.sourceType === "approval";
+  const legacyTitle = approval ? /^Approval waiting:\s*([a-z_]+)$/.exec(card.title) : null;
+  const title = legacyTitle
+    ? legacyTitle[1].replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())
+    : card.title;
+  const why = approval && /^Staged for .+ with status PENDING_HUMAN_APPROVAL/.test(card.whySeeingThis)
+    ? (locale === "ar" ? "ينتظر هذا الإجراء مراجعة موظف مفوّض." : "This action is waiting for an authorized staff member to review it.")
+    : card.whySeeingThis;
   return (
     <li
       className="alan-today-card"
@@ -1030,23 +1019,22 @@ function CardItem({
       data-approval-id={card.approvalId ?? undefined}
     >
       <div className="alan-today-card-top">
-        <span className="alan-today-pill" data-bucket-pill={card.bucket}>
-          {bucketLabel(card.bucket, locale)}
-        </span>
-        <span className="alan-today-priority" data-priority-label>
-          {priorityLabel(card.priority, locale)}
-        </span>
+        <h3 className="alan-today-card-title">{title}</h3>
+        {card.dueDate ? (
+          <span className="alan-today-due" data-due-date={card.dueDate}>
+            {tx("due", locale)} {formatDate(card.dueDate)}
+          </span>
+        ) : null}
       </div>
-      <h3 className="alan-today-card-title">{card.title}</h3>
       {card.summary ? (
         <p className="alan-today-card-summary">{card.summary}</p>
       ) : null}
-      <p className="alan-today-why">
-        <strong className="alan-today-why-label">
-          {tx("whySeeing", locale)}
-        </strong>{" "}
-        <span>{card.whySeeingThis}</span>
-      </p>
+      {why ? (
+        <details className="alan-today-why">
+          <summary>{tx("whySeeing", locale)}</summary>
+          <p>{why}</p>
+        </details>
+      ) : null}
       <div className="alan-today-card-foot">
         <a
           className="alan-today-source"
@@ -1055,28 +1043,22 @@ function CardItem({
           data-source-type={card.sourceType}
           data-source-id={card.sourceId}
           data-approval-id={card.approvalId ?? undefined}
-          aria-label={`${tx("sourceLinkAria", locale)}: ${card.title}`}
+          aria-label={`${sourceLinkLabel(card, locale)}: ${title}`}
         >
           {sourceLinkLabel(card, locale)}
         </a>
-        <span
-          className="alan-today-evidence"
-          data-evidence-count={card.evidenceCount}
-        >
-          {evidenceLabel(card.evidenceCount, locale)}
-        </span>
-        {card.dueDate ? (
-          <span className="alan-today-due" data-due-date={card.dueDate}>
-            {tx("due", locale)} {formatDate(card.dueDate)}
+        {card.evidenceCount > 0 ? (
+          <span className="alan-today-evidence">
+            {evidenceLabel(card.evidenceCount, locale)}
           </span>
         ) : null}
       </div>
-      <CardFeedbackControls
+      {card.signalId ? <CardFeedbackControls
         card={card}
         locale={locale}
         state={feedback}
         onFeedback={onFeedback}
-      />
+      /> : null}
     </li>
   );
 }
@@ -1231,17 +1213,6 @@ export function TodaySurfaceView({
       </span>,
     );
   }
-  if (data.localDate) {
-    metaChips.push(
-      <span
-        key="local-date"
-        className="alan-today-chip"
-        data-local-date={data.localDate}
-      >
-        {data.localDate}
-      </span>,
-    );
-  }
   if (data.pushBudget) {
     metaChips.push(
       <span
@@ -1292,7 +1263,6 @@ export function TodaySurfaceView({
           aria-live="polite"
           data-low-signal="true"
         >
-          <span className="alan-today-tag">{tx("lowSignalTag", loc)}</span>
           <h2 className="alan-today-low-signal-title">
             {tx("lowSignalTitle", loc)}
           </h2>

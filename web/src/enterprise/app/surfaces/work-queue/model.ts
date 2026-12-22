@@ -350,13 +350,13 @@ export function completionProofMessage(proof: CompletionProof, locale?: string |
     case "READY":
       return say(
         locale,
-        "Approval approved and outbox execution succeeded. Completion is verified.",
-        "تمت الموافقة ونجح التنفيذ عبر صندوق الإرسال. الإكمال موثّق.",
+        "The action was approved and completed.",
+        "تمت الموافقة ونجح التنفيذ عبر التنفيذ. الإكمال موثّق.",
       );
     case "APPROVAL_MISSING":
       return say(
         locale,
-        "Completion needs a linked Gate approval before this task can be closed.",
+        "Link an approval before closing this task.",
         "يحتاج الإكمال إلى موافقة بوابة مرتبطة قبل إغلاق هذه المهمة.",
       );
     case "WAITING_APPROVAL":
@@ -374,26 +374,26 @@ export function completionProofMessage(proof: CompletionProof, locale?: string |
     case "OUTBOX_PENDING":
       return say(
         locale,
-        "The action is approved but has not run through the outbox yet.",
-        "تمت الموافقة على الإجراء لكنه لم يُنفّذ عبر صندوق الإرسال بعد.",
+        "Approved and waiting to run.",
+        "تمت الموافقة على الإجراء لكنه لم يُنفّذ عبر التنفيذ بعد.",
       );
     case "OUTBOX_RUNNING":
       return say(
         locale,
         "The approved action is running through the outbox. Wait for the result.",
-        "الإجراء المعتمد قيد التنفيذ عبر صندوق الإرسال. انتظر النتيجة.",
+        "الإجراء المعتمد قيد التنفيذ عبر التنفيذ. انتظر النتيجة.",
       );
     case "OUTBOX_FAILED":
       return say(
         locale,
         "The outbox execution failed. Retry the approved action before completing this task.",
-        "فشل التنفيذ عبر صندوق الإرسال. أعد محاولة الإجراء المعتمد قبل إكمال هذه المهمة.",
+        "فشل التنفيذ عبر التنفيذ. أعد محاولة الإجراء المعتمد قبل إكمال هذه المهمة.",
       );
     case "OUTBOX_DEAD_LETTER":
       return say(
         locale,
         "The outbox action needs manual review and cannot be retried automatically.",
-        "إجراء صندوق الإرسال يحتاج إلى مراجعة يدوية ولا يمكن إعادة محاولته تلقائياً.",
+        "إجراء التنفيذ يحتاج إلى مراجعة يدوية ولا يمكن إعادة محاولته تلقائياً.",
       );
   }
 }
@@ -506,7 +506,7 @@ export function dualControlMessage(state: DualControlState, locale?: string | nu
   if (state.status === "COMPLETE") {
     return say(
       locale,
-      "Two different named approvers have approved this L5 action.",
+      "Two different people approved this action.",
       "وافق مفوّضان مختلفان محددان بالاسم على هذا الإجراء من المستوى الخامس.",
     );
   }
@@ -519,7 +519,7 @@ export function dualControlMessage(state: DualControlState, locale?: string | nu
   }
   return say(
     locale,
-    "L5 dual control: two different named approvers must approve before anything can run.",
+    "Two different people must approve before this can run.",
     "الرقابة المزدوجة للمستوى الخامس: يجب أن يوافق مفوّضان مختلفان محددان بالاسم قبل تنفيذ أي شيء.",
   );
 }
@@ -528,13 +528,13 @@ export function outboxStatusLabel(status: string | null | undefined, locale?: st
   const normalized = String(status ?? "").toUpperCase();
   const labels: Record<string, [string, string]> = {
     RUNNING: ["Running", "قيد التنفيذ"],
-    SUCCEEDED: ["Completed through the outbox", "اكتمل عبر صندوق الإرسال"],
+    SUCCEEDED: ["Action completed", "اكتمل عبر التنفيذ"],
     FAILED: ["Failed — retry available", "فشل — إعادة المحاولة متاحة"],
-    DEAD_LETTER: ["Dead-letter — needs manual review", "رسالة ميتة — تحتاج مراجعة يدوية"],
+    DEAD_LETTER: ["Could not complete. Staff review needed.", "تعذّر الإكمال. يلزم مراجعة الموظفين."],
   };
   const pair = labels[normalized];
   if (pair) return say(locale, pair[0], pair[1]);
-  return say(locale, "No outbox record yet", "لا يوجد سجل في صندوق الإرسال بعد");
+  return say(locale, "Waiting to run", "لا يوجد سجل في التنفيذ بعد");
 }
 
 export function outboxRetryable(status: string | null | undefined): boolean {

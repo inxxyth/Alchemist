@@ -89,8 +89,8 @@ const MESSAGES: Record<string, LocalizedText> = {
     ar: "المحاولة مرة أخرى",
   },
   verifySession: {
-    en: "Verify session",
-    ar: "التحقق من الجلسة",
+    en: "Check sign-in",
+    ar: "التحقق من تسجيل الدخول",
   },
   signOut: {
     en: "Sign out",

@@ -216,7 +216,7 @@ export function TaskCard({
         ) : null}
         {resolvedProof.outboxId ? (
           <p className="alan-queue-proof-line" data-outbox-id={resolvedProof.outboxId}>
-            {say(locale, "Outbox", "صندوق الإرسال")}: {resolvedProof.outboxId} ·{" "}
+            {say(locale, "Outbox", "التنفيذ")}: {resolvedProof.outboxId} ·{" "}
             {outboxStatusLabel(resolvedProof.outboxStatus, locale)}
           </p>
         ) : null}
@@ -292,8 +292,8 @@ export function TasksSection({
           <p className="alan-queue-section-sub">
             {say(
               locale,
-              "Tasks between staff and Alan. Completion needs approved Gate and outbox proof when an action is linked.",
-              "مهام بين الموظفين وآلان. يتطلب الإكمال إثبات موافقة البوابة وتنفيذ صندوق الإرسال عند ربط إجراء.",
+              "See who owns each task and what it is waiting for.",
+              "اعرف المسؤول عن كل مهمة وما تنتظره.",
             )}
           </p>
         </div>
@@ -450,7 +450,7 @@ export function DecisionLogSection({
               {entry.approval_id || entry.outbox_id || entry.outcome_ref ? (
                 <p className="alan-queue-proof-line">
                   {entry.approval_id ? `${say(locale, "Approval", "الموافقة")}: ${entry.approval_id}` : null}
-                  {entry.outbox_id ? ` · ${say(locale, "Outbox", "صندوق الإرسال")}: ${entry.outbox_id}` : null}
+                  {entry.outbox_id ? ` · ${say(locale, "Outbox", "التنفيذ")}: ${entry.outbox_id}` : null}
                   {entry.outcome_ref ? ` · ${say(locale, "Outcome", "النتيجة")}: ${entry.outcome_ref}` : null}
                 </p>
               ) : null}
@@ -511,6 +511,15 @@ export function ApprovalCard({
     approval.destination ||
     "";
   const policyChecks = approval.policy_checks ?? [];
+  const classroomThread = approval.origin === "classroom_event" &&
+    approval.linked_investigations.find((link) =>
+      /^https:\/\/classroom\.google\.com\/c\/[\w-]+\/p\/[\w-]+$/.test(link)
+    );
+  const gmailThread = approval.origin === "gmail_event" &&
+    approval.linked_investigations.find((link) =>
+      /^https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[\w-]+$/.test(link)
+    );
+  const conversation = classroomThread || gmailThread;
 
   return (
     <article
@@ -533,29 +542,27 @@ export function ApprovalCard({
           <p className="alan-queue-card-sub">
             <span className="alan-queue-chip">{approvalStatusLabel(approval.status, locale)}</span>
             <span className="alan-queue-chip">{approval.action_type_label ?? approval.action_type}</span>
-            <span className="alan-queue-chip">{approval.autonomy_level}</span>
             {dualRequired ? (
               <span className="alan-queue-chip alan-queue-chip-warn">
-                {say(locale, "L5 dual control", "رقابة مزدوجة L5")}
+                {say(locale, "Two approvals required", "يتطلب موافقتين")}
               </span>
             ) : null}
           </p>
         </div>
-        <p className="alan-queue-id">{approval.approval_id}</p>
       </header>
 
       <p className="alan-queue-note">{approval.rationale}</p>
 
       <section className="alan-queue-subblock" aria-label={say(locale, "Recipients and content", "المستلمون والمحتوى")}>
         <h4 className="alan-queue-subtitle">{say(locale, "Recipients and content", "المستلمون والمحتوى")}</h4>
-        <p>
+        {recipientsText ? <p>
           <strong>{say(locale, "Recipients", "المستلمون")}:</strong>{" "}
-          {recipientsText || say(locale, "Recipients are not listed in this approval record.", "المستلمون غير مذكورين في سجل الموافقة هذا.")}
-        </p>
-        <p>
+          {recipientsText}
+        </p> : null}
+        {channelText ? <p>
           <strong>{say(locale, "Channel", "القناة")}:</strong>{" "}
-          {channelText || say(locale, "Channel not recorded.", "القناة غير مسجلة.")}
-        </p>
+          {channelText}
+        </p> : null}
         {approval.subject ? (
           <p>
             <strong>{say(locale, "Subject", "الموضوع")}:</strong> {approval.subject}
@@ -571,13 +578,13 @@ export function ApprovalCard({
       <section className="alan-queue-subblock" aria-label={say(locale, "Evidence and checks", "الأدلة والفحوص")}>
         <h4 className="alan-queue-subtitle">{say(locale, "Evidence and policy checks", "الأدلة وفحوص السياسة")}</h4>
         <p>{evidenceSummary(approval.evidence_ids, locale)}</p>
-        {approval.evidence_ids.length > 0 ? (
+        <details className="alan-queue-reference" onClick={(event) => event.stopPropagation()}>
+          <summary>{say(locale, "Record references", "مراجع السجلات")}</summary>
           <ul className="alan-queue-evidence">
-            {approval.evidence_ids.map((ref) => (
-              <li key={ref}>{ref}</li>
-            ))}
+            <li>{say(locale, "Approval", "الموافقة")} {approval.approval_id}</li>
+            {approval.evidence_ids.map((ref) => <li key={ref}>{ref}</li>)}
           </ul>
-        ) : null}
+        </details>
         {policyChecks.length > 0 ? (
           <ul className="alan-queue-checks">
             {policyChecks.map((check, index) => {
@@ -592,11 +599,7 @@ export function ApprovalCard({
               );
             })}
           </ul>
-        ) : (
-          <p className="alan-queue-hint">
-            {say(locale, "No policy checks were included with this action.", "لم تُدرج فحوص سياسة مع هذا الإجراء.")}
-          </p>
-        )}
+        ) : null}
         {approval.risk_notes.length > 0 ? (
           <ul className="alan-queue-risks" aria-label={say(locale, "Risk notes", "ملاحظات المخاطر")}>
             {approval.risk_notes.map((note, index) => (
@@ -604,7 +607,15 @@ export function ApprovalCard({
             ))}
           </ul>
         ) : null}
-        {approval.linked_investigations.length > 0 ? (
+        {conversation ? (
+          <p>
+            <a href={conversation} target="_blank" rel="noreferrer">
+              {gmailThread
+                ? say(locale, "Open Gmail conversation", "فتح المحادثة في Gmail")
+                : say(locale, "Open Classroom conversation", "فتح المحادثة في Classroom")}
+            </a>
+          </p>
+        ) : approval.linked_investigations.length > 0 ? (
           <p>
             <strong>{say(locale, "Linked investigations", "التحقيقات المرتبطة")}:</strong>{" "}
             {approval.linked_investigations.join(", ")}
@@ -652,16 +663,14 @@ export function ApprovalCard({
         ) : null}
       </section>
 
-      <section className="alan-queue-subblock" aria-label={say(locale, "Outbox status", "حالة صندوق الإرسال")}>
-        <h4 className="alan-queue-subtitle">{say(locale, "Outbox status", "حالة صندوق الإرسال")}</h4>
-        <p data-outbox-status-line={outbox?.status ?? "none"}>
-          {outbox
-            ? `${outboxStatusLabel(outbox.status, locale)} (${say(locale, "attempts", "المحاولات")}: ${outbox.attempts}/${outbox.max_attempts})`
-            : outboxStatusLabel(null, locale)}
+      {outbox ? <section className="alan-queue-subblock" aria-label={say(locale, "Action status", "حالة الإجراء")}>
+        <h4 className="alan-queue-subtitle">{say(locale, "Action status", "حالة الإجراء")}</h4>
+        <p data-outbox-status-line={outbox.status}>
+          {outboxStatusLabel(outbox.status, locale)}
         </p>
         {outbox?.status === "FAILED" ? (
           <p className="alan-queue-hint">
-            {say(locale, "The outbox failure is safe to retry from the retry action; nothing was sent or changed.", "يمكن إعادة محاولة فشل صندوق الإرسال بأمان؛ لم يُرسل أو يُغيّر شيء.")}
+            {say(locale, "The action did not finish. You can retry it.", "يمكن إعادة محاولة فشل التنفيذ بأمان؛ لم يُرسل أو يُغيّر شيء.")}
           </p>
         ) : null}
         {outbox?.status === "DEAD_LETTER" ? (
@@ -669,7 +678,7 @@ export function ApprovalCard({
             {say(locale, "This action has exhausted its retries and needs manual review. Retry is not available here.", "استنفد هذا الإجراء محاولاته ويحتاج إلى مراجعة يدوية. إعادة المحاولة غير متاحة هنا.")}
           </p>
         ) : null}
-      </section>
+      </section> : null}
 
       {pending ? (
         <div className="alan-queue-decision">
@@ -764,12 +773,12 @@ export function ApprovalCard({
         ) : null}
         {approved && outbox && outbox.status === "SUCCEEDED" ? (
           <span className="alan-queue-hint" data-action-state="completed">
-            {say(locale, "Executed through the replay-safe outbox.", "نُفّذ عبر صندوق الإرسال الآمن من التكرار.")}
+            {say(locale, "Action completed.", "نُفّذ عبر التنفيذ الآمن من التكرار.")}
           </span>
         ) : null}
         {approved && outbox && outbox.status === "RUNNING" ? (
           <span className="alan-queue-hint" data-action-state="running">
-            {say(locale, "Running through the outbox. Wait for the result.", "قيد التنفيذ عبر صندوق الإرسال. انتظر النتيجة.")}
+            {say(locale, "The action is in progress.", "قيد التنفيذ عبر التنفيذ. انتظر النتيجة.")}
           </span>
         ) : null}
       </div>
@@ -1056,9 +1065,6 @@ export function CreateTaskForm({
       <h3 className="alan-queue-subtitle" id="alan-queue-create-task-title">
         {say(locale, "New task", "مهمة جديدة")}
       </h3>
-      <p className="alan-queue-hint">
-        {say(locale, "Only real details you enter are recorded; nothing is pre-filled.", "تُسجّل التفاصيل الحقيقية التي تدخلها فقط؛ لا شيء مُعبأ مسبقاً.")}
-      </p>
       <div className="alan-queue-form-grid">
         <label className="alan-queue-field" htmlFor="alan-queue-task-title">
           <span>{say(locale, "Title", "العنوان")}</span>
@@ -1471,7 +1477,7 @@ export function WorkQueueSurface({
               "اكتمل هذا الإجراء سابقاً. تُعرض النتيجة السابقة ولم يُنفّذ شيء مجدداً.",
             )
           : response.message ??
-              say(locale, "The approved action ran through the replay-safe outbox.", "نُفّذ الإجراء المعتمد عبر صندوق الإرسال الآمن."),
+              say(locale, "The approved action completed.", "نُفّذ الإجراء المعتمد عبر التنفيذ الآمن."),
       );
       await Promise.all([loadApprovals(), loadTasks(), loadDecisions()]);
     } catch (error) {
@@ -1488,7 +1494,7 @@ export function WorkQueueSurface({
       const response = await api.retryApproval(approval.approval_id);
       setActionNotice(
         response.message ??
-          say(locale, "The retry completed through the replay-safe outbox.", "اكتملت إعادة المحاولة عبر صندوق الإرسال الآمن."),
+          say(locale, "The retry completed.", "اكتملت إعادة المحاولة عبر التنفيذ الآمن."),
       );
       await Promise.all([loadApprovals(), loadTasks(), loadDecisions()]);
     } catch (error) {
@@ -1523,8 +1529,8 @@ export function WorkQueueSurface({
       setActionNotice(
         say(
           locale,
-          "Task completed after verified Gate approval and outbox execution.",
-          "اكتملت المهمة بعد التحقق من موافقة البوابة وتنفيذ صندوق الإرسال.",
+          "Task completed after approval and confirmation.",
+          "اكتملت المهمة بعد التحقق من موافقة البوابة وتنفيذ التنفيذ.",
         ),
       );
       await Promise.all([loadTasks(), loadDecisions(), loadApprovals()]);
@@ -1615,13 +1621,13 @@ export function WorkQueueSurface({
         <div>
           <p className="alan-queue-eyebrow">{say(locale, "Work Queue & Approvals", "قائمة العمل والموافقات")}</p>
           <h1 className="alan-queue-title" id="alan-queue-title">
-            {say(locale, "Shared work, approvals and notifications", "العمل المشترك والموافقات والإشعارات")}
+            {say(locale, "Tasks and approvals", "المهام والموافقات")}
           </h1>
           <p className="alan-queue-sub">
             {say(
               locale,
-              "Alan reads and proposes; named people decide. Every completion is backed by real Gate and outbox records.",
-              "يقرأ آلان ويقترح؛ والأشخاص المحددون بالاسم يقررون. كل إكمال مدعوم بسجلات حقيقية للبوابة وصندوق الإرسال.",
+              "Track follow-up work and review what Alan has prepared.",
+              "تابع المهام وراجع ما أعدّه آلان.",
             )}
           </p>
         </div>
@@ -1668,13 +1674,19 @@ export function WorkQueueSurface({
           onRetry={() => void loadTasks()}
         />
         <div className="alan-queue-forms">
-          <CreateTaskForm locale={locale} onCreate={(input) => void handleCreateTask(input)} busy={busyKey === "create-task"} />
-          <CreateHandoffForm
-            tasks={tasks}
-            locale={locale}
-            onCreate={(input) => void handleCreateHandoff(input)}
-            busy={busyKey === "create-handoff"}
-          />
+          <details className="alan-queue-form-toggle">
+            <summary>{say(locale, "Create a task", "إنشاء مهمة")}</summary>
+            <CreateTaskForm locale={locale} onCreate={(input) => void handleCreateTask(input)} busy={busyKey === "create-task"} />
+          </details>
+          <details className="alan-queue-form-toggle">
+            <summary>{say(locale, "Hand off a task", "تسليم مهمة")}</summary>
+            <CreateHandoffForm
+              tasks={tasks}
+              locale={locale}
+              onCreate={(input) => void handleCreateHandoff(input)}
+              busy={busyKey === "create-handoff"}
+            />
+          </details>
         </div>
       </div>
 

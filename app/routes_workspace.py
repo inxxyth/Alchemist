@@ -41,6 +41,7 @@ from alan_platform.tenancy import (
     PrivilegeViolation,
     TenantViolation,
 )
+from app.proactive_runtime import workspace_dataset_for
 from app.auth_middleware import current_actor
 from app.config import Settings
 from app.errors import ApiError, refusal_payload
@@ -488,6 +489,7 @@ def build_workspace_router(
     clock: Callable[[], datetime] | None = None,
     marketplace_signer: MarketplaceSigner | None = None,
     gate_state: Any = None,
+    ask_handler: Callable[..., Any] = ask_with_ai,
 ) -> APIRouter:
     """Build the P5.6 Ask/Work, Investigation and Skills/Marketplace router."""
     router = APIRouter(tags=["workspace"])
@@ -785,10 +787,10 @@ def build_workspace_router(
             return ApiError(code, plain, status_code=status)
         return ApiError("MARKETPLACE_ERROR", message, status_code=400)
 
-    def _dataset_for(request: Request, ts: datetime) -> Any:
+    def _dataset_for(request: Request, actor: ActorContext) -> Any:
         # Production route code never fabricates or generates fixture data:
         # the host must inject the tenant's records on app.state.workspace_dataset.
-        return getattr(request.app.state, "workspace_dataset", None)
+        return workspace_dataset_for(request.app, actor)
 
     def _dataset_supports(dataset: Any, actor: ActorContext) -> bool:
         if dataset is None:
@@ -1078,7 +1080,7 @@ def build_workspace_router(
             )
             follow_ups = ["Review the task in the work queue"]
         else:
-            dataset = _dataset_for(request, ts)
+            dataset = _dataset_for(request, actor)
             if not _dataset_supports(dataset, actor):
                 refusal_envelope = _refuse_plain(
                     "NO_EVIDENCE",
@@ -1204,7 +1206,7 @@ def build_workspace_router(
                         )
             else:
                 try:
-                    answer = ask_with_ai(
+                    answer = ask_handler(
                         dataset,
                         actor,
                         content,
@@ -1588,7 +1590,7 @@ def build_workspace_router(
                 str(exc) or "The investigation request could not be processed as sent.",
                 status_code=400,
             ) from None
-        dataset = _dataset_for(request, ts)
+        dataset = _dataset_for(request, actor)
         if not _dataset_supports(dataset, actor):
             return _refusal_response(
                 _refuse_plain(
@@ -1646,7 +1648,7 @@ def build_workspace_router(
         actor = _actor(request)
         _require_investigation_flag()
         ts = _now()
-        dataset = _dataset_for(request, ts)
+        dataset = _dataset_for(request, actor)
         base_topics = [
             {
                 "id": "attendance",
@@ -1748,7 +1750,7 @@ def build_workspace_router(
         actor = _actor(request)
         _require_investigation_flag()
         ts = _now()
-        dataset = _dataset_for(request, ts)
+        dataset = _dataset_for(request, actor)
         ai_enabled = _external_ai_enabled(settings)
         skills_enabled = _skills_enabled()
         policy_available = _policy_mcp_configured()
@@ -1876,7 +1878,7 @@ def build_workspace_router(
                 else:
                     return _investigate_skill_command_response(outcome, question)
 
-        dataset = _dataset_for(request, ts)
+        dataset = _dataset_for(request, actor)
         if not _dataset_supports(dataset, actor):
             return _refusal_response(
                 _refuse_plain(

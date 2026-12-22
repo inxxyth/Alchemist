@@ -190,6 +190,23 @@
   overflow-wrap: anywhere;
 }
 
+.alan-queue-reference summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--queue-muted);
+}
+
+.alan-queue-forms {
+  margin-block-start: 0.75rem;
+}
+
+.alan-queue-form-toggle > summary {
+  width: fit-content;
+  padding-block: 0.45rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .alan-queue-proof,
 .alan-queue-subblock,
 .alan-queue-delivery,

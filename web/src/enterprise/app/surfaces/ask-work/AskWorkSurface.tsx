@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 
-import { roleLabel } from "../../i18n";
 import { direction } from "../../../i18n/i18n";
 import {
   awT,
@@ -341,7 +340,6 @@ export function AskWorkView({
   const threadLoading =
     state.activeThreadId !== null &&
     (state.threadState === "idle" || state.threadState === "loading");
-  const roleName = roleLabel(actor.roles[0], locale);
 
   return (
     <section
@@ -363,14 +361,8 @@ export function AskWorkView({
             {awT("title", locale)}
           </h1>
           <p className="alan-askwork-intro">{awT("intro", locale)}</p>
-          <p className="alan-askwork-meta" data-role="session-role">
-            {awT("signedInRole", locale)}: {roleName}
-          </p>
         </div>
         <div className="alan-askwork-head-actions">
-          <span className="alan-askwork-badge">
-            {awT("readOnlyBadge", locale)}
-          </span>
           <div
             className="alan-askwork-mode"
             role="group"
@@ -539,12 +531,11 @@ export function AskWorkView({
                   ? displayThreadTitle(thread, locale)
                   : modeLabel(mode, locale)}
               </h2>
-              <p className="alan-askwork-thread-sub">
-                {modeLabel(thread ? thread.mode : mode, locale)}
-                {thread?.project_id ? ` · ${thread.project_id}` : ""}
-              </p>
+              {thread ? (
+                <p className="alan-askwork-thread-sub">{modeLabel(thread.mode, locale)}</p>
+              ) : null}
             </div>
-            <span
+            {state.sseState !== "idle" ? <span
               className="alan-askwork-live"
               role="status"
               aria-live="polite"
@@ -552,7 +543,7 @@ export function AskWorkView({
               data-sse-state={state.sseState}
             >
               {liveStateLabel(state.sseState, locale)}
-            </span>
+            </span> : null}
           </div>
 
           {state.actionError ? (

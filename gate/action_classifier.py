@@ -32,7 +32,23 @@ class AutonomyLevel(IntEnum):
 class RequestOrigin(str, Enum):
     HUMAN_SESSION = "human_session"
     STANDING_RULE = "standing_rule"
+    CONNECTOR_EVENT = "connector_event"
     UNTRUSTED_CONTENT = "untrusted_content"  # email/document/web/memory
+
+
+CLASSROOM_REVISION_WORKSHEET = "classroom_revision_worksheet"
+GMAIL_REPLY_DRAFT = "gmail_reply_draft"
+WHATSAPP_REPLY = "whatsapp_reply"
+OUTLOOK_REPLY = "outlook_reply"
+TEAMS_REPLY = "teams_reply"
+CONNECTOR_REPLIES = frozenset((WHATSAPP_REPLY, OUTLOOK_REPLY, TEAMS_REPLY))
+_CONNECTOR_DRAFTS = {
+    CLASSROOM_REVISION_WORKSHEET: (ActionClass.RECORD_WRITE, "google_classroom:class", 0),
+    GMAIL_REPLY_DRAFT: (ActionClass.RECORD_WRITE, "gmail:drafts", 1),
+    WHATSAPP_REPLY: (ActionClass.EXTERNAL_SEND, "whatsapp_business:reply", 1),
+    OUTLOOK_REPLY: (ActionClass.EXTERNAL_SEND, "outlook:reply", 1),
+    TEAMS_REPLY: (ActionClass.EXTERNAL_SEND, "teams:reply", 1),
+}
 
 
 HIGH_STAKES_ACTION_TYPES = frozenset(
@@ -52,6 +68,11 @@ NEVER_SINGLE_AUTOMATION = HIGH_STAKES_ACTION_TYPES
 
 # Specific action authorities from the blueprint access matrix (examples).
 _ACTION_AUTHORITY: dict[str, tuple[str, ...]] = {
+    CLASSROOM_REVISION_WORKSHEET: ("teacher",),
+    GMAIL_REPLY_DRAFT: ("principal", "deputy"),
+    WHATSAPP_REPLY: ("principal", "deputy"),
+    OUTLOOK_REPLY: ("principal", "deputy"),
+    TEAMS_REPLY: ("principal", "deputy"),
     "attendance_letter": ("attendance_officer", "head_of_year", "principal"),
     "parent_attendance_notice": (
         "attendance_officer",
@@ -161,6 +182,16 @@ def classify_action(
             requires_dual_approval=False,
             required_approver_roles=(),
         )
+
+    connector_target = _CONNECTOR_DRAFTS.get(proposal.action_type)
+    if request_origin is RequestOrigin.CONNECTOR_EVENT or connector_target is not None:
+        if (
+            request_origin is not RequestOrigin.CONNECTOR_EVENT
+            or connector_target is None
+            or proposal.autonomy_level is not AutonomyLevel.L3
+            or (proposal.action_class, proposal.destination, len(proposal.recipients)) != connector_target
+        ):
+            return _deny("connector events can only stage registered drafts for named approval")
 
     action_class = proposal.action_class
     level = proposal.autonomy_level

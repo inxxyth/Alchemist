@@ -125,7 +125,7 @@ describe("enterprise app shell", () => {
     expect(text).toContain("isn't connected yet");
     expect(text).toContain("Nothing here is sample or invented data.");
     expect(text).toContain("Welcome, Principal");
-    expect(text).toContain("Verify session");
+    expect(text).toContain("Check sign-in");
     expect(text).toContain("Sign out");
     expect(text).not.toContain("SURFACE_NOT_CONNECTED");
     expect(isMachineCodeHeadline(appT("notConnectedTitle", "en"))).toBe(false);

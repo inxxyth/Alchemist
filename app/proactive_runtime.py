@@ -13,6 +13,13 @@ from typing import Any, Callable, Mapping, Optional
 from alan_platform.tenancy import ActorContext
 from domain_engines.proactive.engine import SchoolCalendarConfig
 from domain_engines.proactive.extended_sentinels import ProactivePipeline, PipelineRun
+from domain_engines.proactive.today import TodayService
+
+
+def workspace_dataset_for(app: Any, actor: ActorContext) -> Any:
+    snapshots = getattr(app.state, "workspace_datasets", {})
+    current = snapshots.get((actor.group_id, actor.school_id))
+    return current if current is not None else getattr(app.state, "workspace_dataset", None)
 
 
 def dataset_supports_actor(dataset: Any, actor: ActorContext) -> bool:
@@ -41,7 +48,7 @@ def calendar_for(actor: ActorContext) -> SchoolCalendarConfig:
 
 
 class ProactiveRuntime:
-    """Per-app registry of tenant pipelines and last proactive brief."""
+    """Tenant pipelines and per-request Today projections."""
 
     def __init__(
         self,
@@ -59,15 +66,15 @@ class ProactiveRuntime:
         self._store = store
         self._engines: dict[tuple[str, str, int], ProactivePipeline] = {}
         self._hydrated: set[tuple[str, str, int]] = set()
-        self._calendars: dict[tuple[str, str], SchoolCalendarConfig] = {}
-        self._last_runs: dict[tuple[str, str, int], Any] = {}
+        self._calendars: dict[tuple[str, str, str], SchoolCalendarConfig] = {}
+        self._last_runs: dict[tuple[str, str, int], PipelineRun] = {}
 
     @staticmethod
     def key(dataset: Any, actor: ActorContext) -> tuple[str, str, int]:
         return (actor.group_id, actor.school_id, id(dataset))
 
     def calendar_for(self, actor: ActorContext) -> SchoolCalendarConfig:
-        key = (actor.group_id, actor.school_id)
+        key = (actor.group_id, actor.school_id, actor.timezone)
         calendar = self._calendars.get(key)
         if calendar is None:
             calendar = calendar_for(actor)
@@ -85,6 +92,7 @@ class ProactiveRuntime:
                 clock=self._clock,
                 approvals=self._approvals,
                 dispatcher=self._dispatcher,
+                tenant_scoped_signals=self._store is not None,
             )
             if self._store is not None and key not in self._hydrated:
                 state = self._store.load_state(actor)
@@ -106,7 +114,8 @@ class ProactiveRuntime:
         if run.signals or run.cases or run.tasks:
             if self._store is not None:
                 self._store.persist_run(actor, run, now=self._run_timestamp(run))
-            self._last_runs[self.key(dataset, actor)] = run
+            else:
+                self._last_runs[self.key(dataset, actor)] = run
 
     def _cached_keys(self, actor: ActorContext) -> tuple[tuple[str, str, int], ...]:
         return tuple(
@@ -131,33 +140,11 @@ class ProactiveRuntime:
             )
             self._last_runs[key] = replace(cached, cases=updated)
 
-    def _refresh_cached_from_store(self, actor: ActorContext) -> bool:
-        if self._store is None:
-            return False
-        keys = self._cached_keys(actor)
-        if not keys:
-            return False
-        snapshot = self._store.load_latest(
-            actor,
-            calendar=self.calendar_for(actor),
-            approvals=self._approvals,
-            now=self._clock(),
-        )
-        for key in keys:
-            if snapshot is None:
-                self._last_runs.pop(key, None)
-            else:
-                self._last_runs[key] = snapshot
-        return True
-
     def save_case(self, actor: ActorContext, record: Any) -> Any:
         if self._store is None:
             self._replace_cached_case(actor, record)
             return record
-        saved = self._store.persist_case(actor, record)
-        if not self._refresh_cached_from_store(actor):
-            self._replace_cached_case(actor, saved)
-        return saved
+        return self._store.persist_case(actor, record)
 
     def run(
         self,
@@ -171,21 +158,27 @@ class ProactiveRuntime:
         self.remember(dataset, actor, run)
         return run
 
-    def latest(self, dataset: Any, actor: ActorContext) -> Any:
-        existing = self._last_runs.get(self.key(dataset, actor))
-        if existing is not None:
-            return existing
+    def latest(self, dataset: Any, actor: ActorContext, *, now: Optional[datetime] = None) -> Any:
+        ts = now if now is not None else self._clock()
         if self._store is not None:
-            snapshot = self._store.load_latest(
+            # The worker can publish changes independently of this API process.
+            return self._store.load_latest(
                 actor,
                 calendar=self.calendar_for(actor),
                 approvals=self._approvals,
-                now=self._clock(),
+                now=ts,
             )
-            if snapshot is not None:
-                self._last_runs[self.key(dataset, actor)] = snapshot
-                return snapshot
-        return None
+        run = self._last_runs.get(self.key(dataset, actor))
+        if run is None:
+            return None
+        view = TodayService(
+            signals=run.today_signals,
+            tasks=run.tasks,
+            approvals=self._approvals,
+            clock=self._clock,
+            rhythm=self.calendar_for(actor).to_school_rhythm(),
+        ).build(actor, now=ts)
+        return replace(run, actor_id=actor.actor_id, today=view)
 
     def brief(
         self,
@@ -194,11 +187,11 @@ class ProactiveRuntime:
         *,
         now: Optional[datetime] = None,
     ) -> Optional[PipelineRun]:
-        existing = self.latest(dataset, actor)
+        existing = self.latest(dataset, actor, now=now)
         if existing is not None:
             return existing
         run = self.run(dataset, actor, now=now)
-        return self.latest(dataset, actor) or run
+        return self.latest(dataset, actor, now=now) or run
 
 
 def get_runtime_for_app(

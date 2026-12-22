@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import APIRouter, FastAPI, Request
@@ -13,14 +16,17 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from agent_core.refusal import Refusal
+from domain_engines.investigation.ask_agent import ask_with_ai
 from alan_platform.settings import FEATURE_FLAG_NAMES
 from app import __version__
 from app.auth import AuthRuntime, build_auth_router, build_host_router
 from app.auth_middleware import AuthMiddleware
 from app.config import Settings, load_settings
 from app.durable_proactive import PgProactiveStore
+from app.event_worker import configured_event_worker
+from app.microsoft_followup import MicrosoftFollowups, MicrosoftGraph, MicrosoftPilotConfig, MicrosoftReplyHandler
 from app.observability_router import build_observability_router
-from app.outbox_handlers import ClassroomWorkHandler, WorkEmailHandler
+from app.outbox_handlers import ClassroomWorkHandler, GmailReplyDraftHandler, WorkEmailHandler
 from app.memory_handlers import MemoryForgetHandler
 from app.proactive_runtime import ProactiveRuntime
 from app.routes_enterprise import build_enterprise_router
@@ -29,6 +35,7 @@ from app.routes_knowledge import build_knowledge_router
 from app.routes_workspace import build_workspace_router
 from app.scim import ScimProvisioningService, ScimStore, build_scim_router
 from app.security import install_pii_log_guard, install_security_middleware
+from app.whatsapp_followup import WhatsAppConfig, WhatsAppReplyHandler, build_whatsapp_webhook
 from app.errors import (
     ApiError,
     error_payload,
@@ -40,6 +47,7 @@ from app.middleware import (
     RateLimitHook,
     RequestContextMiddleware,
 )
+from gate.action_classifier import CLASSROOM_REVISION_WORKSHEET, GMAIL_REPLY_DRAFT, OUTLOOK_REPLY, TEAMS_REPLY
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +99,10 @@ def create_app(
     *,
     rate_limiter: RateLimitHook | None = None,
     auth_clock: Callable[[], datetime] | None = None,
+    refresh_classroom_token: Callable[[], str] | None = None,
+    refresh_event_token: Callable[[str], str] | None = None,
+    event_worker_tenant: tuple[str, str] | None = None,
+    workspace_ask_handler: Callable[..., Any] = ask_with_ai,
 ) -> FastAPI:
     resolved = settings if settings is not None else load_settings()
     install_pii_log_guard()
@@ -108,12 +120,36 @@ def create_app(
         clock=auth_runtime.clock,
     )
 
+    @asynccontextmanager
+    async def lifespan(instance: FastAPI):
+        worker = configured_event_worker(
+            instance, fallback_tenant=event_worker_tenant, refresh_google_token=refresh_event_token,
+        )
+        if worker is not None:
+            instance.state.event_worker = worker
+            worker.start(float(os.environ.get("MSOE_EVENT_WORKER_INTERVAL", "300")))
+        microsoft = getattr(instance.state, "microsoft_followups", None)
+        microsoft_thread = None
+        if microsoft is not None:
+            microsoft.stop.clear()
+            microsoft_thread = threading.Thread(target=microsoft.run, name="alan-microsoft-pilot", daemon=True)
+            microsoft_thread.start()
+        try:
+            yield
+        finally:
+            if microsoft_thread is not None:
+                microsoft.stop.set()
+                microsoft_thread.join(timeout=2)
+            if worker is not None:
+                worker.stop()
+
     app = FastAPI(
         title="Alan Enterprise API",
         version=__version__,
         docs_url=None if resolved.is_production else "/api/enterprise/v1/docs",
         redoc_url=None,
         openapi_url="/api/enterprise/v1/openapi.json",
+        lifespan=lifespan,
     )
     app.state.settings = resolved
     app.state.auth = auth_runtime
@@ -209,6 +245,20 @@ def create_app(
     app.include_router(gate_router)
     gate_state = getattr(gate_router, "gate_state", None)
     app.state.gate_state = gate_state
+    microsoft_path = os.environ.get("MSOE_MICROSOFT_PILOT_CONFIG")
+    if microsoft_path:
+        if gate_state is None:
+            raise ValueError("Microsoft pilot requires the approval service")
+        microsoft_graph = MicrosoftGraph(MicrosoftPilotConfig.load(Path(microsoft_path)))
+        app.state.microsoft_followups = MicrosoftFollowups(microsoft_graph, gate_state.approvals, auth_runtime.clock)
+        for action in (OUTLOOK_REPLY, TEAMS_REPLY):
+            gate_state.outbox.register(MicrosoftReplyHandler(action, microsoft_graph))
+    whatsapp = WhatsAppConfig.from_env(os.environ, event_worker_tenant)
+    if whatsapp is not None:
+        if gate_state is None:
+            raise ValueError("WhatsApp webhook requires the approval service")
+        app.include_router(build_whatsapp_webhook(gate_state.approvals, whatsapp, auth_runtime.clock))
+        gate_state.outbox.register(WhatsAppReplyHandler(whatsapp, os.environ, auth_runtime.clock))
     if gate_state is not None:
         app.state.proactive_runtime = ProactiveRuntime(
             audit=gate_state.audit,
@@ -230,8 +280,18 @@ def create_app(
             gate_state.outbox.register(
                 WorkEmailHandler(name=action_type, env=os.environ)
             )
+        gate_state.outbox.register(GmailReplyDraftHandler(
+            name=GMAIL_REPLY_DRAFT, env=os.environ,
+            refresh_token=(lambda: refresh_event_token("gmail")) if refresh_event_token else None,
+        ))
         gate_state.outbox.register(
             ClassroomWorkHandler(name="classroom_post", env=os.environ)
+        )
+        gate_state.outbox.register(
+            ClassroomWorkHandler(
+                name=CLASSROOM_REVISION_WORKSHEET, env=os.environ,
+                refresh_token=refresh_classroom_token,
+            )
         )
         knowledge_router = build_knowledge_router(
             resolved, clock=auth_clock, gate_state=gate_state
@@ -253,7 +313,9 @@ def create_app(
             resolved, clock=auth_clock, gate_state=gate_state
         )
     app.include_router(
-        build_workspace_router(resolved, clock=auth_clock, gate_state=gate_state)
+        build_workspace_router(
+            resolved, clock=auth_clock, gate_state=gate_state, ask_handler=workspace_ask_handler,
+        )
     )
     app.include_router(knowledge_router)
     app.include_router(build_enterprise_router(resolved, clock=auth_clock))

@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
+from hashlib import sha256
+import json
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -1518,7 +1520,7 @@ class CaseLoopService:
                 continue
             self._cases[record.case_id] = record
             self._order.append(record.case_id)
-            suffix = record.case_id.removeprefix("case_")
+            suffix = record.case_id.rsplit("_", 1)[-1]
             if suffix.isdigit():
                 self._counter = max(self._counter, int(suffix))
 
@@ -1559,7 +1561,8 @@ class CaseLoopService:
             )
             raise TenantViolation("case signal belongs to another tenant")
         self._counter += 1
-        case_id = f"case_{self._counter:06d}"
+        scope = sha256(json.dumps([actor.group_id, actor.school_id, signal.signal_id]).encode()).hexdigest()[:24]
+        case_id = f"case_{scope}_{self._counter:06d}"
         record = CaseRecord(
             case_id=case_id,
             thread_id=f"thread_{case_id}",

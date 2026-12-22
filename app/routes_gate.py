@@ -10,7 +10,6 @@ content-hash-bound, replay-safe ``OutboxDispatcher``.
 """
 from __future__ import annotations
 
-import os
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -34,6 +33,7 @@ from app.config import Settings
 from app.errors import ApiError
 from app.repositories import RepositoryError
 from app.proactive_runtime import (
+    workspace_dataset_for,
     ProactiveRuntime,
     dataset_supports_actor,
     get_runtime_for_app,
@@ -695,7 +695,7 @@ def build_gate_router(
         proactive_cards: list[dict[str, Any]] = []
         brief_meta: dict[str, Any] = {"signals": 0, "cases": 0}
         rhythm = None
-        dataset = getattr(request.app.state, "workspace_dataset", None)
+        dataset = workspace_dataset_for(request.app, actor)
         if dataset_supports_actor(dataset, actor):
             try:
                 runtime = getattr(request.app.state, "proactive_runtime", None)
@@ -795,16 +795,15 @@ def build_gate_router(
     @router.post("/events/poll")
     def poll_events(request: Request) -> dict[str, Any]:
         actor = _actor(request)
-        from app.event_worker import EventWorkerRuntime
-
         runtime = getattr(request.app.state, "event_worker", None)
-        if runtime is None or getattr(runtime.actor, "actor_id", None) != actor.actor_id:
-            runtime = EventWorkerRuntime(
-                request.app,
-                actor=actor,
-                google_token=os.environ.get("MSOE_CONNECTOR_GOOGLE_TOKEN") or None,
-            )
-            request.app.state.event_worker = runtime
+        if (
+            runtime is None
+            or (runtime.actor.group_id, runtime.actor.school_id) != (actor.group_id, actor.school_id)
+            or actor.actor_type != "staff"
+            or not actor.has_role("it_admin")
+            or not actor.has_scope(f"school:{actor.school_id}")
+        ):
+            raise ApiError("MISSING_SCOPE", "A school administrator can refresh the configured connector worker.", status_code=403)
         return {"status": "ok", **runtime.poll_once()}
 
     # ------------------------------------------------------------------

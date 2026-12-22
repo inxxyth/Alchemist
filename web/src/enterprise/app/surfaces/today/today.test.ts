@@ -328,12 +328,12 @@ describe("Today live rendering", () => {
     expect(html).toContain("Check the attendance pattern before deciding the next step.");
     expect(html).toContain("Why am I seeing this?");
     expect(html).toContain("You own attendance follow-ups for this section.");
-    expect(html).toContain("High priority");
-    expect(html).toContain("Needs attention");
-    expect(html).toContain("Routine");
+    expect(html).not.toContain("High priority");
+    expect(html).not.toContain("Needs attention");
+    expect(html).not.toContain("Routine");
     expect(html).toContain("2 supporting records");
     expect(html).toContain("1 supporting record");
-    expect(html).toContain("No linked supporting records");
+    expect(html).not.toContain("No linked supporting records");
     expect(html).toContain('data-due-date="2026-12-18"');
     expect(html).toContain("Due");
     expect(html).not.toContain("ev-syn-1");
@@ -397,7 +397,7 @@ describe("Today live rendering", () => {
 
     const fallback = renderReady({ cards: [], empty: true });
     expect(fallback).toContain(
-      "There are no items waiting for your role today",
+      "New items will appear here when they need your review.",
     );
   });
 
@@ -410,8 +410,7 @@ describe("Today live rendering", () => {
     });
     expect(html).toContain('data-low-signal="true"');
     expect(html).toContain('role="status"');
-    expect(html).toContain("Low signal");
-    expect(html).toContain("Low-signal day");
+    expect(html).toContain("Nothing urgent today");
     expect(html).toContain("Only routine items came in today.");
   });
 });
@@ -510,7 +509,6 @@ describe("Today plain-language errors and refusals", () => {
 describe("Today feedback actions", () => {
   it("renders feedback controls when a signal id is available", () => {
     const html = renderReady(syntheticPayload());
-    expect(html).toContain('data-feedback-available="true"');
     expect(html).toContain('role="group"');
     for (const action of FEEDBACK_ACTIONS) {
       expect(html).toContain(`data-today-action="${action}"`);
@@ -519,20 +517,14 @@ describe("Today feedback actions", () => {
     expect(html).toContain(">Dismiss<");
     expect(html).toContain(">Snooze<");
     expect(html).toContain(">Correct<");
-    expect(html).toContain(
-      "Feedback only records your preference; nothing is sent or changed directly.",
-    );
   });
 
-  it("disables controls and explains when no signal id is available", () => {
+  it("omits feedback controls when no signal id is available", () => {
     const html = renderReady({
       cards: [syntheticCard({ card_id: "today-task-syn-009", source_type: "task" })],
       empty: false,
     });
-    expect(html).toContain('data-feedback-available="false"');
-    expect(html).toContain('data-feedback-unavailable="true"');
-    expect(html).toContain("Feedback isn&#x27;t available for this item.");
-    expect(html).toContain("disabled");
+    expect(html).not.toContain('data-today-action=');
     expect(html).not.toContain('data-signal-id="today-task-syn-009"');
   });
 
@@ -703,7 +695,6 @@ describe("Today Arabic, RTL and accessibility", () => {
     expect(html).toContain("لماذا أرى هذا؟");
     expect(html).toContain("قبول");
     expect(html).toContain("تأجيل");
-    expect(html).toContain("أولوية عالية");
     expect(html).toContain("سجلات دعم: 2");
     expect(html).toContain("ميزانية الإشعارات");
     expect(html).toContain("ساعات الهدوء");

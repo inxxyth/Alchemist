@@ -89,6 +89,7 @@ def make_sentinel_run_handler(
             calendar=calendar,
             audit=audit,
             clock=clock,
+            tenant_scoped_signals=True,
         )
         state = store.load_state(actor)
         pipeline.restore_signals(state.signals)

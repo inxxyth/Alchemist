@@ -14,8 +14,10 @@ and human-led only: no automated decision or action is ever produced.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+import json
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 from alan_platform.policy import Domain, evaluate_access
@@ -1316,6 +1318,7 @@ class PipelineRun:
     backlog: tuple[BacklogItem, ...]
     duplicates: int
     suppressed: int
+    today_signals: tuple[TodaySignal, ...] = ()
 
 
 class ProactivePipeline:
@@ -1342,8 +1345,10 @@ class ProactivePipeline:
         priority: Optional[PriorityEngine] = None,
         trigger_framework: Optional[TriggerFramework] = None,
         noise_budgets: Optional[Mapping[str, int]] = None,
+        tenant_scoped_signals: bool = False,
     ) -> None:
         self._dataset = dataset
+        self._tenant_scoped_signals = tenant_scoped_signals
         self._calendar = calendar
         self._audit = audit
         self._clock = clock
@@ -1557,10 +1562,13 @@ class ProactivePipeline:
         duplicates = 0
         suppressed = 0
 
+        tenant_key = sha256(json.dumps([actor.group_id, actor.school_id]).encode()).hexdigest()[:24]
         for signal in raw_signals:
             ensure_tenant(
                 actor, group_id=signal.group_id, school_id=signal.school_id
             )
+            if self._tenant_scoped_signals:
+                signal = replace(signal, signal_id=f"{signal.signal_id}:{tenant_key}")
             dedupe_key = (
                 f"{signal.sentinel_id}:{signal.source_type}:{signal.source_id}"
             )
@@ -1735,6 +1743,7 @@ class ProactivePipeline:
             backlog=tuple(run_backlog),
             duplicates=duplicates,
             suppressed=suppressed,
+            today_signals=tuple(today_signals),
         )
 
     def feedback(

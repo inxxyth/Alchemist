@@ -13,6 +13,8 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 from alan_platform.tenancy import ActorContext
 from gate.action_classifier import (
+    GMAIL_REPLY_DRAFT,
+    CONNECTOR_REPLIES,
     ActionClass,
     ActionProposal,
     AutonomyLevel,
@@ -314,6 +316,20 @@ class ApprovalService:
             raise GateError(
                 "cross-tenant approval access denied", code="TENANT_DENIED"
             )
+        if not self._approval_visible(actor, approval):
+            raise ApprovalNotFound(approval.id)
+
+    @staticmethod
+    def _approval_visible(actor: ActorContext, approval: Approval) -> bool:
+        return (
+            approval.action_type not in CONNECTOR_REPLIES | {GMAIL_REPLY_DRAFT}
+            or actor.actor_type == "service"
+            or (
+                actor.actor_type == "staff"
+                and actor.has_scope(f"school:{actor.school_id}")
+                and actor.has_role(*approval.required_approver_roles)
+            )
+        )
 
     def _find(self, approval_id: str) -> Approval:
         approval = self._approvals.get(approval_id)
@@ -347,6 +363,10 @@ class ApprovalService:
                 "only staff or service identities can propose actions",
                 code="AUTHORIZATION_DENIED",
             )
+        if request_origin is RequestOrigin.CONNECTOR_EVENT and proposer.actor_type != "service":
+            raise GateError("connector events require a service identity", code="AUTHORIZATION_DENIED")
+        if action_type in CONNECTOR_REPLIES | {GMAIL_REPLY_DRAFT} and tuple(recipients) != (payload.get("reply_to"),):
+            raise GateError("Reply recipient must match the staged recipient", code="INVALID_INPUT")
         if not idempotency_key or not action_type or not destination:
             raise GateError(
                 "action_type, destination and idempotency_key are required",
@@ -522,6 +542,9 @@ class ApprovalService:
         self._expire_if_due(approval, now=ts, actor=actor)
         return approval
 
+    def has_staged(self, actor: ActorContext, idempotency_key: str) -> bool:
+        return (actor.group_id, actor.school_id, idempotency_key) in self._idempotency
+
     def list_pending(self, actor: ActorContext) -> tuple[Approval, ...]:
         ts = self._now()
         out: list[Approval] = []
@@ -530,6 +553,7 @@ class ApprovalService:
                 approval.group_id == actor.group_id
                 and approval.school_id == actor.school_id
                 and approval.status is ApprovalStatus.PENDING_HUMAN_APPROVAL
+                and self._approval_visible(actor, approval)
             ):
                 if ts >= approval.expires_at:
                     approval.status = ApprovalStatus.EXPIRED
@@ -555,6 +579,7 @@ class ApprovalService:
             if (
                 approval.group_id != actor.group_id
                 or approval.school_id != actor.school_id
+                or not self._approval_visible(actor, approval)
             ):
                 continue
             if (
@@ -749,6 +774,17 @@ class ApprovalService:
         ):
             raise GateError("cannot edit approval in current state", code="INVALID_STATE")
         old_status = approval.status.value
+        if approval.action_type in CONNECTOR_REPLIES:
+            route_changed = (destination is not None and destination != approval.destination) or (
+                recipients is not None and tuple(recipients) != approval.recipients
+            )
+            if payload is not None:
+                route_changed = route_changed or (
+                    {key: value for key, value in payload.items() if key != "body"}
+                    != {key: value for key, value in approval.payload.items() if key != "body"}
+                )
+            if route_changed:
+                raise GateError("A connector reply must stay in its original conversation", code="INVALID_INPUT")
         if payload is not None:
             approval.payload = json.loads(
                 json.dumps(dict(payload), sort_keys=True, default=str)

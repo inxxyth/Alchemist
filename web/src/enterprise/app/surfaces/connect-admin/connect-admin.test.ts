@@ -72,7 +72,7 @@ function visible(html: string): string {
 describe("ConnectAdminSurface", () => {
   it("renders access matrix, domains and standing rules", () => {
     const html = renderView();
-    expect(html).toContain("Access matrix and standing rules");
+    expect(html).toContain("Who can access what");
     expect(html).toContain("principal");
     expect(html).toContain("attendance");
     expect(html).toContain("Allowed");
@@ -85,7 +85,7 @@ describe("ConnectAdminSurface", () => {
     expect(html).toContain("Audit chain verified");
     expect(html).toContain("true");
     expect(html).toContain("Recorded events");
-    expect(visible(html)).toContain("No outbound deliveries have been staged yet.");
+    expect(visible(html)).toContain("No deliveries to show yet.");
   });
 
   it("renders usage, retention and Gate-staged admin mutations with dual control", () => {
@@ -152,7 +152,7 @@ describe("ConnectAdminSurface", () => {
     expect(html).toContain('data-connectors-provisioned="false"');
     expect(visible(html)).toContain("not connected in this deployment yet");
     expect(visible(html)).toContain("nothing here is simulated");
-    expect(visible(html)).toContain("No outbound deliveries have been staged yet.");
+    expect(visible(html)).toContain("No deliveries to show yet.");
   });
 
   it("renders configured connectors, verified activity, handlers and worker status", () => {

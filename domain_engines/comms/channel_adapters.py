@@ -29,6 +29,7 @@ OUTLOOK_TOKEN_ENV = "MSOE_OUTLOOK_ACCESS_TOKEN"
 WHATSAPP_BASE_ENV = "MSOE_WHATSAPP_API_BASE_URL"
 WHATSAPP_TOKEN_ENV = "MSOE_WHATSAPP_ACCESS_TOKEN"
 WHATSAPP_PHONE_ENV = "MSOE_WHATSAPP_PHONE_NUMBER_ID"
+WHATSAPP_GRAPH_VERSION = "v25.0"
 META_WEBHOOK_SECRET_ENV = "MSOE_META_WEBHOOK_APP_SECRET"
 INBOUND_WEBHOOK_SECRET_ENV = "MSOE_INBOUND_WEBHOOK_SECRET"
 STAFF_CALLBACK_SECRET_ENV = "MSOE_STAFF_CALLBACK_SECRET"
@@ -373,7 +374,7 @@ class WhatsAppCloudTransport(MessageTransport):
             try:
                 status, _headers, raw = self._transport.request(
                     "POST",
-                    f"{base}/v20.0/{phone_id}/messages",
+                    f"{base}/{WHATSAPP_GRAPH_VERSION}/{phone_id}/messages",
                     headers={
                         "Authorization": f"Bearer {token}",
                         "Content-Type": "application/json",

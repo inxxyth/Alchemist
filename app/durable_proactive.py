@@ -277,7 +277,7 @@ class PgProactiveStore:
             cases = repos.proactive.list_cases()
             tasks = repos.proactive.list_tasks()
             brief = repos.proactive.get_latest_brief(actor.actor_id)
-        if not records and not cases and brief is None:
+        if not records and not cases and not tasks and brief is None:
             return None
         sentinel_signals: list[SentinelSignal] = []
         today_signals: list[Signal] = []

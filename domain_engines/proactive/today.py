@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 from alan_platform.tenancy import ActorContext, TenantViolation
 from data.csdm.schema import SyntheticDataset
-from gate.action_classifier import actor_is_authorised_approver
+from gate.action_classifier import CLASSROOM_REVISION_WORKSHEET, GMAIL_REPLY_DRAFT, OUTLOOK_REPLY, TEAMS_REPLY, WHATSAPP_REPLY, actor_is_authorised_approver
 from gate.approvals import ApprovalService
 from domain_engines.proactive.rhythm import RhythmError, SchoolRhythm
 
@@ -318,7 +318,15 @@ class TodayService:
                         TodayCard(
                             card_id=f"today-approval-{approval.id}",
                             bucket="APPROVE",
-                            title=f"Approval waiting: {approval.action_type}",
+                            title={
+                                CLASSROOM_REVISION_WORKSHEET: "Review revision worksheet",
+                                GMAIL_REPLY_DRAFT: "Review Gmail reply",
+                                WHATSAPP_REPLY: "Review WhatsApp reply",
+                                OUTLOOK_REPLY: "Review Outlook reply",
+                                TEAMS_REPLY: "Review Microsoft Teams reply",
+                            }.get(
+                                approval.action_type, f"Approval waiting: {approval.action_type}",
+                            ),
                             summary=approval.recommendation
                             or f"Staged {approval.action_class.value} action awaits a named human.",
                             why_seeing_this=(

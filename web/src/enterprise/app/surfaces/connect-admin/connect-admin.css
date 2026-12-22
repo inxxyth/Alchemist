@@ -579,3 +579,8 @@
     border-radius: 16px;
   }
 }
+.alan-admin-technical summary {
+  width: fit-content;
+  cursor: pointer;
+  margin-block-start: 0.35rem;
+}

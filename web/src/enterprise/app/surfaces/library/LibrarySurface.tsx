@@ -124,7 +124,7 @@ const COPY: Record<"en" | "ar", Copy> = {
     protectedCore: "Protected core — locked",
     twoKey: "Two-key promotion required",
     checks: "Checks",
-    evals: "Evals",
+    evals: "Quality checks",
     procedure: "Procedure",
     references: "Policy references",
     queries: "Queries",

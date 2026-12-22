@@ -140,7 +140,7 @@ const COPY: Record<"en" | "ar", Copy> = {
     heading: "Investigations",
     eyebrow: "Investigation Canvas",
     subtitle:
-      "Ask a focused question, choose its scope, and Alan assembles a replayable case file from connected school records.",
+      "Use school records to understand what changed and why.",
     loading: "Loading investigations…",
     empty: "No investigations yet.",
     emptyHint: "Start a scoped question and the evidence will appear here when it is available.",
@@ -208,7 +208,7 @@ const COPY: Record<"en" | "ar", Copy> = {
     heading: "التحقيقات",
     eyebrow: "لوحة التحقيق",
     subtitle:
-      "اطرح سؤالاً محدداً، واختر نطاقه، وسيجمع آلان ملفاً قابلاً للإعادة من سجلات المدرسة المتصلة.",
+      "استعن بسجلات المدرسة لفهم ما تغيّر ولماذا.",
     loading: "جارٍ تحميل التحقيقات…",
     empty: "لا توجد تحقيقات بعد.",
     emptyHint: "ابدأ سؤالاً محدد النطاق وستظهر الأدلة هنا عندما تكون متاحة.",
@@ -1792,7 +1792,6 @@ export function AiInvestigationSection({
     >
       <div className="alan-investigate-ai-intro">
         <div>
-          <p className="alan-investigate-eyebrow">Investigate with AI</p>
           <h2>{ac.title}</h2>
           <p className="alan-investigate-muted">{ac.subtitle}</p>
         </div>
@@ -2237,10 +2236,6 @@ export function InvestigationList({
           <h1>{c.heading}</h1>
           <p className="alan-investigate-subtitle">{c.subtitle}</p>
         </div>
-        <div className="alan-investigate-header-badges" aria-hidden="true">
-          <span className="alan-investigate-badge">{c.badgeEvidence}</span>
-          <span className="alan-investigate-badge is-soft">{c.badgeReplay}</span>
-        </div>
       </header>
       {refusal ? (
         <InvestigationRefusal
@@ -2301,8 +2296,6 @@ export function InvestigationList({
                       <h2>{record.title ?? record.topic ?? record.record_id}</h2>
                       <p className="alan-investigate-meta-line">
                         {c.createdAt}: {record.created_at ? record.created_at.slice(0, 10) : "—"}
-                        <span aria-hidden="true"> · </span>
-                        {c.replayHash}: <code>{record.replay_hash?.slice(0, 12) ?? "—"}</code>
                       </p>
                     </div>
                     <button
