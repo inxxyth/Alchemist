@@ -73,9 +73,9 @@ function renderConnectedSurface(
     case "today":
       return <TodaySurface {...props} />;
     case "ask-work":
-      return <AskWorkSurface {...props} />;
+      return <AskWorkSurface {...props} timeoutMs={demoPanel ? 75_000 : undefined} />;
     case "investigate":
-      return <InvestigateSurface {...props} structuredOnly={Boolean(demoPanel)} />;
+      return <InvestigateSurface {...props} />;
     case "work-queue":
       return <WorkQueueSurface {...props} />;
     case "library":
@@ -133,8 +133,8 @@ function render(): void {
             {" "}<a href={demoPanel} target="_blank" rel="noopener noreferrer">Open the ERP testing panel</a>
             {" "}to trigger a sentinel and see the case Alan opens.
             {currentPath === "/ask-work" && (
-              <p>Try “What is the attendance rate for grade 8?” or “How many students are enrolled?”
-                In Work, select “Stage an internal follow-up task only” before sending.</p>
+              <p>Try “What is the attendance rate for grade 8?” in Chat / Research.
+                In Work, try “Review Grade 8 attendance and prepare an internal follow-up task.”</p>
             )}
           </aside>
         )}

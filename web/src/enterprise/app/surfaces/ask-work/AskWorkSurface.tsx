@@ -64,6 +64,7 @@ export interface AskWorkSurfaceProps {
   baseUrl?: string;
   readCsrf?: () => string | null;
   eventSourceFactory?: EventSourceFactory;
+  timeoutMs?: number;
 }
 
 export interface AskWorkActions {
@@ -1026,10 +1027,10 @@ function collectDurations(thread: WorkspaceThread): Record<string, number> {
 }
 
 export function AskWorkSurface(props: AskWorkSurfaceProps) {
-  const { actor, locale, fetchImpl, baseUrl, readCsrf, eventSourceFactory } =
+  const { actor, locale, fetchImpl, baseUrl, readCsrf, eventSourceFactory, timeoutMs } =
     props;
   const [api] = useState<AskWorkApi>(() =>
-    createAskWorkApi({ baseUrl, fetchImpl, readCsrf }),
+    createAskWorkApi({ baseUrl, fetchImpl, readCsrf, timeoutMs }),
   );
   const [state, setState] = useState<AskWorkViewState>(() =>
     createInitialAskWorkState(actor, locale),

@@ -490,6 +490,7 @@ def build_workspace_router(
     marketplace_signer: MarketplaceSigner | None = None,
     gate_state: Any = None,
     ask_handler: Callable[..., Any] = ask_with_ai,
+    erp_only: bool = False,
 ) -> APIRouter:
     """Build the P5.6 Ask/Work, Investigation and Skills/Marketplace router."""
     router = APIRouter(tags=["workspace"])
@@ -1115,7 +1116,8 @@ def build_workspace_router(
                             approvals=approvals,
                             history=history,
                             env=_llm_env(settings),
-                            classroom_courses=(
+                            erp_only=erp_only,
+                            classroom_courses=None if erp_only else (
                                 lambda: _classroom_courses_for_work(_llm_env(settings))
                             ),
                         )
@@ -1214,6 +1216,7 @@ def build_workspace_router(
                         history=history,
                         clarifications=payload.clarifications or {},
                         env=_llm_env(settings),
+                        erp_only=erp_only,
                     )
                 except TenantViolation:
                     answer = None
@@ -1904,6 +1907,7 @@ def build_workspace_router(
                 overrides=overrides,
                 env=_llm_env(settings),
                 skill=skill_package,
+                erp_only=erp_only,
             )
         except TenantViolation:
             return _refusal_response(

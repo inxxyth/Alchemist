@@ -718,3 +718,42 @@ def test_work_agent_uses_connected_classroom_course_ids_and_rejects_guesses():
     assert pending[0].payload["classroom_kind"] == "coursework"
     tool_names = {t["function"]["name"] for t in transport.payloads[0]["tools"]}
     assert "list_classroom_courses" in tool_names
+
+
+def test_synthetic_erp_work_rejects_connector_tools_and_external_actions():
+    _, approvals, _ = gate_stack(Clock(AS_OF))
+    actor = _actor()
+    connector_reads = []
+    transport = ScriptedTransport([
+        _response(
+            _tool_call("c1", "list_classroom_courses", {}),
+            _tool_call("c2", "stage_work_action", {
+                "action_type": "staff_email",
+                "channel": "gmail",
+                "title": "Email staff",
+                "audience": "staff",
+                "rationale": "Share a report",
+                "body": "Test report",
+            }),
+        ),
+        _response(_tool_call("c3", "decline_request", {
+            "message": "Only the synthetic ERP is available.",
+        })),
+    ])
+
+    answer = work_with_ai(
+        generate(), actor, "Read Classroom courses and draft a Gmail message.",
+        now=AS_OF, approvals=approvals, erp_only=True, transport=transport,
+        classroom_courses=lambda: connector_reads.append(True) or {},
+    )
+
+    assert answer.status == "refusal"
+    assert not answer.actions
+    assert not approvals.list_all(actor)
+    assert not connector_reads
+    tools = {tool["function"]["name"]: tool["function"] for tool in transport.payloads[0]["tools"]}
+    assert "list_classroom_courses" not in tools
+    assert "lookup_policy" not in tools
+    assert tools["stage_work_action"]["parameters"]["properties"]["channel"]["enum"] == ["internal"]
+    errors = [json.loads(msg["content"]) for msg in transport.payloads[1]["messages"] if msg["role"] == "tool"]
+    assert [error["status"] for error in errors] == ["error", "error"]

@@ -197,6 +197,23 @@ def planner_model(env: Optional[Mapping[str, str]] = None) -> str:
     return validate_model_id(raw or DEFAULT_PLANNER_MODEL)
 
 
+ERP_ONLY_CONTEXT = (
+    "This public sandbox contains only synthetic school ERP records. "
+    "There are no external connector, communication, or live policy tools. "
+    "Decline requests that require these services."
+)
+_ERP_ONLY_TOOLS = frozenset({
+    "list_available_data", "query_school_records", "run_investigation",
+    "ask_clarification", "decline_request", "finish_research_answer",
+    "finish_investigation", "finish_work_plan", "stage_work_action",
+})
+
+
+def erp_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Select the model tools available in the synthetic ERP workspace."""
+    return [tool for tool in tools if tool["function"]["name"] in _ERP_ONLY_TOOLS]
+
+
 def _tool_schemas() -> list[dict[str, Any]]:
     return [
         {
@@ -368,7 +385,7 @@ def _tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
-def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
+def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None, erp_only: bool = False) -> str:
     return (
         "You are Alan, a school-operations investigation agent. Turn the school "
         "leader's question into one or more grounded investigations using the "
@@ -379,9 +396,11 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "and query_school_records for roster, attendance, assessment, finance, staff, clinic, "
         "compliance and overview aggregates. Every number shown to the user comes from those "
         "tools and their verified evidence; never make up numbers, names, policy clauses or causes. "
-        "For policy/compliance/regulation questions, use lookup_policy against the live official "
-        "Policy MCP and cite its exact source/revision/effective date; if unavailable, refuse.\n"
-        "- Read the connected catalog below and, when helpful, call list_available_data. "
+        + (ERP_ONLY_CONTEXT + "\n" if erp_only else (
+            "For policy/compliance/regulation questions, use lookup_policy against the live official "
+            "Policy MCP and cite its exact source/revision/effective date; if unavailable, refuse.\n"
+        ))
+        + "- Read the connected catalog below and, when helpful, call list_available_data. "
         "Use exact grade, section and subject labels from the catalog.\n"
         "- If the question lacks required scope items (topic, grade, subject, section or "
         "period) and the scope overrides do not provide them, call ask_clarification once "
@@ -675,6 +694,7 @@ def investigate_with_ai(
     timeout: float = 60.0,
     max_steps: int = 8,
     skill: Optional[Any] = None,
+    erp_only: bool = False,
 ) -> UniversalAnswer:
     """Plan and execute investigations with the OpenRouter AI planner."""
     require_tenant(dataset, actor)
@@ -761,7 +781,7 @@ def investigate_with_ai(
         for key, value in override_values.items()
     }
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _system_prompt(catalog, skill=skill)},
+        {"role": "system", "content": _system_prompt(catalog, skill=skill, erp_only=erp_only)},
         {
             "role": "user",
             "content": json.dumps(
@@ -774,7 +794,8 @@ def investigate_with_ai(
             ),
         },
     ]
-    tools = _tool_schemas()
+    tools = erp_tools(_tool_schemas()) if erp_only else _tool_schemas()
+    allowed_tools = {tool["function"]["name"] for tool in tools}
     results: list[InvestigationResultItem] = []
     tool_calls_total = 0
     tool_names: list[str] = []
@@ -894,6 +915,9 @@ def investigate_with_ai(
             call_id = str(call.get("id") or f"call_{tool_calls_total}")
             function = call.get("function") or {}
             name = str(function.get("name") or "")
+            if erp_only and name not in allowed_tools:
+                messages.append(tool_result(call_id, name, {"status": "error", "error": ERP_ONLY_CONTEXT}))
+                continue
             if name and name not in tool_names:
                 tool_names.append(name)
             try:

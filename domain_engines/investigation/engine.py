@@ -712,9 +712,7 @@ class InvestigationEngine:
             (row for row in section_deltas if row[0] < 0),
             key=lambda row: (row[0], row[1]),
         )
-        affected_labels = [row[1] for row in affected[:3]] or (
-            [worst[1]] if worst else []
-        )
+        affected_labels = [row[1] for row in affected[:3]]
         dq_codes = {f.code for f in report.findings}
         has_dq = bool(dq_codes & {"UNMARKED_SESSIONS", "INVALID_ATTENDANCE_CODE", "ORPHAN_RECORDS", "DUPLICATE_ENROLLMENTS"})
         hypotheses: list[Hypothesis] = [
@@ -744,9 +742,9 @@ class InvestigationEngine:
                 Hypothesis(
                     rank=2,
                     statement=(
-                        "Most of the decline is concentrated in sections "
+                        "Attendance decreased in the following sections: "
                         + ", ".join(affected_labels)
-                        + " rather than across the whole grade."
+                        + "."
                     ),
                     evidence_grade="A",
                     confidence="high"
@@ -862,8 +860,8 @@ class InvestigationEngine:
                 Finding(
                     id="worst_section",
                     text=(
-                        f"Section {worst[1]} shows the largest section-level "
-                        f"decline at {worst[0]} percentage points."
+                        f"Section {worst[1]} changed by {worst[0]:+g} percentage points, "
+                        "the lowest section-level change in scope."
                     ),
                     evidence_ids=(worst[2],),
                 )
@@ -1333,9 +1331,7 @@ class InvestigationEngine:
             (row for row in section_deltas if row[0] < 0),
             key=lambda row: (row[0], row[1]),
         )
-        affected_labels = [row[1] for row in affected[:3]] or (
-            [worst[1]] if worst else []
-        )
+        affected_labels = [row[1] for row in affected[:3]]
 
         # Control subjects in the same grade.
         control_subjects = sorted(

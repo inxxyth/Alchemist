@@ -103,6 +103,7 @@ def create_app(
     refresh_event_token: Callable[[str], str] | None = None,
     event_worker_tenant: tuple[str, str] | None = None,
     workspace_ask_handler: Callable[..., Any] = ask_with_ai,
+    workspace_erp_only: bool = False,
 ) -> FastAPI:
     resolved = settings if settings is not None else load_settings()
     install_pii_log_guard()
@@ -315,6 +316,7 @@ def create_app(
     app.include_router(
         build_workspace_router(
             resolved, clock=auth_clock, gate_state=gate_state, ask_handler=workspace_ask_handler,
+            erp_only=workspace_erp_only,
         )
     )
     app.include_router(knowledge_router)

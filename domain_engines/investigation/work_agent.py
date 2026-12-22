@@ -36,6 +36,7 @@ from alan_platform.pii import contains_pii, scrub_text
 from alan_platform.tenancy import ActorContext
 from domain_engines.investigation.ai_planner import (
     AgentTransport,
+    ERP_ONLY_CONTEXT,
     InvestigationResultItem,
     OpenRouterAgentTransport,
     _clean_list,
@@ -44,6 +45,7 @@ from domain_engines.investigation.ai_planner import (
     _finalize_result_items,
     _parse_tool_args,
     _tool_schemas,
+    erp_tools,
     planner_model,
 )
 from domain_engines.investigation.engine import InvestigationEngine
@@ -70,6 +72,11 @@ from gate.approvals import ApprovalService, GateError
 MAX_WORK_INVESTIGATIONS = 3
 MAX_STAGED_ACTIONS = 4
 _CLASSROOM_COURSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+ERP_WORK_EXAMPLES = (
+    "Review Grade 8 attendance and prepare an internal follow-up task.",
+    "Investigate overdue fees and prepare a task for the bursar.",
+)
 
 WORK_EXAMPLES = (
     "Prepare an attendance follow-up circular for the families of the most affected section.",
@@ -560,13 +567,14 @@ def _work_refusal(
     refusal: RefusalEnvelope,
     *,
     meta: Mapping[str, Any],
+    suggestions: tuple[str, ...] = WORK_EXAMPLES,
 ) -> WorkAnswer:
     return WorkAnswer(
         status="refusal",
         goal=goal,
         message=refusal.message,
         refusal=refusal,
-        suggestions=WORK_EXAMPLES,
+        suggestions=suggestions,
         planner=dict(meta),
     )
 
@@ -586,10 +594,12 @@ def work_with_ai(
     max_steps: int = 10,
     skill: Optional[Any] = None,
     classroom_courses: Optional[Callable[[], Mapping[str, Any]]] = None,
+    erp_only: bool = False,
 ) -> WorkAnswer:
     """Plan and stage multi-step work for a delegated goal with the AI Work agent."""
     require_tenant(dataset, actor)
     clean_goal = (goal or "").strip()
+    examples = ERP_WORK_EXAMPLES if erp_only else WORK_EXAMPLES
     meta: dict[str, Any] = {
         "provider": "openrouter",
         "model": model,
@@ -602,7 +612,7 @@ def work_with_ai(
         meta["skill"] = skill_metadata(skill)
         skill_refusal = active_skill_guard(skill, actor)
         if skill_refusal is not None:
-            return _work_refusal(clean_goal, skill_refusal, meta=meta)
+            return _work_refusal(clean_goal, skill_refusal, meta=meta, suggestions=examples)
     if not clean_goal:
         return _work_refusal(
             clean_goal,
@@ -614,7 +624,7 @@ def work_with_ai(
                     "Try one of the suggested goals",
                 ],
             ),
-            meta=meta,
+            meta=meta, suggestions=examples,
         )
     if transport is None and not external_enabled(env):
         return _work_refusal(
@@ -630,7 +640,7 @@ def work_with_ai(
                     "You can still review the sample prepared work on this screen",
                 ],
             ),
-            meta=meta,
+            meta=meta, suggestions=examples,
         )
     requested_model = validate_model_id(model) if model is not None else planner_model(env)
     meta["model"] = requested_model
@@ -648,7 +658,7 @@ def work_with_ai(
                         "You can still review the sample prepared work on this screen",
                     ],
                 ),
-                meta=meta,
+                meta=meta, suggestions=examples,
             )
 
     catalog = build_catalog(dataset, actor)
@@ -657,8 +667,16 @@ def work_with_ai(
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
-            "content": _system_prompt(
-                catalog, skill=skill, recipient_ids=recipient_ids
+            "content": (
+                ERP_ONLY_CONTEXT + "\nYou are Alan's Work agent. Use read tools to ground the "
+                "requested work in synthetic ERP evidence. The only action you can stage is "
+                "an internal follow-up task for human approval. Use action_type internal_task "
+                "and channel internal. Use run_investigation and attach its zero-based result index "
+                "when the task needs school evidence. Do not send or execute anything. Decline any "
+                "goal that requires Gmail, Classroom, or another live system. Finish with "
+                "finish_work_plan after staging the work. Connected catalog: "
+                + json.dumps(catalog, ensure_ascii=False)
+                if erp_only else _system_prompt(catalog, skill=skill, recipient_ids=recipient_ids)
             ),
         }
     ]
@@ -676,6 +694,15 @@ def work_with_ai(
         }
     )
     tools = _work_tools()
+    if erp_only:
+        tools = erp_tools(tools)
+        stage = next(tool["function"] for tool in tools if tool["function"]["name"] == "stage_work_action")
+        properties = stage["parameters"]["properties"]
+        properties["action_type"]["enum"] = ["internal_task"]
+        properties["channel"]["enum"] = ["internal"]
+        for field in ("recipients", "course_id", "classroom_kind"):
+            del properties[field]
+    allowed_tools = {tool["function"]["name"] for tool in tools}
     results: list[InvestigationResultItem] = []
     artifact_items: list[tuple[str, Any]] = []
     staged_actions: list[dict[str, Any]] = []
@@ -715,7 +742,7 @@ def work_with_ai(
                     detail="The AI work assistant didn't respond just now.",
                     next_steps=["Try again in a moment"],
                 ),
-                meta=meta,
+                meta=meta, suggestions=examples,
             )
         used_model = str(response.get("model") or requested_model)
         meta["used_model"] = used_model
@@ -729,7 +756,7 @@ def work_with_ai(
                     detail="The AI work assistant returned an unexpected response.",
                     next_steps=["Try again in a moment"],
                 ),
-                meta=meta,
+                meta=meta, suggestions=examples,
             )
         tool_calls = message.get("tool_calls") or []
         assistant_message: dict[str, Any] = {
@@ -762,6 +789,9 @@ def work_with_ai(
             call_id = str(call.get("id") or f"call_{tool_calls_total}")
             function = call.get("function") or {}
             name = str(function.get("name") or "")
+            if erp_only and name not in allowed_tools:
+                messages.append(tool_msg(call_id, name, {"status": "error", "error": ERP_ONLY_CONTEXT}))
+                continue
             if name and name not in tool_names_used:
                 tool_names_used.append(name)
             try:
@@ -948,6 +978,16 @@ def work_with_ai(
                     )
                     continue
                 action_type = str(args.get("action_type") or "").strip()
+                channel = str(args.get("channel") or "").strip().lower()
+                if erp_only and (
+                    action_type != "internal_task" or channel != "internal"
+                    or any(field in args for field in ("recipients", "course_id", "classroom_kind"))
+                ):
+                    messages.append(tool_msg(
+                        call_id, name,
+                        {"status": "error", "error": "Only internal synthetic follow-up tasks can be staged."},
+                    ))
+                    continue
                 if action_type not in ACTION_TYPES:
                     messages.append(
                         tool_msg(
@@ -961,7 +1001,6 @@ def work_with_ai(
                     )
                     continue
                 config = ACTION_TYPES[action_type]
-                channel = str(args.get("channel") or "").strip().lower()
                 if channel not in CHANNELS:
                     messages.append(
                         tool_msg(
@@ -1436,14 +1475,14 @@ def work_with_ai(
                     detail="I couldn't finish planning that work just now.",
                     next_steps=["Try describing the goal, audience and channel again"],
                 ),
-                meta=meta,
+                meta=meta, suggestions=examples,
             )
 
     action_name = final.get("name")
     args = final.get("args") or {}
     if action_name == "ask_clarification":
         message_text = str(args.get("message") or "")
-        suggestions = tuple(args.get("suggestions") or ()) or WORK_EXAMPLES
+        suggestions = tuple(args.get("suggestions") or ()) or examples
         questions = tuple(args.get("questions") or ())
         return WorkAnswer(
             status="clarify",
@@ -1451,7 +1490,7 @@ def work_with_ai(
             message=message_text,
             suggestions=suggestions,
             questions=questions,
-            follow_ups=WORK_EXAMPLES,
+            follow_ups=examples,
             planner=dict(meta),
         )
     if action_name == "decline_request":
@@ -1466,7 +1505,7 @@ def work_with_ai(
             message=refusal.message,
             results=_finalize_result_items(results),
             refusal=refusal,
-            suggestions=WORK_EXAMPLES,
+            suggestions=examples,
             planner=dict(meta),
         )
 
@@ -1477,7 +1516,7 @@ def work_with_ai(
     steps = _clean_list(args.get("steps"), limit=8)
     follow_ups = _clean_list(args.get("follow_ups"), limit=3)
     if not follow_ups:
-        follow_ups = WORK_EXAMPLES[:3]
+        follow_ups = examples[:3]
     return WorkAnswer(
         status="plan",
         goal=clean_goal,

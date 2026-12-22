@@ -45,12 +45,15 @@ settings = load_settings({
     "MSOE_AUTH_MODE": "host_launch",
     "MSOE_SESSION_SECRET": token_urlsafe(48),
     "MSOE_CORS_ORIGINS": f"{DEMO_ORIGIN},{PANEL_ORIGIN}",
-    "MSOE_LLM_EXTERNAL": "off",
+    "MSOE_LLM_EXTERNAL": (
+        os.environ.get("MSOE_LLM_EXTERNAL", "off")
+        if os.environ.get("OPENROUTER_API_KEY") else "off"
+    ),
     "MSOE_FEATURE_FLAGS": ",".join((
         ENTERPRISE_TODAY_V1, ENTERPRISE_ASK_WORK_V1, ENTERPRISE_INVESTIGATION_CANVAS_V1,
     )),
 })
-app = create_app(settings, workspace_ask_handler=ask_synthetic_erp)
+app = create_app(settings, workspace_ask_handler=ask_synthetic_erp, workspace_erp_only=True)
 auth = app.state.auth
 worker_actor = ActorContext(
     actor_id="syn-demo-sentinel",

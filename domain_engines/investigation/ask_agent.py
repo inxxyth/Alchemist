@@ -26,6 +26,7 @@ from alan_platform.pii import scrub_text
 from alan_platform.tenancy import ActorContext
 from domain_engines.investigation.ai_planner import (
     AgentTransport,
+    ERP_ONLY_CONTEXT,
     InvestigationResultItem,
     OpenRouterAgentTransport,
     _clarify_options,
@@ -35,6 +36,7 @@ from domain_engines.investigation.ai_planner import (
     _finalize_result_items,
     _parse_tool_args,
     _tool_schemas,
+    erp_tools,
     planner_model,
 )
 from domain_engines.investigation.engine import InvestigationEngine
@@ -128,7 +130,7 @@ def _ask_tools() -> list[dict[str, Any]]:
     ]
 
 
-def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
+def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None, erp_only: bool = False) -> str:
     base = (
         "You are Alan's Ask / Research agent for school leaders. You are part of an "
         "agentic school assistant: you can research connected school records with "
@@ -140,9 +142,11 @@ def _system_prompt(catalog: Mapping[str, Any], *, skill: Any = None) -> str:
         "staff, clinic, compliance or overview aggregates, and run_investigation for "
         "deeper why/trend attendance or assessment questions. Ground every fact in "
         "tool results; never invent numbers, students, names, policy clauses or causes. "
-        "For policy/compliance questions call lookup_policy and cite its exact official source/revision; "
-        "if the Policy MCP is unavailable, say so plainly.\n"
-        "- For conceptual questions (what a measure means, which grades or subjects are "
+        + (ERP_ONLY_CONTEXT + "\n" if erp_only else (
+            "For policy/compliance questions call lookup_policy and cite its exact official source/revision; "
+            "if the Policy MCP is unavailable, say so plainly.\n"
+        ))
+        + "- For conceptual questions (what a measure means, which grades or subjects are "
         "connected, how to read a result, how to investigate something), answer clearly "
         "from the connected data catalog and metric definitions below. Be honest about "
         "what is connected and what is not yet connected.\n"
@@ -298,7 +302,9 @@ def _offline_grounded_answer(
 
 
 def ask_synthetic_erp(dataset: Any, actor: ActorContext, question: str, **kwargs: Any) -> AskAnswer:
-    """Answer supported sandbox questions with the existing ERP aggregate tools."""
+    """Use the planner when available, with verified ERP aggregates in offline mode."""
+    if external_enabled(kwargs.get("env")):
+        return ask_with_ai(dataset, actor, question, **kwargs)
     attendance = re.fullmatch(
         r"(?:what is (?:the )?)?attendance rate(?: for grade (\d{1,2}))?\??",
         question.strip(),
@@ -351,6 +357,7 @@ def ask_with_ai(
     timeout: float = 60.0,
     max_steps: int = 8,
     skill: Optional[Any] = None,
+    erp_only: bool = False,
 ) -> AskAnswer:
     """Answer a research/chat question with the AI Ask agent."""
     require_tenant(dataset, actor)
@@ -453,7 +460,7 @@ def ask_with_ai(
         for key, value in (clarifications or {}).items()
         if value not in (None, "")
     }
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog, skill=skill)}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(catalog, skill=skill, erp_only=erp_only)}]
     messages.extend(_history_messages(history))
     messages.append(
         {
@@ -468,7 +475,8 @@ def ask_with_ai(
             ),
         }
     )
-    tools = _ask_tools()
+    tools = erp_tools(_ask_tools()) if erp_only else _ask_tools()
+    allowed_tools = {tool["function"]["name"] for tool in tools}
     results: list[InvestigationResultItem] = []
     tool_calls_total = 0
     tool_names_used: list[str] = []
@@ -562,6 +570,9 @@ def ask_with_ai(
             call_id = str(call.get("id") or f"call_{tool_calls_total}")
             function = call.get("function") or {}
             name = str(function.get("name") or "")
+            if erp_only and name not in allowed_tools:
+                messages.append(tool_msg(call_id, name, {"status": "error", "error": ERP_ONLY_CONTEXT}))
+                continue
             if name and name not in tool_names_used:
                 tool_names_used.append(name)
             try:
